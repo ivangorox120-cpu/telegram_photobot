@@ -734,7 +734,44 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       justify-content: center;
     }}
     .lightbox.open {{ display: flex; }}
-    .lightbox img {{ max-width: 100%; max-height: 100%; object-fit: contain; }}
+    .lightbox img {{ max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }}
+    .lightbox-counter {{
+      position: fixed;
+      top: max(18px, env(safe-area-inset-top));
+      left: 16px;
+      z-index: 130;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(15, 15, 18, 0.82);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }}
+    .comment-reactions {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }}
+    .comment-react-pill {{
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }}
+    .comment-react-pill.active {{
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-fg);
+    }}
 
     .toast {{
       position: fixed;
@@ -947,10 +984,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     </div>
   </div>
 
-  <!-- Полноэкранный просмотр -->
+  <!-- Полноэкранный просмотр с перелистыванием -->
   <div id="lightbox" class="lightbox">
-    <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;" aria-label="Закрыть">{ic_close}</button>
+    <span id="lightboxCounter" class="lightbox-counter">1 из 1</span>
+    <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;z-index:130;" aria-label="Закрыть">{ic_close}</button>
+    <button id="lightboxPrev" class="stage-nav stage-prev" style="z-index:130;" aria-label="Назад">{ic_arrow_left}</button>
     <img id="lightboxImg" alt="Полноэкранный просмотр" />
+    <button id="lightboxNext" class="stage-nav stage-next" style="z-index:130;" aria-label="Вперёд">{ic_arrow_right}</button>
   </div>
 
   <div id="toast" class="toast"></div>
@@ -984,11 +1024,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         `<svg class="${{cls}}" aria-hidden="true"><use href="#ic-${{name}}"></use></svg>`;
 
       const REACTION_MAP = [
-        {{ key: "❤️", icon: "heart", label: "Нравится" }},
-        {{ key: "🔥", icon: "fire", label: "Огонь" }},
-        {{ key: "👍", icon: "thumb-up", label: "Класс" }},
-        {{ key: "😂", icon: "smile", label: "Смешно" }},
-        {{ key: "😍", icon: "star", label: "Топ" }},
+        {{ key: "❤️", icon: "heart", label: "Сердечко" }},
+        {{ key: "👍", icon: "thumb-up", label: "Лайк" }},
+        {{ key: "👎", icon: "thumb-down", label: "Дизлайк" }},
+        {{ key: "💩", icon: "poop", label: "Какашка" }},
       ];
 
       const state = {{
@@ -1252,12 +1291,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (state.currentPhotoIdx >= photos.length) state.currentPhotoIdx = photos.length - 1;
         const cur = photos[state.currentPhotoIdx];
 
-        $("stageCounter").textContent = `${{state.currentPhotoIdx + 1}} из ${{photos.length}}`;
+        const counterText = `${{state.currentPhotoIdx + 1}} из ${{photos.length}}`;
+        $("stageCounter").textContent = counterText;
+        $("lightboxCounter").textContent = counterText;
         $("stageImg").src = cur.url;
         $("lightboxImg").src = cur.url;
         $("openOriginalBtn").href = cur.original_url;
-        $("stagePrev").style.display = photos.length > 1 ? "inline-flex" : "none";
-        $("stageNext").style.display = photos.length > 1 ? "inline-flex" : "none";
+        const navDisp = photos.length > 1 ? "inline-flex" : "none";
+        $("stagePrev").style.display = navDisp;
+        $("stageNext").style.display = navDisp;
+        $("lightboxPrev").style.display = navDisp;
+        $("lightboxNext").style.display = navDisp;
 
         $("albumTitle").textContent = album.title || (photos.length > 1 ? "Альбом" : "Фотография");
         if (album.description) {{
@@ -1411,6 +1455,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
               actions.appendChild(delC);
             }}
 
+            const cReactBar = document.createElement("div");
+            cReactBar.className = "comment-reactions";
+            const cCounts = c.reaction_counts || {{}};
+            const cMyReact = c.my_reaction || "";
+            REACTION_MAP.forEach((r) => {{
+              const pill = document.createElement("button");
+              pill.type = "button";
+              pill.className = `comment-react-pill ${{cMyReact === r.key ? "active" : ""}}`;
+              pill.setAttribute("aria-label", r.label);
+              pill.innerHTML = `${{iconSvg(r.icon, "ic ic-sm")}}<span>${{cCounts[r.key] || 0}}</span>`;
+              pill.addEventListener("click", async () => {{
+                try {{
+                  const updated = await apiFetch(
+                    `/api/albums/${{encodeURIComponent(album.code)}}/comments/${{encodeURIComponent(c.id)}}/react`,
+                    {{
+                      method: "POST",
+                      headers: {{ "Content-Type": "application/json" }},
+                      body: JSON.stringify({{ emoji: r.key }}),
+                    }}
+                  );
+                  c.reaction_counts = updated.reaction_counts;
+                  c.my_reaction = updated.my_reaction;
+                  renderAlbumPage();
+                }} catch (err) {{
+                  showToast(err.message);
+                }}
+              }});
+              cReactBar.appendChild(pill);
+            }});
+            body.appendChild(cReactBar);
+
             row.appendChild(av);
             row.appendChild(body);
             cList.appendChild(row);
@@ -1426,11 +1501,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           state.currentPhotoIdx++; renderAlbumPage();
         }}
       }});
+      function prevPhoto() {{
+        if (state.currentPhotoIdx > 0) {{ state.currentPhotoIdx--; renderAlbumPage(); }}
+      }}
+      function nextPhoto() {{
+        if (state.currentAlbum && state.currentPhotoIdx < state.currentAlbum.photos.length - 1) {{
+          state.currentPhotoIdx++; renderAlbumPage();
+        }}
+      }}
+      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
+      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
       $("stageImg").addEventListener("click", () => $("lightbox").classList.add("open"));
       $("fullscreenBtn").addEventListener("click", () => $("lightbox").classList.add("open"));
       $("lightboxClose").addEventListener("click", () => $("lightbox").classList.remove("open"));
       $("lightbox").addEventListener("click", (e) => {{
         if (e.target === $("lightbox")) $("lightbox").classList.remove("open");
+      }});
+      let lbTouchX = 0;
+      $("lightbox").addEventListener("touchstart", (e) => {{
+        if (e.touches.length === 1) lbTouchX = e.touches[0].clientX;
+      }}, {{ passive: true }});
+      $("lightbox").addEventListener("touchend", (e) => {{
+        if (e.changedTouches.length !== 1 || !state.currentAlbum) return;
+        const dx = e.changedTouches[0].clientX - lbTouchX;
+        if (dx < -40) nextPhoto();
+        else if (dx > 40) prevPhoto();
+      }}, {{ passive: true }});
+      document.addEventListener("keydown", (e) => {{
+        if (!$("viewAlbum").classList.contains("active")) return;
+        if (e.key === "ArrowLeft") prevPhoto();
+        else if (e.key === "ArrowRight") nextPhoto();
+        else if (e.key === "Escape") $("lightbox").classList.remove("open");
       }});
 
       let touchX = 0;

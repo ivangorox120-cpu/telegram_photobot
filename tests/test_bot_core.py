@@ -474,17 +474,20 @@ class TestMiniAppBackend(unittest.IsolatedAsyncioTestCase):
         counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "❤️")
         self.assertEqual(counts["❤️"], 1)
         self.assertEqual(my_r, "❤️")
-        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "🔥")
+        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "👎")
         self.assertEqual(counts["❤️"], 0)
-        self.assertEqual(counts["🔥"], 1)
-        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "🔥")
-        self.assertEqual(counts["🔥"], 0)
+        self.assertEqual(counts["👎"], 1)
+        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "👎")
+        self.assertEqual(counts["👎"], 0)
         self.assertEqual(my_r, "")
 
         # 3. Комментарии и ответы + защита чужих комментариев
         c1 = await storage.add_comment(bot, other, rec.code, "Классные фото!")
         c2 = await storage.add_comment(bot, owner, rec.code, "Спасибо!", reply_to_id=c1.id)
         self.assertEqual(c2.reply_to_author, "Алекс")
+        cc, my_cr = await storage.toggle_comment_reaction(bot, owner.id, rec.code, c1.id, "💩")
+        self.assertEqual(cc["💩"], 1)
+        self.assertEqual(my_cr, "💩")
         with self.assertRaises(PermissionDeniedError):
             await storage.delete_comment(bot, other.id, rec.code, c2.id)
 
@@ -526,7 +529,7 @@ class TestIconSystemAndMiniAppV4(unittest.TestCase):
         self.assertGreaterEqual(len(svg_files), 20)
 
         sprite = build_svg_sprite()
-        for name in ("home", "gallery", "plus", "album", "search", "profile", "settings", "edit", "trash", "close", "comment", "heart", "fire", "thumb-up", "smile", "star", "share", "download", "fullscreen", "upload"):
+        for name in ("home", "gallery", "plus", "album", "search", "profile", "settings", "edit", "trash", "close", "comment", "heart", "thumb-up", "thumb-down", "poop", "share", "download", "fullscreen", "upload"):
             self.assertIn(f'id="ic-{name}"', sprite)
 
         html_doc = render_miniapp_html()

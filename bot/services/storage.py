@@ -32,7 +32,7 @@ INDEX_CAPTION = (
     "🗂 Служебный индекс Telegram Photo Mini App.\n"
     "Не удаляйте и не открепляйте это сообщение."
 )
-ALLOWED_REACTIONS = ("❤️", "🔥", "👍", "😂", "😍")
+ALLOWED_REACTIONS = ("❤️", "👍", "👎", "💩")
 COMMENT_COOLDOWN_SECONDS = 3.0
 
 
@@ -100,7 +100,7 @@ class MediaItem:
 
 @dataclass(slots=True)
 class CommentRecord:
-    """Комментарий к альбому."""
+    """Комментарий к альбому (с поддержкой ответов и реакций)."""
 
     id: str
     user_id: int
@@ -110,12 +110,40 @@ class CommentRecord:
     created_at: str
     reply_to_id: str = ""
     reply_to_author: str = ""
+    reactions: dict[str, str] = field(default_factory=dict)
+
+    def reaction_counts(self) -> dict[str, int]:
+        counts = {emoji: 0 for emoji in ALLOWED_REACTIONS}
+        for emoji in self.reactions.values():
+            if emoji in counts:
+                counts[emoji] += 1
+        return counts
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
+    def to_public_dict(self, viewer_id: int | None = None) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "author_name": self.author_name,
+            "author_photo_url": self.author_photo_url,
+            "text": self.text,
+            "created_at": self.created_at,
+            "reply_to_id": self.reply_to_id,
+            "reply_to_author": self.reply_to_author,
+            "reaction_counts": self.reaction_counts(),
+            "my_reaction": self.reactions.get(str(viewer_id), "") if viewer_id else "",
+        }
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CommentRecord:
+        raw_r = data.get("reactions", {})
+        reactions = (
+            {str(k): str(v) for k, v in raw_r.items() if str(v) in ALLOWED_REACTIONS}
+            if isinstance(raw_r, dict)
+            else {}
+        )
         return cls(
             id=str(data["id"]),
             user_id=int(data["user_id"]),
@@ -125,6 +153,7 @@ class CommentRecord:
             created_at=str(data.get("created_at", "")),
             reply_to_id=str(data.get("reply_to_id", "")),
             reply_to_author=str(data.get("reply_to_author", "")),
+            reactions=reactions,
         )
 
 
@@ -833,6 +862,34 @@ class TelegramChannelStorage:
             rec.comments = [c for c in rec.comments if c.id != comment_id]
             await self._persist_index_unlocked(bot)
             return True
+
+    async def toggle_comment_reaction(
+        self, bot: Bot, user_id: int, code: str, comment_id: str, emoji: str
+    ) -> tuple[dict[str, int], str]:
+        """Ставит, меняет или снимает реакцию на конкретном комментарии."""
+        if emoji not in ALLOWED_REACTIONS:
+            raise ValidationError("Неподдерживаемая реакция.")
+
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+
+            target = next((c for c in rec.comments if c.id == comment_id), None)
+            if target is None:
+                raise StorageError("Комментарий не найден.")
+
+            uid_key = str(user_id)
+            if target.reactions.get(uid_key) == emoji:
+                target.reactions.pop(uid_key, None)
+                my_reaction = ""
+            else:
+                target.reactions[uid_key] = emoji
+                my_reaction = emoji
+
+            await self._persist_index_unlocked(bot)
+            return target.reaction_counts(), my_reaction
 
     async def copy_publication_to_chat(
         self,

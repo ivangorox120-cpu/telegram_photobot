@@ -106,7 +106,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "created_at": rec.created_at,
         "reaction_counts": rec.reaction_counts(),
         "my_reaction": my_reaction,
-        "comments": [c.to_dict() for c in rec.comments],
+        "comments": [c.to_public_dict(viewer_id) for c in rec.comments],
         "photos": [
             {
                 "index": idx,
@@ -456,6 +456,18 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
+            if path.startswith("/api/albums/") and "/comments/" in path and path.endswith("/react"):
+                rest = path.removeprefix("/api/albums/").removesuffix("/react").strip("/")
+                code, cid = rest.split("/comments/", 1)
+                body = self._read_json_body()
+                counts, my_react = _RUNTIME.run(
+                    storage.toggle_comment_reaction(
+                        bot, user.id, code.strip("/"), cid.strip("/"), str(body.get("emoji", ""))
+                    )
+                )
+                self._send_json(200, {"ok": True, "reaction_counts": counts, "my_reaction": my_react})
+                return
+
             if path.startswith("/api/albums/") and path.endswith("/react"):
                 code = path.removeprefix("/api/albums/").removesuffix("/react").strip("/")
                 body = self._read_json_body()
@@ -477,7 +489,7 @@ class handler(BaseHTTPRequestHandler):
                         reply_to_id=str(body.get("reply_to_id", "")),
                     )
                 )
-                self._send_json(201, {"ok": True, "comment": comment.to_dict()})
+                self._send_json(201, {"ok": True, "comment": comment.to_public_dict(user.id)})
                 return
         except Exception as exc:
             self._handle_api_error(exc)
