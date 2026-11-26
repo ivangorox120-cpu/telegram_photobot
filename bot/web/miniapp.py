@@ -1,42 +1,76 @@
-"""Telegram Photo Mini App — современный мобильный интерфейс в стиле фотогалереи.
+"""Telegram Photo Mini App v4 — единая система SVG-иконок, поиск, тёмная/светлая тема.
 
-Разделы (SPA без перезагрузок):
-1. Галерея (общая лента публикаций с обложками, названием, автором и реакциями).
-2. Мои публикации (управление своими альбомами + редактирование + удаление через крестик ×).
-3. Страница альбома (крупные фото, свайпы, счётчик, полноэкранный просмотр, оригинал,
-   реакции ❤️🔥👍😂😍, комментарии с ответами и удалением, удаление фото через ×).
-4. Загрузка альбома (выбор из галереи телефона, порядок ↑/↓, обложка, название, описание).
-5. Профиль (Telegram-аккаунт, аватар, статистика и быстрый переход к публикациям).
+Ни одного разношёрстного эмодзи в интерфейсе: все иконки подключены через единый
+встроенный SVG-спрайт (`bot/web/icons/*.svg` + `bot/web/icon_system.py`) с
+одинаковой толщиной линий (1.75px), геометрией и адаптацией под тёмную/светлую тему.
 """
 
 from __future__ import annotations
 
 import html
 
+from bot.web.icon_system import build_svg_sprite, icon_tag
+
 
 def render_miniapp_html(initial_album_code: str = "") -> str:
-    """Возвращает полный self-contained HTML/CSS/JS интерфейс Telegram Mini App."""
+    """Возвращает self-contained HTML/CSS/JS интерфейс Telegram Photo Mini App."""
     safe_code = html.escape(initial_album_code, quote=True)
+    sprite = build_svg_sprite()
+
+    ic_home = icon_tag("home")
+    ic_plus = icon_tag("plus")
+    ic_album = icon_tag("album")
+    ic_profile = icon_tag("profile")
+    ic_search = icon_tag("search")
+    ic_settings = icon_tag("settings")
+    ic_edit = icon_tag("edit")
+    ic_close = icon_tag("close")
+    ic_arrow_left = icon_tag("arrow-left")
+    ic_arrow_right = icon_tag("arrow-right")
+    ic_share = icon_tag("share")
+    ic_download = icon_tag("download")
+    ic_fullscreen = icon_tag("fullscreen")
+    ic_upload = icon_tag("upload", "ic ic-lg")
+    ic_empty = icon_tag("gallery", "ic ic-xl")
+    ic_sun = icon_tag("sun")
+    ic_moon = icon_tag("moon")
+
     return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0d" />
-  <title>Photo App</title>
+  <title>FrankPhoto Mini App</title>
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {{
       --bg: #0b0b0d;
       --surface: #141418;
-      --surface-2: #1c1c22;
+      --surface-2: #1d1d23;
       --border: rgba(255, 255, 255, 0.09);
       --border-strong: rgba(255, 255, 255, 0.22);
       --text: #f5f5f7;
       --muted: #8e909b;
       --accent: #ffffff;
-      --danger: #ff4d4f;
+      --accent-fg: #0b0b0d;
+      --danger: #ff5a5f;
+      --overlay: rgba(11, 11, 13, 0.88);
       --radius: 16px;
+    }}
+
+    [data-theme="light"] {{
+      --bg: #f5f6f8;
+      --surface: #ffffff;
+      --surface-2: #eceef2;
+      --border: rgba(15, 18, 25, 0.09);
+      --border-strong: rgba(15, 18, 25, 0.20);
+      --text: #111318;
+      --muted: #646874;
+      --accent: #111318;
+      --accent-fg: #ffffff;
+      --danger: #d9363e;
+      --overlay: rgba(245, 246, 248, 0.90);
     }}
 
     * {{
@@ -52,11 +86,24 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
       overscroll-behavior-y: contain;
+      transition: background 0.18s ease, color 0.18s ease;
     }}
 
     body {{
-      padding-bottom: calc(76px + env(safe-area-inset-bottom));
+      padding-bottom: calc(78px + env(safe-area-inset-bottom));
     }}
+
+    /* Единый стиль SVG-иконок */
+    .ic {{
+      width: 18px;
+      height: 18px;
+      display: inline-block;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }}
+    .ic-sm {{ width: 15px; height: 15px; }}
+    .ic-lg {{ width: 26px; height: 26px; }}
+    .ic-xl {{ width: 42px; height: 42px; opacity: 0.5; }}
 
     .header {{
       position: sticky;
@@ -65,9 +112,9 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: max(12px, env(safe-area-inset-top)) 16px 12px;
-      background: rgba(11, 11, 13, 0.88);
+      gap: 10px;
+      padding: max(12px, env(safe-area-inset-top)) 14px 12px;
+      background: var(--overlay);
       backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
     }}
@@ -79,18 +126,19 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       min-width: 0;
     }}
 
-    .back-btn {{
+    .icon-btn {{
       width: 34px;
       height: 34px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
       background: var(--surface);
       color: var(--text);
-      font-size: 16px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
     }}
 
     .header-title {{
@@ -122,6 +170,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       height: 26px;
       border-radius: 999px;
       background: var(--surface-2);
+      color: var(--text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -131,39 +180,54 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       flex-shrink: 0;
     }}
 
-    .avatar img {{
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }}
-
-    .user-chip span {{
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }}
+    .avatar img {{ width: 100%; height: 100%; object-fit: cover; }}
+    .user-chip span {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 
     .container {{
       max-width: 780px;
       margin: 0 auto;
-      padding: 14px 14px 24px;
+      padding: 12px 14px 24px;
     }}
 
-    .view {{
-      display: none;
-      animation: fadeIn 0.18s ease;
-    }}
-
-    .view.active {{
-      display: block;
-    }}
+    .view {{ display: none; animation: fadeIn 0.18s ease; }}
+    .view.active {{ display: block; }}
 
     @keyframes fadeIn {{
       from {{ opacity: 0; transform: translateY(4px); }}
       to {{ opacity: 1; transform: translateY(0); }}
     }}
 
-    /* Сетка карточек альбомов */
+    /* Поиск */
+    .search-box {{
+      position: relative;
+      margin-bottom: 12px;
+    }}
+
+    .search-box .search-ic {{
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      pointer-events: none;
+    }}
+
+    .search-input {{
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 10px 12px 10px 38px;
+      font-size: 14px;
+      outline: none;
+    }}
+
+    .search-input:focus {{
+      border-color: var(--border-strong);
+    }}
+
+    /* Сетка карточек */
     .grid {{
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -171,9 +235,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
     }}
 
     @media (min-width: 640px) {{
-      .grid {{
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }}
+      .grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
     }}
 
     .card {{
@@ -183,17 +245,15 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       border: 1px solid var(--border);
       overflow: hidden;
       cursor: pointer;
-      transition: transform 0.15s ease, border-color 0.15s ease;
+      transition: transform 0.14s ease, border-color 0.14s ease;
     }}
 
-    .card:active {{
-      transform: scale(0.985);
-    }}
+    .card:active {{ transform: scale(0.985); }}
 
     .card-cover {{
       position: relative;
       aspect-ratio: 4 / 5;
-      background: #101014;
+      background: var(--surface-2);
       overflow: hidden;
     }}
 
@@ -211,6 +271,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       padding: 3px 8px;
       border-radius: 999px;
       background: rgba(11, 11, 13, 0.78);
+      color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.16);
       font-size: 11px;
       font-weight: 500;
@@ -225,20 +286,17 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       width: 28px;
       height: 28px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      background: rgba(15, 15, 18, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(15, 15, 18, 0.84);
       color: #fff;
-      font-size: 16px;
-      line-height: 1;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      padding: 0;
     }}
 
-    .card-body {{
-      padding: 10px 11px 11px;
-    }}
+    .card-body {{ padding: 10px 11px 11px; }}
 
     .card-title {{
       margin: 0;
@@ -250,7 +308,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
     }}
 
     .card-sub {{
-      margin-top: 4px;
+      margin-top: 5px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -265,7 +323,20 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       white-space: nowrap;
     }}
 
-    /* Страница отдельного альбома */
+    .card-stats {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }}
+
+    .stat-pair {{
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }}
+
+    /* Страница альбома */
     .album-stage {{
       position: relative;
       background: #050506;
@@ -276,13 +347,13 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       align-items: center;
       justify-content: center;
       min-height: 280px;
-      max-height: 62dvh;
+      max-height: 60dvh;
       touch-action: pan-y;
     }}
 
     .album-stage img {{
       max-width: 100%;
-      max-height: 62dvh;
+      max-height: 60dvh;
       object-fit: contain;
       display: block;
       cursor: zoom-in;
@@ -295,7 +366,8 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       padding: 4px 10px;
       border-radius: 999px;
       background: rgba(11, 11, 13, 0.78);
-      border: 1px solid var(--border-strong);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
       font-size: 12px;
       font-variant-numeric: tabular-nums;
     }}
@@ -307,11 +379,14 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       width: 38px;
       height: 38px;
       border-radius: 999px;
-      border: 1px solid var(--border-strong);
-      background: rgba(20, 20, 24, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      background: rgba(20, 20, 24, 0.78);
       color: #fff;
-      font-size: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
+      padding: 0;
     }}
 
     .stage-prev {{ left: 10px; }}
@@ -324,13 +399,9 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       padding: 10px 2px 4px;
       scrollbar-width: none;
     }}
-
     .thumbs-row::-webkit-scrollbar {{ display: none; }}
 
-    .thumb-wrap {{
-      position: relative;
-      flex: 0 0 auto;
-    }}
+    .thumb-wrap {{ position: relative; flex: 0 0 auto; }}
 
     .thumb-btn {{
       width: 58px;
@@ -344,42 +415,39 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       cursor: pointer;
     }}
 
-    .thumb-btn.active {{
-      opacity: 1;
-      border-color: var(--accent);
-    }}
-
-    .thumb-btn img {{
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }}
+    .thumb-btn.active {{ opacity: 1; border-color: var(--accent); }}
+    .thumb-btn img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
 
     .thumb-del-x {{
       position: absolute;
       top: -5px;
       right: -5px;
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.3);
       background: #1b1b20;
       color: #fff;
-      font-size: 13px;
-      line-height: 1;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      padding: 0;
     }}
 
-    .album-info {{
+    .album-info, .comments-box, .panel {{
       margin-top: 12px;
       padding: 14px;
       border-radius: var(--radius);
       background: var(--surface);
       border: 1px solid var(--border);
+    }}
+
+    .panel {{
+      margin-top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }}
 
     .album-info-head {{
@@ -389,19 +457,8 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       gap: 10px;
     }}
 
-    .album-name {{
-      margin: 0;
-      font-size: 18px;
-      font-weight: 600;
-    }}
-
-    .album-desc {{
-      margin: 8px 0 0;
-      font-size: 14px;
-      color: #d0d1d8;
-      line-height: 1.45;
-      white-space: pre-wrap;
-    }}
+    .album-name {{ margin: 0; font-size: 18px; font-weight: 600; }}
+    .album-desc {{ margin: 8px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; white-space: pre-wrap; }}
 
     .album-author-row {{
       margin-top: 10px;
@@ -437,16 +494,16 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
 
     .btn.primary {{
       background: var(--accent);
-      color: #0b0b0d;
+      color: var(--accent-fg);
       border-color: var(--accent);
     }}
 
     .btn.danger {{
-      border-color: rgba(255, 77, 79, 0.45);
-      color: #ff7875;
+      border-color: rgba(255, 90, 95, 0.45);
+      color: var(--danger);
     }}
 
-    /* Реакции */
+    /* Реакции (единый стиль SVG-иконок) */
     .reactions-bar {{
       display: flex;
       flex-wrap: wrap;
@@ -465,35 +522,27 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       align-items: center;
       gap: 5px;
       cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.15s ease;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 0.15s ease, background 0.15s ease;
     }}
 
     .react-pill.active {{
       border-color: var(--accent);
-      background: rgba(255, 255, 255, 0.14);
+      background: var(--accent);
+      color: var(--accent-fg);
     }}
 
     /* Комментарии */
-    .comments-box {{
-      margin-top: 12px;
-      padding: 14px;
-      border-radius: var(--radius);
-      background: var(--surface);
-      border: 1px solid var(--border);
-    }}
-
     .comments-title {{
       margin: 0 0 10px;
       font-size: 15px;
       font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
     }}
 
-    .comment-form {{
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 12px;
-    }}
+    .comment-form {{ display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }}
 
     .reply-banner {{
       display: none;
@@ -505,19 +554,15 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       font-size: 12px;
       color: var(--muted);
     }}
-
     .reply-banner.open {{ display: flex; }}
 
-    .comment-input-row {{
-      display: flex;
-      gap: 8px;
-    }}
+    .comment-input-row {{ display: flex; gap: 8px; }}
 
     .input, .textarea {{
       width: 100%;
       border-radius: 12px;
       border: 1px solid var(--border-strong);
-      background: #0f0f13;
+      background: var(--bg);
       color: var(--text);
       padding: 10px 12px;
       font-size: 14px;
@@ -525,10 +570,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       outline: none;
     }}
 
-    .textarea {{
-      min-height: 76px;
-      resize: vertical;
-    }}
+    .textarea {{ min-height: 76px; resize: vertical; }}
 
     .comment-item {{
       display: flex;
@@ -537,44 +579,12 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       border-top: 1px solid var(--border);
     }}
 
-    .comment-body {{
-      flex: 1;
-      min-width: 0;
-    }}
-
-    .comment-meta {{
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12.5px;
-    }}
-
-    .comment-author {{
-      font-weight: 600;
-      color: var(--text);
-    }}
-
-    .comment-reply-quote {{
-      margin-top: 3px;
-      font-size: 11.5px;
-      color: var(--muted);
-    }}
-
-    .comment-text {{
-      margin-top: 4px;
-      font-size: 13.5px;
-      line-height: 1.4;
-      word-break: break-word;
-    }}
-
-    .comment-actions {{
-      margin-top: 5px;
-      display: flex;
-      gap: 12px;
-      font-size: 11.5px;
-      color: var(--muted);
-    }}
+    .comment-body {{ flex: 1; min-width: 0; }}
+    .comment-meta {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }}
+    .comment-author {{ font-weight: 600; color: var(--text); }}
+    .comment-reply-quote {{ margin-top: 3px; font-size: 11.5px; color: var(--muted); }}
+    .comment-text {{ margin-top: 4px; font-size: 13.5px; line-height: 1.4; word-break: break-word; }}
+    .comment-actions {{ margin-top: 5px; display: flex; gap: 12px; font-size: 12px; }}
 
     .link-btn {{
       background: none;
@@ -583,36 +593,24 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       padding: 0;
       font-size: 12px;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }}
 
-    /* Форма загрузки и редактирования */
-    .panel {{
-      padding: 14px;
-      border-radius: var(--radius);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }}
-
-    .field-label {{
-      font-size: 12.5px;
-      color: var(--muted);
-      margin-bottom: 5px;
-      display: block;
-    }}
+    /* Загрузка */
+    .field-label {{ font-size: 12.5px; color: var(--muted); margin-bottom: 5px; display: block; }}
 
     .upload-drop {{
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      padding: 22px 14px;
+      gap: 8px;
+      padding: 24px 14px;
       border-radius: 14px;
       border: 1.5px dashed var(--border-strong);
-      background: #101014;
+      background: var(--bg);
       cursor: pointer;
       text-align: center;
     }}
@@ -628,15 +626,10 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       border-radius: 12px;
       overflow: hidden;
       border: 1px solid var(--border);
-      background: #101014;
+      background: var(--bg);
     }}
 
-    .upload-item img {{
-      width: 100%;
-      aspect-ratio: 1 / 1;
-      object-fit: cover;
-      display: block;
-    }}
+    .upload-item img {{ width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; }}
 
     .upload-item-bar {{
       display: flex;
@@ -654,16 +647,19 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       border-radius: 8px;
       padding: 4px 7px;
       font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       cursor: pointer;
     }}
 
     .mini-btn.active {{
       background: var(--accent);
-      color: #0b0b0d;
+      color: var(--accent-fg);
       border-color: var(--accent);
     }}
 
-    /* Нижняя навигация Mini App */
+    /* Нижняя навигация */
     .tabbar {{
       position: fixed;
       left: 0;
@@ -672,8 +668,8 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       z-index: 40;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
-      background: rgba(14, 14, 18, 0.94);
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+      background: var(--overlay);
       backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
     }}
@@ -685,23 +681,24 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 3px;
+      gap: 4px;
       font-size: 11px;
-      padding: 4px 0;
+      padding: 2px 0;
       cursor: pointer;
     }}
 
-    .tab-btn.active {{
-      color: var(--text);
-      font-weight: 600;
+    .tab-btn.active {{ color: var(--text); font-weight: 600; }}
+
+    /* Настройки в профиле */
+    .setting-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
     }}
 
-    .tab-icon {{
-      font-size: 18px;
-      line-height: 1.1;
-    }}
-
-    /* Модальные окна (подтверждение удаления, редактирование, полноэкран) */
+    /* Модалки и Lightbox */
     .modal-backdrop {{
       position: fixed;
       inset: 0;
@@ -712,7 +709,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       justify-content: center;
       padding: 16px;
     }}
-
     .modal-backdrop.open {{ display: flex; }}
 
     .modal-card {{
@@ -736,7 +732,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       align-items: center;
       justify-content: center;
     }}
-
     .lightbox.open {{ display: flex; }}
     .lightbox img {{ max-width: 100%; max-height: 100%; object-fit: contain; }}
 
@@ -746,7 +741,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       left: 50%;
       transform: translateX(-50%) translateY(10px);
       background: var(--accent);
-      color: #0b0b0d;
+      color: var(--accent-fg);
       padding: 8px 16px;
       border-radius: 999px;
       font-size: 13px;
@@ -756,23 +751,25 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       transition: opacity 0.2s ease, transform 0.2s ease;
       z-index: 150;
     }}
-
-    .toast.show {{
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }}
+    .toast.show {{ opacity: 1; transform: translateX(-50%) translateY(0); }}
 
     .empty {{
       text-align: center;
-      padding: 40px 16px;
+      padding: 44px 16px;
       color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
     }}
   </style>
 </head>
 <body>
+  {sprite}
+
   <header class="header">
     <div class="header-left">
-      <button id="headerBackBtn" class="back-btn" style="display:none;" aria-label="Назад">&#8592;</button>
+      <button id="headerBackBtn" class="icon-btn" style="display:none;" aria-label="Назад">{ic_arrow_left}</button>
       <h1 id="headerTitle" class="header-title">Галерея</h1>
     </div>
     <div id="userChip" class="user-chip">
@@ -782,16 +779,26 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
   </header>
 
   <main class="container">
-    <!-- 1. Общая галерея -->
+    <!-- 1. Главная галерея + поиск -->
     <section id="viewFeed" class="view active">
+      <div class="search-box">
+        <span class="search-ic">{ic_search}</span>
+        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск по названию или автору…" />
+      </div>
       <div id="feedGrid" class="grid"></div>
-      <div id="feedEmpty" class="empty" style="display:none;">Пока нет публикаций. Загрузите первый альбом!</div>
+      <div id="feedEmpty" class="empty" style="display:none;">
+        {ic_empty}
+        <div>Пока нет публикаций. Загрузите первый альбом!</div>
+      </div>
     </section>
 
     <!-- 2. Мои публикации -->
     <section id="viewMine" class="view">
       <div id="mineGrid" class="grid"></div>
-      <div id="mineEmpty" class="empty" style="display:none;">У вас пока нет альбомов. Нажмите «Загрузить» внизу.</div>
+      <div id="mineEmpty" class="empty" style="display:none;">
+        {ic_empty}
+        <div>У вас пока нет альбомов. Нажмите «Загрузить» внизу.</div>
+      </div>
     </section>
 
     <!-- 3. Загрузка нового альбома -->
@@ -799,7 +806,8 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       <div class="panel">
         <label class="upload-drop">
           <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
-          <strong style="font-size:15px;">+ Выбрать фото из галереи</strong>
+          {ic_upload}
+          <strong style="font-size:15px;">Выбрать фото из галереи</strong>
           <span style="font-size:12.5px;color:var(--muted);">1 фото или альбом до 10 снимков в оригинальном качестве</span>
         </label>
 
@@ -814,26 +822,26 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         </div>
 
         <div>
-          <label class="field-label">Отдельная обложка (необязательно — иначе выберите ниже из фото)</label>
+          <label class="field-label">Отдельная обложка (необязательно — иначе выберите ниже)</label>
           <input id="coverFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="input" />
         </div>
 
         <div id="uploadPreviewList" class="upload-list"></div>
 
-        <div class="actions-row">
+        <div class="actions-row" style="margin-top:4px;">
           <button id="publishBtn" class="btn primary" type="button">Опубликовать альбом</button>
           <button id="cancelUploadBtn" class="btn" type="button">Отменить</button>
         </div>
       </div>
     </section>
 
-    <!-- 4. Страница отдельного альбома -->
+    <!-- 4. Страница альбома -->
     <section id="viewAlbum" class="view">
       <div id="albumStage" class="album-stage">
         <span id="stageCounter" class="stage-counter">1 из 1</span>
-        <button id="stagePrev" class="stage-nav stage-prev">&#8592;</button>
+        <button id="stagePrev" class="stage-nav stage-prev" aria-label="Назад">{ic_arrow_left}</button>
         <img id="stageImg" alt="Фотография альбома" />
-        <button id="stageNext" class="stage-nav stage-next">&#8594;</button>
+        <button id="stageNext" class="stage-nav stage-next" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
 
       <div id="albumThumbs" class="thumbs-row"></div>
@@ -841,7 +849,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       <div class="album-info">
         <div class="album-info-head">
           <h2 id="albumTitle" class="album-name"></h2>
-          <button id="albumDeleteX" class="card-delete-x" style="position:static;display:none;" title="Удалить альбом">&times;</button>
+          <button id="albumDeleteX" class="icon-btn" style="display:none;" title="Удалить альбом">{ic_close}</button>
         </div>
         <p id="albumDesc" class="album-desc" style="display:none;"></p>
         <div class="album-author-row">
@@ -852,9 +860,10 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         <div id="reactionsBar" class="reactions-bar"></div>
 
         <div class="actions-row">
-          <a id="openOriginalBtn" class="btn primary" target="_blank" rel="noopener">Оригинал</a>
-          <button id="shareAlbumBtn" class="btn" type="button">Поделиться</button>
-          <button id="editAlbumBtn" class="btn" type="button" style="display:none;">Редактировать</button>
+          <a id="openOriginalBtn" class="btn primary" target="_blank" rel="noopener">{ic_download} Оригинал</a>
+          <button id="fullscreenBtn" class="btn" type="button">{ic_fullscreen} На весь экран</button>
+          <button id="shareAlbumBtn" class="btn" type="button">{ic_share} Поделиться</button>
+          <button id="editAlbumBtn" class="btn" type="button" style="display:none;">{ic_edit} Редактировать</button>
         </div>
       </div>
 
@@ -874,7 +883,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       </div>
     </section>
 
-    <!-- 5. Профиль пользователя -->
+    <!-- 5. Профиль и настройки -->
     <section id="viewProfile" class="view">
       <div class="panel">
         <div style="display:flex;align-items:center;gap:14px;">
@@ -885,28 +894,27 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
             <div id="profileId" style="font-size:12px;color:var(--muted);margin-top:2px;"></div>
           </div>
         </div>
-        <div id="profileStats" style="font-size:14px;color:#d0d1d8;"></div>
-        <button id="goMineFromProfile" class="btn primary" type="button">Перейти к моим публикациям</button>
+        <div id="profileStats" style="font-size:14px;color:var(--muted);"></div>
+        <button id="goMineFromProfile" class="btn primary" type="button">{ic_album} Мои публикации</button>
+
+        <div class="setting-row">
+          <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
+            {ic_settings} Тема оформления
+          </span>
+          <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
+        </div>
       </div>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button class="tab-btn active" data-tab="feed">
-      <span class="tab-icon">🖼</span><span>Галерея</span>
-    </button>
-    <button class="tab-btn" data-tab="upload">
-      <span class="tab-icon">➕</span><span>Загрузить</span>
-    </button>
-    <button class="tab-btn" data-tab="mine">
-      <span class="tab-icon">📁</span><span>Мои</span>
-    </button>
-    <button class="tab-btn" data-tab="profile">
-      <span class="tab-icon">👤</span><span>Профиль</span>
-    </button>
+    <button class="tab-btn active" data-tab="feed">{ic_home}<span>Галерея</span></button>
+    <button class="tab-btn" data-tab="upload">{ic_plus}<span>Загрузить</span></button>
+    <button class="tab-btn" data-tab="mine">{ic_album}<span>Мои</span></button>
+    <button class="tab-btn" data-tab="profile">{ic_profile}<span>Профиль</span></button>
   </nav>
 
-  <!-- Модальное окно подтверждения удаления -->
+  <!-- Подтверждение удаления -->
   <div id="confirmModal" class="modal-backdrop">
     <div class="modal-card">
       <h3 id="confirmTitle" style="margin:0;font-size:17px;">Удалить?</h3>
@@ -918,7 +926,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
     </div>
   </div>
 
-  <!-- Модальное окно редактирования альбома -->
+  <!-- Редактирование альбома -->
   <div id="editModal" class="modal-backdrop">
     <div class="modal-card">
       <h3 style="margin:0;font-size:17px;">Редактировать альбом</h3>
@@ -939,7 +947,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
 
   <!-- Полноэкранный просмотр -->
   <div id="lightbox" class="lightbox">
-    <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;font-size:20px;">&times;</button>
+    <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;" aria-label="Закрыть">{ic_close}</button>
     <img id="lightboxImg" alt="Полноэкранный просмотр" />
   </div>
 
@@ -953,11 +961,23 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         try {{ tg.ready(); tg.expand(); }} catch (_) {{}}
       }}
 
+      const iconSvg = (name, cls = "ic") =>
+        `<svg class="${{cls}}" aria-hidden="true"><use href="#ic-${{name}}"></use></svg>`;
+
+      const REACTION_MAP = [
+        {{ key: "❤️", icon: "heart", label: "Нравится" }},
+        {{ key: "🔥", icon: "fire", label: "Огонь" }},
+        {{ key: "👍", icon: "thumb-up", label: "Класс" }},
+        {{ key: "😂", icon: "smile", label: "Смешно" }},
+        {{ key: "😍", icon: "star", label: "Топ" }},
+      ];
+
       const state = {{
         initData: tg ? (tg.initData || "") : "",
         user: null,
         feed: [],
         mine: [],
+        searchQuery: "",
         currentAlbum: null,
         currentPhotoIdx: 0,
         previousTab: "feed",
@@ -968,6 +988,21 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       }};
 
       const $ = (id) => document.getElementById(id);
+
+      // Тема (тёмная / светлая)
+      function applyTheme(theme) {{
+        document.documentElement.setAttribute("data-theme", theme);
+        localStorage.setItem("photobot_theme", theme);
+        const btn = $("themeToggleBtn");
+        btn.innerHTML = theme === "light"
+          ? `${{iconSvg("moon")}} Тёмная`
+          : `${{iconSvg("sun")}} Светлая`;
+      }}
+      applyTheme(localStorage.getItem("photobot_theme") || "dark");
+      $("themeToggleBtn").addEventListener("click", () => {{
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        applyTheme(cur === "dark" ? "light" : "dark");
+      }});
 
       function showToast(msg) {{
         const t = $("toast");
@@ -1010,7 +1045,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         $(map[name]).classList.add("active");
         $("headerTitle").textContent = title;
         $("headerBackBtn").style.display = name === "album" ? "inline-flex" : "none";
-
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
@@ -1019,7 +1053,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       function renderCards(container, emptyEl, items, allowDelete) {{
         container.innerHTML = "";
         if (!items.length) {{
-          emptyEl.style.display = "block";
+          emptyEl.style.display = "flex";
           return;
         }}
         emptyEl.style.display = "none";
@@ -1036,7 +1070,10 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
               <h3 class="card-title"></h3>
               <div class="card-sub">
                 <span class="card-author"></span>
-                <span>❤️ ${{item.total_reactions || 0}} · 💬 ${{item.comments_count || 0}}</span>
+                <span class="card-stats">
+                  <span class="stat-pair">${{iconSvg("heart", "ic ic-sm")}}${{item.total_reactions || 0}}</span>
+                  <span class="stat-pair">${{iconSvg("comment", "ic ic-sm")}}${{item.comments_count || 0}}</span>
+                </span>
               </div>
             </div>
           `;
@@ -1047,7 +1084,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
             const delBtn = document.createElement("button");
             delBtn.className = "card-delete-x";
             delBtn.type = "button";
-            delBtn.innerHTML = "&times;";
+            delBtn.innerHTML = iconSvg("close", "ic ic-sm");
             delBtn.title = "Удалить публикацию";
             delBtn.addEventListener("click", (e) => {{
               e.stopPropagation();
@@ -1068,6 +1105,23 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
           container.appendChild(card);
         }});
       }}
+
+      function renderFilteredFeed() {{
+        const q = state.searchQuery.trim().toLowerCase();
+        const list = q
+          ? state.feed.filter((x) =>
+              (x.title || "").toLowerCase().includes(q)
+              || (x.description || "").toLowerCase().includes(q)
+              || (x.author_name || "").toLowerCase().includes(q)
+            )
+          : state.feed;
+        renderCards($("feedGrid"), $("feedEmpty"), list, false);
+      }}
+
+      $("feedSearch").addEventListener("input", (e) => {{
+        state.searchQuery = e.target.value || "";
+        renderFilteredFeed();
+      }});
 
       async function loadAuthAndFeed() {{
         try {{
@@ -1093,7 +1147,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       async function refreshLists() {{
         const data = await apiFetch("/api/feed");
         state.feed = data.items || [];
-        renderCards($("feedGrid"), $("feedEmpty"), state.feed, false);
+        renderFilteredFeed();
         if (state.user) {{
           state.mine = state.feed.filter((x) => x.owner_id === state.user.id);
           $("profileStats").textContent = `Опубликовано альбомов: ${{state.mine.length}}`;
@@ -1128,8 +1182,8 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         $("stageImg").src = cur.url;
         $("lightboxImg").src = cur.url;
         $("openOriginalBtn").href = cur.original_url;
-        $("stagePrev").style.display = photos.length > 1 ? "block" : "none";
-        $("stageNext").style.display = photos.length > 1 ? "block" : "none";
+        $("stagePrev").style.display = photos.length > 1 ? "inline-flex" : "none";
+        $("stageNext").style.display = photos.length > 1 ? "inline-flex" : "none";
 
         $("albumTitle").textContent = album.title || (photos.length > 1 ? "Альбом" : "Фотография");
         if (album.description) {{
@@ -1144,7 +1198,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         $("albumDeleteX").style.display = isOwner ? "inline-flex" : "none";
         $("editAlbumBtn").style.display = isOwner ? "inline-flex" : "none";
 
-        // Миниатюры + удаление отдельной фотографии через крестик ×
+        // Миниатюры + удаление фото через крестик ×
         const thumbs = $("albumThumbs");
         thumbs.innerHTML = "";
         photos.forEach((p, idx) => {{
@@ -1165,7 +1219,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
             const x = document.createElement("button");
             x.type = "button";
             x.className = "thumb-del-x";
-            x.innerHTML = "&times;";
+            x.innerHTML = iconSvg("close", "ic ic-sm");
             x.title = "Удалить это фото";
             x.addEventListener("click", (e) => {{
               e.stopPropagation();
@@ -1192,22 +1246,23 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
           thumbs.appendChild(wrap);
         }});
 
-        // Реакции
+        // Реакции (единый стиль SVG)
         const rBar = $("reactionsBar");
         rBar.innerHTML = "";
         const counts = album.reaction_counts || {{}};
         const myReact = album.my_reaction || "";
-        ["❤️", "🔥", "👍", "😂", "😍"].forEach((emoji) => {{
+        REACTION_MAP.forEach((r) => {{
           const pill = document.createElement("button");
           pill.type = "button";
-          pill.className = `react-pill ${{myReact === emoji ? "active" : ""}}`;
-          pill.textContent = `${{emoji}} ${{counts[emoji] || 0}}`;
+          pill.className = `react-pill ${{myReact === r.key ? "active" : ""}}`;
+          pill.setAttribute("aria-label", r.label);
+          pill.innerHTML = `${{iconSvg(r.icon, "ic ic-sm")}}<span>${{counts[r.key] || 0}}</span>`;
           pill.addEventListener("click", async () => {{
             try {{
               const updated = await apiFetch(`/api/albums/${{encodeURIComponent(album.code)}}/react`, {{
                 method: "POST",
                 headers: {{ "Content-Type": "application/json" }},
-                body: JSON.stringify({{ emoji }}),
+                body: JSON.stringify({{ emoji: r.key }}),
               }});
               state.currentAlbum.reaction_counts = updated.reaction_counts;
               state.currentAlbum.my_reaction = updated.my_reaction;
@@ -1221,7 +1276,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
 
         // Комментарии
         const comments = album.comments || [];
-        $("commentsHeading").textContent = `Комментарии (${{comments.length}})`;
+        $("commentsHeading").innerHTML = `${{iconSvg("comment")}} Комментарии (${{comments.length}})`;
         const cList = $("commentsList");
         cList.innerHTML = "";
         if (!comments.length) {{
@@ -1265,8 +1320,8 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
               const delC = document.createElement("button");
               delC.type = "button";
               delC.className = "link-btn";
-              delC.style.color = "#ff7875";
-              delC.textContent = "Удалить";
+              delC.style.color = "var(--danger)";
+              delC.innerHTML = `${{iconSvg("trash", "ic ic-sm")}} Удалить`;
               delC.addEventListener("click", async () => {{
                 try {{
                   await apiFetch(`/api/albums/${{encodeURIComponent(album.code)}}/comments/${{encodeURIComponent(c.id)}}`, {{
@@ -1289,17 +1344,16 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }}
 
-      // Навигация и свайпы в альбоме
       $("stagePrev").addEventListener("click", () => {{
         if (state.currentPhotoIdx > 0) {{ state.currentPhotoIdx--; renderAlbumPage(); }}
       }});
       $("stageNext").addEventListener("click", () => {{
         if (state.currentAlbum && state.currentPhotoIdx < state.currentAlbum.photos.length - 1) {{
-          state.currentPhotoIdx++;
-          renderAlbumPage();
+          state.currentPhotoIdx++; renderAlbumPage();
         }}
       }});
       $("stageImg").addEventListener("click", () => $("lightbox").classList.add("open"));
+      $("fullscreenBtn").addEventListener("click", () => $("lightbox").classList.add("open"));
       $("lightboxClose").addEventListener("click", () => $("lightbox").classList.remove("open"));
       $("lightbox").addEventListener("click", (e) => {{
         if (e.target === $("lightbox")) $("lightbox").classList.remove("open");
@@ -1340,7 +1394,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }});
 
-      // Редактирование альбома
       $("editAlbumBtn").addEventListener("click", () => {{
         if (!state.currentAlbum) return;
         $("editTitleInput").value = state.currentAlbum.title || "";
@@ -1370,7 +1423,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }});
 
-      // Комментарии
       $("cancelReplyBtn").addEventListener("click", () => {{
         state.replyToId = "";
         $("replyBanner").classList.remove("open");
@@ -1397,7 +1449,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }});
 
-      // Загрузка фото (выбор, порядок, обложка, отмена, публикация)
       function renderUploadPreview() {{
         const list = $("uploadPreviewList");
         list.innerHTML = "";
@@ -1406,13 +1457,15 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
           card.className = "upload-item";
           card.innerHTML = `
             <img src="${{entry.url}}" alt="" />
-            <button type="button" class="card-delete-x" title="Убрать">&times;</button>
+            <button type="button" class="card-delete-x" title="Убрать">${{iconSvg("close", "ic ic-sm")}}</button>
             <div class="upload-item-bar">
-              <div>
-                <button type="button" class="mini-btn move-left">←</button>
-                <button type="button" class="mini-btn move-right">→</button>
+              <div style="display:flex;gap:4px;">
+                <button type="button" class="mini-btn move-left" aria-label="Влево">${{iconSvg("arrow-left", "ic ic-sm")}}</button>
+                <button type="button" class="mini-btn move-right" aria-label="Вправо">${{iconSvg("arrow-right", "ic ic-sm")}}</button>
               </div>
-              <button type="button" class="mini-btn cover-btn ${{idx === state.coverIndex ? "active" : ""}}">Обложка</button>
+              <button type="button" class="mini-btn cover-btn ${{idx === state.coverIndex ? "active" : ""}}">
+                ${{idx === state.coverIndex ? iconSvg("check", "ic ic-sm") : ""}} Обложка
+              </button>
             </div>
           `;
           card.querySelector(".card-delete-x").addEventListener("click", () => {{
@@ -1497,7 +1550,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }});
 
-      // Модальное окно подтверждения
       function askConfirm(title, text, onOk) {{
         $("confirmTitle").textContent = title;
         $("confirmText").textContent = text;
@@ -1517,7 +1569,6 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }});
 
-      // Переключение табов
       document.querySelectorAll(".tab-btn").forEach((btn) => {{
         btn.addEventListener("click", () => {{
           const tab = btn.dataset.tab;

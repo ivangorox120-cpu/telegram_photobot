@@ -515,3 +515,25 @@ class TestMiniAppBackend(unittest.IsolatedAsyncioTestCase):
         self.assertIn("X-Telegram-Init-Data", html_app)
         self.assertIn("/api/upload", html_app)
         self.assertIn("Опубликовать альбом", html_app)
+
+
+class TestIconSystemAndMiniAppV4(unittest.TestCase):
+    def test_icon_system_sprite_and_zero_ui_emojis(self) -> None:
+        from bot.web.icon_system import ICONS_DIR, build_svg_sprite
+        from bot.web.miniapp import render_miniapp_html
+
+        svg_files = list(ICONS_DIR.glob("*.svg"))
+        self.assertGreaterEqual(len(svg_files), 20)
+
+        sprite = build_svg_sprite()
+        for name in ("home", "gallery", "plus", "album", "search", "profile", "settings", "edit", "trash", "close", "comment", "heart", "fire", "thumb-up", "smile", "star", "share", "download", "fullscreen", "upload"):
+            self.assertIn(f'id="ic-{name}"', sprite)
+
+        html_doc = render_miniapp_html()
+        self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" style="display:none"', html_doc)
+        self.assertIn("#ic-home", html_doc)
+        self.assertIn("#ic-search", html_doc)
+        self.assertIn("#ic-settings", html_doc)
+        # Убеждаемся, что старые эмодзи-иконки не остались в нижней панели и карточках
+        for old_emoji in ("🖼", "➕", "📁", "👤"):
+            self.assertNotIn(old_emoji, html_doc)
