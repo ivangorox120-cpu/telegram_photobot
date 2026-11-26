@@ -1,22 +1,4 @@
-"""Генерация и проверка коротких подписанных Deep-Link ссылок Telegram.
-
-Ограничения Telegram Deep Linking (?start=<payload>):
-- Длина параметра: от 1 до 64 символов.
-- Допустимые символы: A-Z, a-z, 0-9, _ и -.
-
-Форматы payload:
-1. Одиночное фото:
-   p_<base36_msg_id>_<sig8>
-   Пример: p_2n9c_9a8b7c6d (15 символов)
-
-2. Альбом с подряд идущими message_id (наиболее частый случай):
-   a_<base36_first_id>_<count>_<sig8>
-   Пример: a_2n9c_4_1f2e3d4c (17 символов)
-
-3. Альбом с непоследовательными message_id (если параллельно пришло другое сообщение):
-   g_<base36_first_id>_<delta1>-<delta2>-..._<sig8>
-   Пример: g_2n9c_1-2-1_1f2e3d4c
-"""
+"""Генерация и проверка коротких подписанных ссылок (Deep-Link и веб-галерея)."""
 
 from __future__ import annotations
 
@@ -105,10 +87,7 @@ def encode_publication_code(message_ids: list[int] | tuple[int, ...], secret: by
 
 
 def decode_publication_code(code: str, secret: bytes) -> DecodedLink | None:
-    """Проверяет формат и HMAC-подпись payload и возвращает список message_id.
-
-    Возвращает None, если ссылка повреждена, подделана или имеет неверный формат.
-    """
+    """Проверяет формат и HMAC-подпись payload и возвращает список message_id."""
     if not code or not _PAYLOAD_RE.match(code):
         return None
 
@@ -162,14 +141,22 @@ def decode_publication_code(code: str, secret: bytes) -> DecodedLink | None:
 
 
 def build_deep_link(bot_username: str, code: str) -> str:
-    """Формирует полную deep-link ссылку на публикацию."""
+    """Формирует deep-link ссылку на публикацию внутри Telegram."""
     clean_username = bot_username.lstrip("@").strip()
     return f"https://t.me/{clean_username}?start={code}"
 
 
-def build_share_url(deep_link: str, caption: str = "") -> str:
+def build_gallery_url(public_base_url: str, code: str, bot_username: str = "") -> str:
+    """Формирует публичную ссылку на веб-галерею Skrini (или fallback на deep-link)."""
+    base = public_base_url.strip().rstrip("/")
+    if base.startswith("https://") or base.startswith("http://"):
+        return f"{base}/a/{code}"
+    return build_deep_link(bot_username, code)
+
+
+def build_share_url(link: str, caption: str = "") -> str:
     """Формирует нативную ссылку Telegram для кнопки «Поделиться»."""
-    share_text = caption.strip() if caption.strip() else "Посмотри фото по ссылке"
+    share_text = caption.strip() if caption.strip() else "Открой альбом по ссылке"
     if len(share_text) > 120:
         share_text = share_text[:117].rstrip() + "..."
-    return f"https://t.me/share/url?url={quote(deep_link, safe='')}&text={quote(share_text, safe='')}"
+    return f"https://t.me/share/url?url={quote(link, safe='')}&text={quote(share_text, safe='')}"

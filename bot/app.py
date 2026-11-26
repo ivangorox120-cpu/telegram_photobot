@@ -32,20 +32,18 @@ def create_dispatcher(settings: Settings, *, enable_album_middleware: bool = Tru
         max_publications_per_user=settings.max_publications_per_user,
     )
 
-    # Внедрение зависимостей в хендлеры (aiogram 3 workflow_data)
     dp["settings"] = settings
     dp["storage"] = storage
 
-    # Middleware
     throttling = ThrottlingMiddleware(rate_limit=settings.rate_limit_seconds)
     dp.message.middleware(throttling)
     dp.callback_query.middleware(throttling)
 
     if enable_album_middleware:
-        dp.message.middleware(AlbumMiddleware(latency=0.6))
+        dp.message.middleware(AlbumMiddleware(idle_latency=0.85, max_wait=3.5))
 
-    # Порядок роутеров важен: start и publications до fallback-хендлера в upload
-    dp.include_router(errors.router)
+    dp.errors.register(errors.global_error_handler)
+
     dp.include_router(start.router)
     dp.include_router(publications.router)
     dp.include_router(upload.router)

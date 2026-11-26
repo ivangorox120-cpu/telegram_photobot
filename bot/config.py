@@ -42,6 +42,7 @@ class Settings:
     bot_token: str
     storage_channel_id: int
     link_secret: bytes
+    public_base_url: str = ""
     max_publications_per_user: int = 50
     max_caption_length: int = 900
     max_album_photos: int = 10
@@ -67,8 +68,13 @@ class Settings:
         if raw_secret:
             link_secret = raw_secret.encode("utf-8")
         else:
-            # Детерминированный секрет на базе токена, чтобы не требовать лишней настройки
             link_secret = hashlib.sha256(f"tg-photobot-link:{bot_token}".encode("utf-8")).digest()
+
+        # Render автоматически подставляет RENDER_EXTERNAL_URL (например, https://xxx.onrender.com)
+        public_base_url = (
+            os.getenv("PUBLIC_BASE_URL", "").strip()
+            or os.getenv("RENDER_EXTERNAL_URL", "").strip()
+        ).rstrip("/")
 
         max_publications = _parse_int(
             "MAX_PUBLICATIONS_PER_USER",
@@ -98,6 +104,7 @@ class Settings:
             bot_token=bot_token,
             storage_channel_id=storage_channel_id,
             link_secret=link_secret,
+            public_base_url=public_base_url,
             max_publications_per_user=max_publications,
             max_caption_length=max_caption,
             rate_limit_seconds=rate_limit,

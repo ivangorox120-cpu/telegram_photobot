@@ -7,6 +7,7 @@ import html
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, Message
 
+from bot.config import Settings
 from bot.keyboards import (
     BTN_MY_PUBLICATIONS,
     delete_confirm_keyboard,
@@ -14,7 +15,7 @@ from bot.keyboards import (
     publication_manage_keyboard,
     publications_list_keyboard,
 )
-from bot.links import build_deep_link
+from bot.links import build_gallery_url
 from bot.services.storage import TelegramChannelStorage
 
 router = Router(name="publications")
@@ -41,7 +42,7 @@ async def cmd_my_publications(
     if not records:
         await message.answer(
             "🖼 У вас пока нет публикаций.\n\n"
-            "Отправьте любую фотографию в чат или нажмите <b>«📤 Загрузить фото»</b>.",
+            "Отправьте фото или альбом в этот чат — я сразу создам ссылку.",
             reply_markup=main_menu_keyboard(),
         )
         return
@@ -83,6 +84,7 @@ async def cb_publications_page(
 async def cb_publication_card(
     callback: CallbackQuery,
     bot: Bot,
+    settings: Settings,
     storage: TelegramChannelStorage,
 ) -> None:
     """Карточка управления конкретной публикацией."""
@@ -97,8 +99,8 @@ async def cb_publication_card(
         return
 
     me = await bot.get_me()
-    deep_link = build_deep_link(me.username or "", rec.code)
-    kind_label = f"📚 Альбом ({rec.count} фото)" if rec.kind == "album" else "🖼 Фотография"
+    gallery_url = build_gallery_url(settings.public_base_url, rec.code, me.username or "")
+    kind_label = f"📚 Альбом ({rec.count} фото)" if rec.count > 1 else "🖼 Фотография"
     caption_line = html.escape(rec.caption) if rec.caption else "<i>без подписи</i>"
     date_line = rec.created_at.replace("T", " ") + " UTC" if rec.created_at else "—"
 
@@ -106,11 +108,16 @@ async def cb_publication_card(
         f"<b>{kind_label}</b>\n"
         f"📅 Создано: {date_line}\n"
         f"📝 Подпись: {caption_line}\n\n"
-        f"🔗 Ссылка:\n<code>{deep_link}</code>"
+        f"🔗 Ссылка:\n<code>{gallery_url}</code>"
     )
     await callback.message.edit_text(
         text,
-        reply_markup=publication_manage_keyboard(rec.code, deep_link, rec.caption),
+        reply_markup=publication_manage_keyboard(
+            rec.code,
+            gallery_url,
+            rec.caption,
+            is_album=rec.count > 1,
+        ),
         disable_web_page_preview=True,
     )
 
@@ -119,6 +126,7 @@ async def cb_publication_card(
 async def cb_resend_link(
     callback: CallbackQuery,
     bot: Bot,
+    settings: Settings,
     storage: TelegramChannelStorage,
 ) -> None:
     """Повторная отправка ссылки отдельным удобным сообщением для пересылки."""
@@ -132,10 +140,10 @@ async def cb_resend_link(
         return
 
     me = await bot.get_me()
-    deep_link = build_deep_link(me.username or "", rec.code)
+    gallery_url = build_gallery_url(settings.public_base_url, rec.code, me.username or "")
     await callback.answer("Ссылка отправлена")
     await callback.message.answer(
-        f"🔗 Ссылка на публикацию:\n<code>{deep_link}</code>",
+        f"🔗 Ссылка на публикацию:\n<code>{gallery_url}</code>",
         disable_web_page_preview=True,
     )
 
@@ -159,7 +167,7 @@ async def cb_delete_ask(
 
     await callback.message.edit_text(
         "⚠️ <b>Подтвердите удаление</b>\n\n"
-        "Фотография будет удалена из хранилища Telegram, и старая ссылка сразу перестанет работать.\n"
+        "Фотографии будут удалены из хранилища Telegram, и ссылка на альбом сразу перестанет работать.\n"
         "Удалить публикацию?",
         reply_markup=delete_confirm_keyboard(code),
     )

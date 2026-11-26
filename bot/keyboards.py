@@ -1,4 +1,4 @@
-"""Клавиатуры (Reply и Inline) для простого и понятного интерфейса бота."""
+"""Клавиатуры (Reply и Inline) для простого и чистого интерфейса фотобота."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
 from bot.links import build_share_url
@@ -27,12 +28,12 @@ def main_menu_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=BTN_GET_LINK), KeyboardButton(text=BTN_ABOUT)],
         ],
         resize_keyboard=True,
-        input_field_placeholder="Выберите действие или отправьте фото...",
+        input_field_placeholder="Отправьте фото или альбом...",
     )
 
 
 def cancel_keyboard() -> ReplyKeyboardMarkup:
-    """Клавиатура с кнопкой отмены текущего шага."""
+    """Клавиатура с кнопкой отмены."""
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=BTN_CANCEL)]],
         resize_keyboard=True,
@@ -40,47 +41,36 @@ def cancel_keyboard() -> ReplyKeyboardMarkup:
     )
 
 
-def preview_actions_keyboard(has_caption: bool) -> InlineKeyboardMarkup:
-    """Кнопки под превью загруженного фото перед публикацией."""
-    rows: list[list[InlineKeyboardButton]] = []
-    if has_caption:
-        rows.append(
-            [InlineKeyboardButton(text="✅ Опубликовать с подписью", callback_data="draft:publish")]
-        )
-        rows.append(
-            [
-                InlineKeyboardButton(text="✏️ Изменить подпись", callback_data="draft:caption"),
-                InlineKeyboardButton(text="🧹 Без подписи", callback_data="draft:publish_nocap"),
-            ]
-        )
-    else:
-        rows.append(
-            [InlineKeyboardButton(text="✅ Опубликовать без подписи", callback_data="draft:publish")]
-        )
-        rows.append(
-            [InlineKeyboardButton(text="✏️ Добавить подпись", callback_data="draft:caption")]
-        )
-
-    rows.append([InlineKeyboardButton(text="❌ Отменить", callback_data="draft:cancel")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+def _open_album_button(
+    code: str, gallery_url: str, label: str = "🖼 Открыть альбом"
+) -> InlineKeyboardButton:
+    """Кнопка открытия альбома: нативный Telegram WebApp для HTTPS-галереи или callback."""
+    if gallery_url.startswith("https://") and "/a/" in gallery_url:
+        return InlineKeyboardButton(text=label, web_app=WebAppInfo(url=gallery_url))
+    return InlineKeyboardButton(text=label, callback_data=f"view:{code}")
 
 
 def published_actions_keyboard(
-    code: str, deep_link: str, caption: str = ""
+    code: str,
+    gallery_url: str,
+    caption: str = "",
+    *,
+    is_album: bool = True,
 ) -> InlineKeyboardMarkup:
-    """Кнопки сразу после публикации («Поделиться» и «Открыть фотографию»)."""
-    share_url = build_share_url(deep_link, caption)
+    """Компактные кнопки под итоговым сообщением о загрузке."""
+    open_label = "🖼 Открыть альбом" if is_album else "🖼 Открыть фото"
+    share_url = build_share_url(gallery_url, caption)
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [_open_album_button(code, gallery_url, label=open_label)],
             [InlineKeyboardButton(text="📤 Поделиться", url=share_url)],
-            [InlineKeyboardButton(text="👁 Открыть фотографию", callback_data=f"view:{code}")],
         ]
     )
 
 
-def viewer_actions_keyboard(deep_link: str, caption: str = "") -> InlineKeyboardMarkup:
-    """Кнопка «Поделиться» под фотографией, открытой по ссылке."""
-    share_url = build_share_url(deep_link, caption)
+def viewer_actions_keyboard(gallery_url: str, caption: str = "") -> InlineKeyboardMarkup:
+    """Кнопка «Поделиться» под фотографией, открытой по deep-link."""
+    share_url = build_share_url(gallery_url, caption)
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)]]
     )
@@ -99,10 +89,10 @@ def publications_list_keyboard(
 
     rows: list[list[InlineKeyboardButton]] = []
     for rec in chunk:
-        icon = "📚" if rec.kind == "album" else "🖼"
+        icon = "📚" if rec.count > 1 else "🖼"
         date_short = rec.created_at[:10] if rec.created_at else ""
         label_body = rec.caption.strip() if rec.caption.strip() else (
-            f"Альбом ({rec.count} фото)" if rec.kind == "album" else "Фото без подписи"
+            f"Альбом ({rec.count} фото)" if rec.count > 1 else "Фото без подписи"
         )
         if len(label_body) > 26:
             label_body = label_body[:23].rstrip() + "..."
@@ -124,13 +114,14 @@ def publications_list_keyboard(
 
 
 def publication_manage_keyboard(
-    code: str, deep_link: str, caption: str = ""
+    code: str, gallery_url: str, caption: str = "", *, is_album: bool = True
 ) -> InlineKeyboardMarkup:
     """Кнопки управления отдельной публикацией."""
-    share_url = build_share_url(deep_link, caption)
+    open_label = "🖼 Открыть альбом" if is_album else "🖼 Открыть фото"
+    share_url = build_share_url(gallery_url, caption)
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="👁 Открыть фотографию", callback_data=f"view:{code}")],
+            [_open_album_button(code, gallery_url, label=open_label)],
             [
                 InlineKeyboardButton(text="🔗 Ссылка повторно", callback_data=f"link:{code}"),
                 InlineKeyboardButton(text="📤 Поделиться", url=share_url),

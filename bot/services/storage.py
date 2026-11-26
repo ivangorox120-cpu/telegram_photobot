@@ -1,13 +1,13 @@
-"""Хранилище публикаций полностью внутри приватного Telegram-канала.
+"""Хранилище альбомов и фотографий полностью внутри приватного Telegram-канала.
 
-Никаких внешних баз данных, локальных дисков и файловых хранилищ:
-1. Сами фотографии и альбомы отправляются в приватный канал-хранилище через Telegram file_id
-   (без скачивания изображений на сервер).
-2. Реестр публикаций пользователей («Мои публикации», проверка владельца, лимиты) и
-   временные черновики (для serverless-устойчивости) хранятся в одном маленьком JSON-файле
-   `photobot_index.json`, закреплённом в том же приватном канале.
-3. При просмотре по ссылке бот копирует сообщение(я) напрямую из канала-хранилища через
-   `copy_message` / `copy_messages`.
+Без VPS-диска и без внешних БД:
+1. Фотографии и альбомы (включая оригиналы без сжатия) сохраняются в приватном
+   Telegram-канале через file_id без скачивания на диск.
+2. Метаданные публикаций (код, msg_ids, постоянные file_id для веб-галереи,
+   владелец, дата, подпись) хранятся в закреплённом JSON-файле `photobot_index.json`
+   в том же канале и обновляются на месте (`edit_message_media`).
+3. Веб-галерея получает постоянные `file_id` из индекса и проксирует оригиналы
+   напрямую с CDN Telegram без раскрытия `BOT_TOKEN`.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import asyncio
 import io
 import json
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -33,7 +33,6 @@ INDEX_CAPTION = (
     "🗂 Служебный индекс Telegram-фотобота.\n"
     "Не удаляйте и не открепляйте это сообщение."
 )
-DRAFT_TTL_SECONDS = 3600  # 1 час
 
 
 class StorageError(RuntimeError):
@@ -45,8 +44,30 @@ class PublicationLimitError(StorageError):
 
 
 @dataclass(slots=True)
+class MediaItem:
+    """Один элемент (фотография) внутри публикации."""
+
+    file_id: str
+    file_unique_id: str = ""
+    is_document: bool = False
+    mime_type: str = "image/jpeg"
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> MediaItem:
+        return cls(
+            file_id=str(data["file_id"]),
+            file_unique_id=str(data.get("file_unique_id", "")),
+            is_document=bool(data.get("is_document", False)),
+            mime_type=str(data.get("mime_type", "image/jpeg")),
+        )
+
+
+@dataclass(slots=True)
 class PublicationRecord:
-    """Метаданные одной публикации в индексе."""
+    """Метаданные одной публикации (фото или альбома) в индексе."""
 
     code: str
     msg_ids: list[int]
@@ -55,12 +76,24 @@ class PublicationRecord:
     count: int
     caption: str
     created_at: str
+    items: list[MediaItem] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {
+            "code": self.code,
+            "msg_ids": self.msg_ids,
+            "owner_id": self.owner_id,
+            "kind": self.kind,
+            "count": self.count,
+            "caption": self.caption,
+            "created_at": self.created_at,
+            "items": [item.to_dict() for item in self.items],
+        }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PublicationRecord:
+        raw_items = data.get("items", [])
+        items = [MediaItem.from_dict(x) for x in raw_items if isinstance(x, dict) and "file_id" in x]
         return cls(
             code=str(data["code"]),
             msg_ids=[int(x) for x in data["msg_ids"]],
@@ -69,33 +102,21 @@ class PublicationRecord:
             count=int(data.get("count", len(data["msg_ids"]))),
             caption=str(data.get("caption", "")),
             created_at=str(data.get("created_at", "")),
+            items=items,
         )
 
 
-@dataclass(slots=True)
-class PendingDraft:
-    """Черновик публикации (пока пользователь добавляет подпись).
-
-    Хранится в индексе канала, чтобы многошаговый сценарий работал даже на
-    stateless serverless-платформах (например, Vercel) без потери состояния.
-    """
-
-    file_ids: list[str]
-    caption: str
-    awaiting_caption: bool
-    updated_at: float
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> PendingDraft:
-        return cls(
-            file_ids=[str(x) for x in data.get("file_ids", [])],
-            caption=str(data.get("caption", "")),
-            awaiting_caption=bool(data.get("awaiting_caption", False)),
-            updated_at=float(data.get("updated_at", 0.0)),
-        )
+def _deduplicate_items(items: list[MediaItem]) -> list[MediaItem]:
+    """Удаляет дубликаты фото внутри одного альбома, сохраняя исходный порядок."""
+    seen: set[str] = set()
+    unique: list[MediaItem] = []
+    for item in items:
+        key = item.file_unique_id or item.file_id
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
 
 
 class TelegramChannelStorage:
@@ -115,7 +136,7 @@ class TelegramChannelStorage:
         self._loaded = False
         self._pinned_message_id: int | None = None
         self._users: dict[str, list[PublicationRecord]] = {}
-        self._drafts: dict[str, PendingDraft] = {}
+        self._by_code: dict[str, PublicationRecord] = {}
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
         """Загружает JSON-индекс из закреплённого сообщения канала-хранилища."""
@@ -138,67 +159,50 @@ class TelegramChannelStorage:
             self._pinned_message_id = pinned.message_id
             buffer = io.BytesIO()
             await bot.download(pinned.document, destination=buffer)
-            raw_bytes = buffer.getvalue()
-            self._deserialize_index(raw_bytes)
+            self._deserialize_index(buffer.getvalue())
             logger.info(
-                "Индекс загружен из канала %s (pinned msg_id=%s)",
+                "Индекс загружен из канала %s (pinned msg_id=%s, публикаций=%s)",
                 self.channel_id,
                 self._pinned_message_id,
+                len(self._by_code),
             )
         else:
             self._pinned_message_id = None
             self._users = {}
-            self._drafts = {}
+            self._by_code = {}
             logger.info("Закреплённый индекс в канале %s не найден, создан новый.", self.channel_id)
 
         self._loaded = True
 
     def _deserialize_index(self, raw_bytes: bytes) -> None:
+        self._users = {}
+        self._by_code = {}
         if not raw_bytes:
-            self._users = {}
-            self._drafts = {}
             return
         try:
             payload = json.loads(raw_bytes.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             logger.warning("Повреждённый JSON индекса в канале, инициализируется пустой индекс.")
-            self._users = {}
-            self._drafts = {}
             return
 
         users_raw = payload.get("users", {})
-        self._users = {
-            str(uid): [PublicationRecord.from_dict(item) for item in items]
-            for uid, items in users_raw.items()
-            if isinstance(items, list)
-        }
-
-        now_ts = datetime.now(timezone.utc).timestamp()
-        drafts_raw = payload.get("drafts", {})
-        self._drafts = {}
-        for uid, draft_data in drafts_raw.items():
-            if not isinstance(draft_data, dict):
+        for uid, items in users_raw.items():
+            if not isinstance(items, list):
                 continue
-            draft = PendingDraft.from_dict(draft_data)
-            if now_ts - draft.updated_at <= DRAFT_TTL_SECONDS and draft.file_ids:
-                self._drafts[str(uid)] = draft
+            parsed = [PublicationRecord.from_dict(item) for item in items]
+            self._users[str(uid)] = parsed
+            for rec in parsed:
+                self._by_code[rec.code] = rec
 
     def _serialize_index(self) -> bytes:
-        now_ts = datetime.now(timezone.utc).timestamp()
-        active_drafts = {
-            uid: draft.to_dict()
-            for uid, draft in self._drafts.items()
-            if now_ts - draft.updated_at <= DRAFT_TTL_SECONDS and draft.file_ids
-        }
         payload = {
-            "version": 1,
+            "version": 2,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "users": {
                 uid: [rec.to_dict() for rec in records]
                 for uid, records in self._users.items()
                 if records
             },
-            "drafts": active_drafts,
         }
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
@@ -215,7 +219,6 @@ class TelegramChannelStorage:
                 )
                 return
             except TelegramBadRequest as exc:
-                # Если сообщение не изменилось — всё ок; иначе пересоздадим закреплённый индекс
                 if "message is not modified" in str(exc).lower():
                     return
                 logger.warning("Не удалось обновить закреплённый индекс in-place: %s", exc)
@@ -236,57 +239,16 @@ class TelegramChannelStorage:
         except TelegramBadRequest as exc:
             logger.warning("Не удалось закрепить индекс в канале (проверьте права бота): %s", exc)
 
-    # --- Работа с черновиками (для надёжного многошагового диалога) ---
-
-    async def save_draft(
+    async def publish_media(
         self,
         bot: Bot,
         user_id: int,
-        file_ids: list[str],
-        caption: str = "",
-        awaiting_caption: bool = False,
-    ) -> PendingDraft:
-        await self.ensure_loaded(bot)
-        draft = PendingDraft(
-            file_ids=list(file_ids),
-            caption=caption,
-            awaiting_caption=awaiting_caption,
-            updated_at=datetime.now(timezone.utc).timestamp(),
-        )
-        async with self._lock:
-            self._drafts[str(user_id)] = draft
-            await self._persist_index_unlocked(bot)
-        return draft
-
-    async def get_draft(self, bot: Bot, user_id: int) -> PendingDraft | None:
-        await self.ensure_loaded(bot)
-        async with self._lock:
-            draft = self._drafts.get(str(user_id))
-            if not draft:
-                return None
-            if datetime.now(timezone.utc).timestamp() - draft.updated_at > DRAFT_TTL_SECONDS:
-                self._drafts.pop(str(user_id), None)
-                return None
-            return draft
-
-    async def clear_draft(self, bot: Bot, user_id: int) -> None:
-        await self.ensure_loaded(bot)
-        async with self._lock:
-            if str(user_id) in self._drafts:
-                self._drafts.pop(str(user_id), None)
-                await self._persist_index_unlocked(bot)
-
-    # --- Публикация, получение и удаление фотографий ---
-
-    async def publish_photos(
-        self,
-        bot: Bot,
-        user_id: int,
-        file_ids: list[str],
+        items: list[MediaItem],
         caption: str = "",
     ) -> PublicationRecord:
-        """Сохраняет фото (или альбом) в канал-хранилище и регистрирует публикацию."""
-        if not file_ids:
+        """Сохраняет 1 фото или альбом (до 10 фото, в т.ч. оригиналы без сжатия) в канал."""
+        unique_items = _deduplicate_items(items)[:10]
+        if not unique_items:
             raise ValueError("Нет фотографий для публикации")
 
         await self.ensure_loaded(bot)
@@ -303,31 +265,105 @@ class TelegramChannelStorage:
                 )
 
         clean_caption = caption.strip() or None
+        saved_items: list[MediaItem] = []
 
         try:
-            if len(file_ids) == 1:
-                sent = await bot.send_photo(
-                    chat_id=self.channel_id,
-                    photo=file_ids[0],
-                    caption=clean_caption,
-                    disable_notification=True,
-                )
+            if len(unique_items) == 1:
+                one = unique_items[0]
+                if one.is_document:
+                    sent = await bot.send_document(
+                        chat_id=self.channel_id,
+                        document=one.file_id,
+                        caption=clean_caption,
+                        disable_notification=True,
+                    )
+                    stored_fid = sent.document.file_id if getattr(sent, "document", None) else one.file_id
+                else:
+                    sent = await bot.send_photo(
+                        chat_id=self.channel_id,
+                        photo=one.file_id,
+                        caption=clean_caption,
+                        disable_notification=True,
+                    )
+                    stored_fid = sent.photo[-1].file_id if getattr(sent, "photo", None) else one.file_id
                 msg_ids = [sent.message_id]
+                saved_items.append(
+                    MediaItem(
+                        file_id=stored_fid,
+                        file_unique_id=one.file_unique_id,
+                        is_document=one.is_document,
+                        mime_type=one.mime_type,
+                    )
+                )
                 kind: Literal["photo", "album"] = "photo"
             else:
-                media = [
-                    InputMediaPhoto(
-                        media=fid,
-                        caption=clean_caption if idx == 0 else None,
+                # Telegram send_media_group не разрешает смешивать Photo и Document в одной группе
+                all_docs = all(item.is_document for item in unique_items)
+                all_photos = all(not item.is_document for item in unique_items)
+
+                if all_docs:
+                    media = [
+                        InputMediaDocument(
+                            media=item.file_id,
+                            caption=clean_caption if idx == 0 else None,
+                        )
+                        for idx, item in enumerate(unique_items)
+                    ]
+                    sent_messages = await bot.send_media_group(
+                        chat_id=self.channel_id,
+                        media=media,
+                        disable_notification=True,
                     )
-                    for idx, fid in enumerate(file_ids[:10])
-                ]
-                sent_messages = await bot.send_media_group(
-                    chat_id=self.channel_id,
-                    media=media,
-                    disable_notification=True,
-                )
+                elif all_photos:
+                    media = [
+                        InputMediaPhoto(
+                            media=item.file_id,
+                            caption=clean_caption if idx == 0 else None,
+                        )
+                        for idx, item in enumerate(unique_items)
+                    ]
+                    sent_messages = await bot.send_media_group(
+                        chat_id=self.channel_id,
+                        media=media,
+                        disable_notification=True,
+                    )
+                else:
+                    # Смешанный альбом: отправляем по порядку, сохраняя единый альбом в индексе
+                    sent_messages = []
+                    for idx, item in enumerate(unique_items):
+                        item_cap = clean_caption if idx == 0 else None
+                        if item.is_document:
+                            m = await bot.send_document(
+                                chat_id=self.channel_id,
+                                document=item.file_id,
+                                caption=item_cap,
+                                disable_notification=True,
+                            )
+                        else:
+                            m = await bot.send_photo(
+                                chat_id=self.channel_id,
+                                photo=item.file_id,
+                                caption=item_cap,
+                                disable_notification=True,
+                            )
+                        sent_messages.append(m)
+
                 msg_ids = [m.message_id for m in sent_messages]
+                for orig, sent_msg in zip(unique_items, sent_messages):
+                    if orig.is_document and getattr(sent_msg, "document", None):
+                        stored_fid = sent_msg.document.file_id
+                    elif not orig.is_document and getattr(sent_msg, "photo", None):
+                        stored_fid = sent_msg.photo[-1].file_id
+                    else:
+                        stored_fid = orig.file_id
+                    saved_items.append(
+                        MediaItem(
+                            file_id=stored_fid,
+                            file_unique_id=orig.file_unique_id,
+                            is_document=orig.is_document,
+                            mime_type=orig.mime_type,
+                        )
+                    )
                 kind = "album"
         except (TelegramBadRequest, TelegramForbiddenError) as exc:
             raise StorageError(
@@ -336,24 +372,48 @@ class TelegramChannelStorage:
             ) from exc
 
         code = encode_publication_code(msg_ids, self.link_secret)
-        preview_caption = (clean_caption or "")[:120]
+        preview_caption = (clean_caption or "")[:200]
         record = PublicationRecord(
             code=code,
             msg_ids=msg_ids,
             owner_id=user_id,
             kind=kind,
-            count=len(msg_ids),
+            count=len(saved_items),
             caption=preview_caption,
             created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            items=saved_items,
         )
 
         async with self._lock:
             user_records = self._users.setdefault(str(user_id), [])
-            user_records.insert(0, record)  # Новые публикации сверху
-            self._drafts.pop(str(user_id), None)
+            user_records.insert(0, record)
+            self._by_code[record.code] = record
             await self._persist_index_unlocked(bot)
 
         return record
+
+    async def publish_photos(
+        self,
+        bot: Bot,
+        user_id: int,
+        file_ids: list[str],
+        caption: str = "",
+    ) -> PublicationRecord:
+        """Обратная совместимость: публикация списка file_id фотографий."""
+        items = [MediaItem(file_id=fid, file_unique_id=fid) for fid in file_ids]
+        return await self.publish_media(bot=bot, user_id=user_id, items=items, caption=caption)
+
+    async def get_publication_by_code(self, bot: Bot, code: str) -> PublicationRecord | None:
+        """Возвращает публикацию по её коду (используется веб-галереей и просмотром)."""
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+        if rec is None:
+            # На случай если индекс обновился другим инстансом
+            await self.ensure_loaded(bot, force_reload=True)
+            async with self._lock:
+                rec = self._by_code.get(code)
+        return rec
 
     async def list_user_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
         """Возвращает список публикаций пользователя (от новых к старым)."""
@@ -385,7 +445,6 @@ class TelegramChannelStorage:
             if target is None:
                 return False
 
-            # Удаляем сами сообщения с фото в канале-хранилище, чтобы старые ссылки перестали работать
             try:
                 if len(target.msg_ids) == 1:
                     await bot.delete_message(
@@ -398,10 +457,10 @@ class TelegramChannelStorage:
                         message_ids=target.msg_ids,
                     )
             except TelegramBadRequest as exc:
-                # Если сообщение уже удалено вручную в канале, всё равно очищаем индекс
                 logger.info("Сообщение публикации %s уже отсутствует в канале: %s", code, exc)
 
             self._users[str(user_id)] = [rec for rec in records if rec.code != code]
+            self._by_code.pop(code, None)
             await self._persist_index_unlocked(bot)
             return True
 
@@ -412,10 +471,7 @@ class TelegramChannelStorage:
         message_ids: tuple[int, ...] | list[int],
         reply_markup: Any = None,
     ) -> bool:
-        """Отправляет сохранённую публикацию пользователю напрямую из канала-хранилища.
-
-        Возвращает True при успехе и False, если публикация удалена или не существует.
-        """
+        """Отправляет сохранённую публикацию пользователю напрямую из канала-хранилища."""
         ids = list(message_ids)
         try:
             if len(ids) == 1:

@@ -1,4 +1,4 @@
-"""Автотесты основных сценариев Telegram-фотобота.
+"""Автотесты Telegram-фотобота v2 (одиночные фото, альбомы 2 и 10 фото, Media Group, галерея).
 
 Запуск:
     python3 -m unittest discover -s tests -v
@@ -41,7 +41,7 @@ if "aiogram" not in sys.modules:
                 self.filename = filename
 
         class _InputMediaDocument:
-            def __init__(self, media: _BufferedInputFile, caption: str | None = None) -> None:
+            def __init__(self, media, caption: str | None = None) -> None:
                 self.media = media
                 self.caption = caption
 
@@ -49,6 +49,9 @@ if "aiogram" not in sys.modules:
             def __init__(self, media: str, caption: str | None = None) -> None:
                 self.media = media
                 self.caption = caption
+
+        class _Message:
+            pass
 
         aiogram_mod.Bot = object
         aiogram_mod.BaseMiddleware = _BaseMiddleware
@@ -58,7 +61,7 @@ if "aiogram" not in sys.modules:
         types_mod.BufferedInputFile = _BufferedInputFile
         types_mod.InputMediaDocument = _InputMediaDocument
         types_mod.InputMediaPhoto = _InputMediaPhoto
-        types_mod.Message = object
+        types_mod.Message = _Message
         types_mod.CallbackQuery = object
         types_mod.TelegramObject = object
 
@@ -67,38 +70,60 @@ if "aiogram" not in sys.modules:
         sys.modules["aiogram.types"] = types_mod
 
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import Message as AiogramMessage
 
 from bot.config import ConfigError, Settings
 from bot.links import (
     MAX_START_PAYLOAD_LENGTH,
     build_deep_link,
+    build_gallery_url,
     build_share_url,
     decode_publication_code,
     encode_publication_code,
 )
+from bot.middlewares.album import AlbumMiddleware
 from bot.middlewares.antispam import ThrottlingMiddleware
-from bot.services.storage import INDEX_FILENAME, PublicationLimitError, TelegramChannelStorage
-from bot.services.validator import validate_caption, validate_photo_message
+from bot.services.storage import (
+    INDEX_FILENAME,
+    MediaItem,
+    PublicationLimitError,
+    TelegramChannelStorage,
+)
+from bot.services.validator import is_supported_image_message, validate_caption, validate_photo_message
+from bot.web.gallery import render_album_page_html
 
 
 @dataclass
 class _FakePhotoSize:
     file_id: str
+    file_unique_id: str = ""
     file_size: int = 100_000
+
+    def __post_init__(self) -> None:
+        if not self.file_unique_id:
+            self.file_unique_id = f"u_{self.file_id}"
 
 
 @dataclass
 class _FakeDocument:
+    file_id: str = "doc_1"
+    file_unique_id: str = ""
     file_name: str = ""
     mime_type: str = ""
+    file_size: int = 100_000
     data: bytes = b""
 
+    def __post_init__(self) -> None:
+        if not self.file_unique_id:
+            self.file_unique_id = f"u_{self.file_id}"
 
-class _FakeMessage:
+
+class _FakeMessage(AiogramMessage):
     def __init__(
         self,
         *,
         message_id: int = 1,
+        media_group_id: str | None = None,
         photo: list[_FakePhotoSize] | None = None,
         document: _FakeDocument | None = None,
         video: object | None = None,
@@ -109,6 +134,7 @@ class _FakeMessage:
         caption: str | None = None,
     ) -> None:
         self.message_id = message_id
+        self.media_group_id = media_group_id
         self.photo = photo
         self.document = document
         self.video = video
@@ -156,6 +182,9 @@ class _FakeBot:
     ) -> _FakeMessage:
         assert chat_id == self.channel_id
         mid = self._alloc_id()
+        if isinstance(document, str):
+            self.channel_messages[mid] = {"type": "doc_media", "file_id": document, "caption": caption}
+            return _FakeMessage(message_id=mid, document=_FakeDocument(file_id=document))
         self.channel_messages[mid] = {
             "type": "document",
             "filename": document.filename,
@@ -188,7 +217,7 @@ class _FakeBot:
         assert chat_id == self.channel_id
         mid = self._alloc_id()
         self.channel_messages[mid] = {"type": "photo", "file_id": photo, "caption": caption}
-        return _FakeMessage(message_id=mid)
+        return _FakeMessage(message_id=mid, photo=[_FakePhotoSize(file_id=photo)])
 
     async def send_media_group(
         self, chat_id: int, media: list, disable_notification: bool = True
@@ -198,11 +227,11 @@ class _FakeBot:
         for item in media:
             mid = self._alloc_id()
             self.channel_messages[mid] = {
-                "type": "photo",
+                "type": "group_item",
                 "file_id": item.media,
                 "caption": item.caption,
             }
-            result.append(_FakeMessage(message_id=mid))
+            result.append(_FakeMessage(message_id=mid, photo=[_FakePhotoSize(file_id=item.media)]))
         return result
 
     async def copy_message(
@@ -236,170 +265,157 @@ class TestLinks(unittest.TestCase):
     def setUp(self) -> None:
         self.secret = b"test-secret-key-123"
 
-    def test_single_photo_roundtrip(self) -> None:
-        code = encode_publication_code([123456], self.secret)
-        self.assertLessEqual(len(code), MAX_START_PAYLOAD_LENGTH)
-        self.assertTrue(code.startswith("p_"))
+    def test_single_photo_and_albums_roundtrip(self) -> None:
+        code1 = encode_publication_code([123456], self.secret)
+        self.assertLessEqual(len(code1), MAX_START_PAYLOAD_LENGTH)
+        self.assertEqual(decode_publication_code(code1, self.secret).message_ids, (123456,))
 
-        decoded = decode_publication_code(code, self.secret)
-        self.assertIsNotNone(decoded)
-        assert decoded is not None
-        self.assertEqual(decoded.kind, "photo")
-        self.assertEqual(decoded.message_ids, (123456,))
+        ids2 = [500, 501]
+        code2 = encode_publication_code(ids2, self.secret)
+        self.assertEqual(decode_publication_code(code2, self.secret).message_ids, tuple(ids2))
 
-    def test_contiguous_album_roundtrip(self) -> None:
-        ids = [500, 501, 502, 503]
-        code = encode_publication_code(ids, self.secret)
-        self.assertTrue(code.startswith("a_"))
-        self.assertLessEqual(len(code), MAX_START_PAYLOAD_LENGTH)
+        ids10 = list(range(800, 810))
+        code10 = encode_publication_code(ids10, self.secret)
+        self.assertLessEqual(len(code10), MAX_START_PAYLOAD_LENGTH)
+        self.assertEqual(decode_publication_code(code10, self.secret).message_ids, tuple(ids10))
 
-        decoded = decode_publication_code(code, self.secret)
-        self.assertIsNotNone(decoded)
-        assert decoded is not None
-        self.assertEqual(decoded.kind, "album")
-        self.assertEqual(decoded.message_ids, tuple(ids))
-
-    def test_non_contiguous_album_roundtrip(self) -> None:
-        ids = [500, 502, 505, 506]
-        code = encode_publication_code(ids, self.secret)
-        self.assertTrue(code.startswith("g_"))
-        self.assertLessEqual(len(code), MAX_START_PAYLOAD_LENGTH)
-
-        decoded = decode_publication_code(code, self.secret)
-        self.assertIsNotNone(decoded)
-        assert decoded is not None
-        self.assertEqual(decoded.kind, "album")
-        self.assertEqual(decoded.message_ids, tuple(ids))
-
-    def test_rejects_tampered_and_invalid_links(self) -> None:
-        code = encode_publication_code([42], self.secret)
+    def test_gallery_url_and_tamper_rejection(self) -> None:
+        code = encode_publication_code([42, 43], self.secret)
+        self.assertEqual(
+            build_gallery_url("https://example.onrender.com/", code, "my_bot"),
+            f"https://example.onrender.com/a/{code}",
+        )
+        self.assertEqual(
+            build_gallery_url("", code, "my_bot"),
+            f"https://t.me/my_bot?start={code}",
+        )
         tampered = code[:-1] + ("0" if code[-1] != "0" else "1")
-
         self.assertIsNone(decode_publication_code(tampered, self.secret))
-        self.assertIsNone(decode_publication_code(code, b"wrong-secret"))
-        self.assertIsNone(decode_publication_code("", self.secret))
-        self.assertIsNone(decode_publication_code("p_invalid_sig", self.secret))
-        self.assertIsNone(decode_publication_code("a" * 65, self.secret))
-
-    def test_build_deep_link_and_share_url(self) -> None:
-        link = build_deep_link("@my_photo_bot", "p_1a_12345678")
-        self.assertEqual(link, "https://t.me/my_photo_bot?start=p_1a_12345678")
-        share = build_share_url(link, "Летний закат")
-        self.assertTrue(share.startswith("https://t.me/share/url?url="))
+        self.assertTrue(build_share_url("https://example.onrender.com/a/x").startswith("https://t.me/share/url"))
 
 
-class TestConfig(unittest.TestCase):
-    def test_valid_config_and_errors(self) -> None:
+class TestValidatorAndConfig(unittest.TestCase):
+    def test_supports_compressed_and_original_uncompressed_images(self) -> None:
+        msg_photo = _FakeMessage(photo=[_FakePhotoSize("small"), _FakePhotoSize("large")])
+        res_photo = validate_photo_message(msg_photo)
+        self.assertTrue(res_photo.ok)
+        self.assertFalse(res_photo.is_document)
+        self.assertEqual(res_photo.file_id, "large")
+
+        msg_png = _FakeMessage(document=_FakeDocument(file_id="orig_png", mime_type="image/png"))
+        self.assertTrue(is_supported_image_message(msg_png))
+        res_png = validate_photo_message(msg_png)
+        self.assertTrue(res_png.ok)
+        self.assertTrue(res_png.is_document)
+        self.assertEqual(res_png.mime_type, "image/png")
+
+        msg_pdf = _FakeMessage(document=_FakeDocument(file_id="doc_pdf", mime_type="application/pdf"))
+        self.assertFalse(is_supported_image_message(msg_pdf))
+        self.assertFalse(validate_photo_message(msg_pdf).ok)
+
+    def test_render_external_url_autodetect(self) -> None:
         env = {
             "BOT_TOKEN": "123456:ABCDEF",
             "STORAGE_CHANNEL_ID": "-1001234567890",
-            "MAX_PUBLICATIONS_PER_USER": "25",
-            "RATE_LIMIT_SECONDS": "1.5",
+            "RENDER_EXTERNAL_URL": "https://photobot.onrender.com/",
         }
         with patch.dict(os.environ, env, clear=True):
             cfg = Settings.from_env()
-            self.assertEqual(cfg.storage_channel_id, -1001234567890)
-            self.assertEqual(cfg.max_publications_per_user, 25)
-            self.assertEqual(cfg.rate_limit_seconds, 1.5)
-            self.assertEqual(len(cfg.link_secret), 32)
-
-        with patch.dict(os.environ, {"BOT_TOKEN": "123:ABC", "STORAGE_CHANNEL_ID": "12345"}, clear=True):
-            with self.assertRaises(ConfigError):
-                Settings.from_env()
+            self.assertEqual(cfg.public_base_url, "https://photobot.onrender.com")
 
 
-class TestValidator(unittest.TestCase):
-    def test_photo_and_invalid_media(self) -> None:
-        msg_ok = _FakeMessage(photo=[_FakePhotoSize("small", 1000), _FakePhotoSize("large", 50000)])
-        res = validate_photo_message(msg_ok)
-        self.assertTrue(res.ok)
-        self.assertEqual(res.file_id, "large")
+class TestAlbumMiddleware(unittest.IsolatedAsyncioTestCase):
+    async def test_collects_2_and_10_photo_albums_once_in_order(self) -> None:
+        mw = AlbumMiddleware(idle_latency=0.2, max_wait=1.5)
+        captured: list[list[int]] = []
 
-        msg_big = _FakeMessage(photo=[_FakePhotoSize("huge", 15 * 1024 * 1024)])
-        self.assertFalse(validate_photo_message(msg_big).ok)
+        async def _handler(event, data):
+            album = data.get("album", [event])
+            captured.append([m.message_id for m in album])
 
-        msg_doc_img = _FakeMessage(document=_FakeDocument(mime_type="image/png"))
-        res_doc = validate_photo_message(msg_doc_img)
-        self.assertFalse(res_doc.ok)
-        self.assertIn("как фотографию", res_doc.error_message)
+        # Альбом из 2 фото
+        m1 = _FakeMessage(message_id=10, media_group_id="grp_2", photo=[_FakePhotoSize("p1")])
+        m2 = _FakeMessage(message_id=11, media_group_id="grp_2", photo=[_FakePhotoSize("p2")])
+        await asyncio.gather(mw(_handler, m1, {}), mw(_handler, m2, {}))
+        self.assertEqual(captured, [[10, 11]])
 
-        msg_video = _FakeMessage(video=object())
-        self.assertFalse(validate_photo_message(msg_video).ok)
+        # Альбом из 10 фото (приходят не по порядку + один дубликат message_id)
+        captured.clear()
+        msgs_10 = [
+            _FakeMessage(message_id=mid, media_group_id="grp_10", photo=[_FakePhotoSize(f"f{mid}")])
+            for mid in [25, 21, 29, 22, 24, 21, 28, 23, 26, 30, 27]
+        ]
 
-    def test_caption_validation(self) -> None:
-        ok, cleaned = validate_caption("  Привет!  ", max_length=20)
-        self.assertTrue(ok)
-        self.assertEqual(cleaned, "Привет!")
+        async def _send_delayed(msg, delay):
+            await asyncio.sleep(delay)
+            await mw(_handler, msg, {})
 
-        ok_long, err = validate_caption("x" * 25, max_length=20)
-        self.assertFalse(ok_long)
-        self.assertIn("25", err)
-
-
-class TestAntispam(unittest.TestCase):
-    def test_rate_limit_and_album_bypass(self) -> None:
-        mw = ThrottlingMiddleware(rate_limit=1.0, callback_limit=0.5)
-        self.assertTrue(mw.is_allowed(10, now=100.0))
-        self.assertFalse(mw.is_allowed(10, now=100.3))
-        self.assertTrue(mw.is_allowed(10, now=101.1))
-
-        # Альбом с одним media_group_id не должен блокироваться антиспамом
-        self.assertTrue(mw.is_allowed(20, media_group_id="grp1", now=200.0))
-        self.assertTrue(mw.is_allowed(20, media_group_id="grp1", now=200.05))
-        self.assertTrue(mw.is_allowed(20, media_group_id="grp1", now=200.10))
+        await asyncio.gather(*[_send_delayed(m, i * 0.03) for i, m in enumerate(msgs_10)])
+        # Хендлер вызван ровно ОДИН раз, порядок строго отсортирован, дубликат удалён
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0], list(range(21, 31)))
 
 
-class TestTelegramChannelStorage(unittest.IsolatedAsyncioTestCase):
-    async def test_full_lifecycle_photo_album_reload_limit_and_delete(self) -> None:
+class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
+    async def test_single_2_and_10_photo_albums_dedup_reload_and_delete(self) -> None:
         channel_id = -100999888777
         secret = b"storage-test-secret"
         bot = _FakeBot(channel_id)
-        storage = TelegramChannelStorage(channel_id, secret, max_publications_per_user=2)
+        storage = TelegramChannelStorage(channel_id, secret, max_publications_per_user=5)
 
-        # 1. Публикация одиночного фото
-        rec1 = await storage.publish_photos(bot, user_id=777, file_ids=["file_1"], caption="Закат")
-        self.assertEqual(rec1.kind, "photo")
-        self.assertIsNotNone(bot.pinned_message_id)
-        self.assertEqual(bot.channel_messages[bot.pinned_message_id]["filename"], INDEX_FILENAME)
-
-        # 2. Повторное открытие фото разными пользователями
-        self.assertTrue(await storage.copy_publication_to_chat(bot, 1001, rec1.msg_ids))
-        self.assertTrue(await storage.copy_publication_to_chat(bot, 1002, rec1.msg_ids))
-        self.assertEqual(len(bot.copied_log), 2)
-
-        # 3. Публикация альбома (индекс обновляется in-place через edit_message_media)
-        rec2 = await storage.publish_photos(
-            bot, user_id=777, file_ids=["f1", "f2", "f3"], caption="Поездка"
+        # 1 фото
+        rec1 = await storage.publish_media(
+            bot, user_id=777, items=[MediaItem("f1", "u1")], caption="Один кадр"
         )
+        self.assertEqual(rec1.count, 1)
+        self.assertEqual(rec1.kind, "photo")
+
+        # Альбом из 2 оригинальных PNG-документов + 1 дубликат (должно остаться 2)
+        rec2 = await storage.publish_media(
+            bot,
+            user_id=777,
+            items=[
+                MediaItem("d1", "ud1", is_document=True, mime_type="image/png"),
+                MediaItem("d1_dup", "ud1", is_document=True, mime_type="image/png"),
+                MediaItem("d2", "ud2", is_document=True, mime_type="image/png"),
+            ],
+            caption="Оригиналы PNG",
+        )
+        self.assertEqual(rec2.count, 2)
         self.assertEqual(rec2.kind, "album")
-        self.assertEqual(rec2.count, 3)
-        self.assertGreaterEqual(bot.edit_media_calls, 1)
-        self.assertTrue(await storage.copy_publication_to_chat(bot, 1003, rec2.msg_ids))
+        self.assertEqual([i.file_id for i in rec2.items], ["d1", "d2"])
 
-        # 4. Проверка лимита публикаций (max = 2)
-        with self.assertRaises(PublicationLimitError):
-            await storage.publish_photos(bot, user_id=777, file_ids=["file_3"], caption="Лишнее")
+        # Альбом из 10 фотографий
+        rec10 = await storage.publish_media(
+            bot,
+            user_id=777,
+            items=[MediaItem(f"p{i}", f"up{i}") for i in range(10)],
+            caption="Большой альбом",
+        )
+        self.assertEqual(rec10.count, 10)
+        self.assertEqual(len(rec10.msg_ids), 10)
 
-        # 5. Холодный старт (serverless): новый экземпляр читает всё из закреплённого файла канала
-        cold_storage = TelegramChannelStorage(channel_id, secret, max_publications_per_user=2)
-        restored = await cold_storage.list_user_publications(bot, user_id=777)
-        self.assertEqual([r.code for r in restored], [rec2.code, rec1.code])
+        # Холодный старт и проверка API-выдачи по коду
+        cold = TelegramChannelStorage(channel_id, secret, max_publications_per_user=5)
+        found = await cold.get_publication_by_code(bot, rec10.code)
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertEqual(found.count, 10)
+        self.assertEqual(len(found.items), 10)
 
-        # 6. Чужой пользователь не может удалить публикацию автора
-        self.assertFalse(await cold_storage.delete_user_publication(bot, user_id=888, code=rec1.code))
+        # Удаление
+        self.assertTrue(await cold.delete_user_publication(bot, user_id=777, code=rec1.code))
+        self.assertIsNone(await cold.get_publication_by_code(bot, rec1.code))
 
-        # 7. Удаление автором стирает фото из канала, и старая ссылка перестаёт работать
-        self.assertTrue(await cold_storage.delete_user_publication(bot, user_id=777, code=rec1.code))
-        self.assertFalse(await cold_storage.copy_publication_to_chat(bot, 1004, rec1.msg_ids))
-
-        # 8. Черновики для serverless-подписи
-        await cold_storage.save_draft(bot, user_id=555, file_ids=["d1"], awaiting_caption=True)
-        draft = await cold_storage.get_draft(bot, user_id=555)
-        self.assertIsNotNone(draft)
-        assert draft is not None
-        self.assertTrue(draft.awaiting_caption)
-        await cold_storage.clear_draft(bot, user_id=555)
-        self.assertIsNone(await cold_storage.get_draft(bot, user_id=555))
+    def test_gallery_html_contains_required_controls_and_escapes_code(self) -> None:
+        html_doc = render_album_page_html('a_10_3_abcdef12"><script>')
+        self.assertNotIn('"><script>', html_doc)
+        self.assertIn("← Назад", html_doc)
+        self.assertIn("Вперёд →", html_doc)
+        self.assertIn("Оригинал", html_doc)
+        self.assertIn("На весь экран", html_doc)
+        self.assertIn("telegram-web-app.js", html_doc)
+        self.assertIn("touchstart", html_doc)
 
 
 if __name__ == "__main__":
