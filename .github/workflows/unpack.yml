@@ -1,4 +1,4 @@
-name: Unpack v3
+name: Unpack Zip
 on:
   push:
 permissions:
@@ -9,14 +9,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          if [ -f "telegram_photobot_v3_miniapp (1).zip" ]; then
-            unzip -o "telegram_photobot_v3_miniapp (1).zip"
+          for z in telegram_photobot*.zip; do
+            [ -f "$z" ] || continue
+            unzip -o "$z"
             cp -r telegram_photobot/. .
-            rm -rf telegram_photobot telegram_photobot*.zip
+            rm -rf telegram_photobot "$z"
             git config user.name "github-actions"
             git config user.email "actions@github.com"
             git add -A
-            git commit -m "Deploy full Mini App v3"
+            git commit -m "Deploy Mini App v4" || true
             git push
-          fi
+          done
           
