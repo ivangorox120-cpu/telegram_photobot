@@ -68,6 +68,24 @@ class UserProfile:
         )
 
 
+def _extract_sent_file_ids(sent_msg: Any) -> tuple[str, str]:
+    """Извлекает (file_id, file_unique_id) независимо от того, во что Telegram
+    автоматически преобразовал файл (document, video, audio, animation, voice, photo)."""
+    for attr in ("document", "video", "audio", "animation", "voice"):
+        media = getattr(sent_msg, attr, None)
+        if media is not None and getattr(media, "file_id", None):
+            fid = str(media.file_id)
+            fuid = str(getattr(media, "file_unique_id", fid) or fid)
+            return fid, fuid
+    photos = getattr(sent_msg, "photo", None)
+    if photos:
+        best = photos[-1]
+        fid = str(best.file_id)
+        fuid = str(getattr(best, "file_unique_id", fid) or fid)
+        return fid, fuid
+    return "", ""
+
+
 def infer_media_type(mime_type: str) -> Literal["photo", "video", "audio"]:
     m = (mime_type or "").lower()
     if m.startswith("video/"):
@@ -687,8 +705,9 @@ class TelegramChannelStorage:
                     caption=clean_title if idx == 0 and clean_title else None,
                     disable_notification=True,
                 )
-                fid = sent.document.file_id if getattr(sent, "document", None) else ""
-                fuid = getattr(sent.document, "file_unique_id", fid) if getattr(sent, "document", None) else fid
+                fid, fuid = _extract_sent_file_ids(sent)
+                if not fid:
+                    raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
                 msg_ids.append(sent.message_id)
                 safe_mime = mime_type or "image/jpeg"
                 saved_items.append(
@@ -711,10 +730,10 @@ class TelegramChannelStorage:
                     document=BufferedInputFile(c_bytes, filename=c_name or "cover.jpg"),
                     disable_notification=True,
                 )
-                c_fid = sent_cov.document.file_id if getattr(sent_cov, "document", None) else ""
+                c_fid, c_fuid = _extract_sent_file_ids(sent_cov)
                 cover_item = MediaItem(
                     file_id=c_fid,
-                    file_unique_id=getattr(sent_cov.document, "file_unique_id", c_fid),
+                    file_unique_id=c_fuid,
                     is_document=True,
                     mime_type=c_mime or "image/jpeg",
                     msg_id=sent_cov.message_id,
@@ -780,8 +799,9 @@ class TelegramChannelStorage:
                     document=BufferedInputFile(raw_bytes, filename=filename or f"photo_{idx + 1}.jpg"),
                     disable_notification=True,
                 )
-                fid = sent.document.file_id if getattr(sent, "document", None) else ""
-                fuid = getattr(sent.document, "file_unique_id", fid) if getattr(sent, "document", None) else fid
+                fid, fuid = _extract_sent_file_ids(sent)
+                if not fid:
+                    raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
                 added_mids.append(sent.message_id)
                 safe_mime = mime_type or "image/jpeg"
                 added_items.append(

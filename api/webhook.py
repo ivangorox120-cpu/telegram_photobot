@@ -12,6 +12,7 @@ import threading
 import time
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler
+from collections import OrderedDict
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -153,6 +154,7 @@ class _AsyncRuntime:
         self.bot: Bot | None = None
         self.dp: Dispatcher | None = None
         self._file_path_cache: dict[str, tuple[str, float]] = {}
+        self._media_bytes_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self.bot_username: str = ""
 
     def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, Settings, Bot, Dispatcher]:
@@ -277,9 +279,19 @@ class _AsyncRuntime:
                 file_path = tg_file.file_path
                 self._file_path_cache[item.file_id] = (file_path, now + FILE_PATH_CACHE_TTL)
 
+            if item.file_id in self._media_bytes_cache:
+                self._media_bytes_cache.move_to_end(item.file_id)
+                return self._media_bytes_cache[item.file_id]
+
             buf = io.BytesIO()
             await bot.download_file(file_path, destination=buf)
-            return buf.getvalue(), item.mime_type or "image/jpeg"
+            result = (buf.getvalue(), item.mime_type or "image/jpeg")
+            if len(result[0]) <= 20 * 1024 * 1024:
+                self._media_bytes_cache[item.file_id] = result
+                self._media_bytes_cache.move_to_end(item.file_id)
+                while len(self._media_bytes_cache) > 6:
+                    self._media_bytes_cache.popitem(last=False)
+            return result
 
         return self.run(_download(), timeout=30.0)
 

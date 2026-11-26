@@ -191,7 +191,12 @@ class _FakeBot:
             "data": document.data,
             "caption": caption,
         }
-        return _FakeMessage(message_id=mid)
+        fname = (document.filename or "").lower()
+        if fname.endswith((".mp3", ".m4a", ".ogg", ".wav", ".flac")):
+            return _FakeMessage(message_id=mid, audio=_FakeDocument(file_id=f"aud_{mid}", file_name=document.filename))
+        if fname.endswith((".mp4", ".webm", ".mov")):
+            return _FakeMessage(message_id=mid, video=_FakeDocument(file_id=f"vid_{mid}", file_name=document.filename))
+        return _FakeMessage(message_id=mid, document=_FakeDocument(file_id=f"doc_{mid}", file_name=document.filename))
 
     async def edit_message_media(self, chat_id: int, message_id: int, media) -> None:
         assert chat_id == self.channel_id
@@ -661,6 +666,8 @@ class TestV12VideoAndMusicUnlimited(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([it.media_type for it in rec.items], ["photo", "video", "audio"])
         self.assertEqual(rec.items[2].filename, "track.mp3")
+        self.assertTrue(rec.items[1].file_id.startswith("vid_"), f"Empty/wrong video file_id: {rec.items[1].file_id!r}")
+        self.assertTrue(rec.items[2].file_id.startswith("aud_"), f"Empty/wrong audio file_id: {rec.items[2].file_id!r}")
 
         # Холодный старт сохраняет типы видео и аудио
         cold = TelegramChannelStorage(-1005767555918, b"v12-secret")
