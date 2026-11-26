@@ -638,3 +638,38 @@ class TestV11NotificationsToggleAndLandscape(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("fullscreenBtn", html_doc)
         self.assertIn("notifToggleBtn", html_doc)
         self.assertIn("requestFullscreen", html_doc)
+
+
+class TestV12VideoAndMusicUnlimited(unittest.IsolatedAsyncioTestCase):
+    async def test_video_and_music_post_unlimited(self) -> None:
+        from bot.services.storage import UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = _FakeBot(-1005767555918)
+        storage = TelegramChannelStorage(-1005767555918, b"v12-secret")  # default max_publications_per_user=0 (unlimited)
+        u1 = UserProfile(id=1, display_name="Иван")
+
+        rec = await storage.publish_uploaded_files(
+            bot,
+            u1,
+            files=[
+                ("shot.jpg", b"jpgbytes", "image/jpeg"),
+                ("clip.mp4", b"mp4bytes", "video/mp4"),
+                ("track.mp3", b"mp3bytes", "audio/mpeg"),
+            ],
+            title="Медиа-пост",
+        )
+        self.assertEqual([it.media_type for it in rec.items], ["photo", "video", "audio"])
+        self.assertEqual(rec.items[2].filename, "track.mp3")
+
+        # Холодный старт сохраняет типы видео и аудио
+        cold = TelegramChannelStorage(-1005767555918, b"v12-secret")
+        restored = await cold.get_publication_by_code(bot, rec.code)
+        self.assertIsNotNone(restored)
+        assert restored is not None
+        self.assertEqual([it.media_type for it in restored.items], ["photo", "video", "audio"])
+
+        html_doc = render_miniapp_html()
+        self.assertIn('accept="image/*,video/*,audio/*"', html_doc)
+        self.assertIn("stageVideo", html_doc)
+        self.assertIn("albumAudioList", html_doc)

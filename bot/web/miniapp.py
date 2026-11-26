@@ -914,6 +914,53 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       background: var(--bg);
       border: 1px solid var(--border);
     }}
+    .stage-video {{
+      max-width: 100%;
+      max-height: 60dvh;
+      width: 100%;
+      background: #000;
+      display: none;
+    }}
+    .audio-list {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }}
+    .audio-card {{
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .audio-card-head {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 500;
+    }}
+    .audio-card audio {{
+      width: 100%;
+      height: 36px;
+    }}
+    .media-placeholder {{
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12px;
+      padding: 8px;
+      text-align: center;
+    }}
     .edit-photo-tile img {{
       width: 100%;
       height: 100%;
@@ -1003,10 +1050,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     <section id="viewUpload" class="view">
       <div class="panel">
         <label class="upload-drop">
-          <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+          <input id="fileInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
           {ic_upload}
-          <strong style="font-size:15px;">Выбрать фото из галереи</strong>
-          <span style="font-size:12.5px;color:var(--muted);">Любое количество фотографий в оригинальном качестве</span>
+          <strong style="font-size:15px;">Выбрать фото, видео или музыку</strong>
+          <span style="font-size:12.5px;color:var(--muted);">Без ограничений по количеству (до 20 МБ на файл — лимит Telegram)</span>
         </label>
 
         <div>
@@ -1058,12 +1105,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       <div id="albumStage" class="album-stage">
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 из 1</span>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;" aria-label="Назад">{ic_arrow_left}</button>
-        <img id="stageImg" alt="Фотография альбома" />
+        <img id="stageImg" alt="Медиа альбома" />
+        <video id="stageVideo" class="stage-video" controls playsinline preload="metadata"></video>
         <div id="stageShield" class="stage-shield" aria-hidden="true"></div>
         <button id="stageNext" class="stage-nav stage-next" style="z-index:10;" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
 
       <div id="albumThumbs" class="thumbs-row"></div>
+      <div id="albumAudioList" class="audio-list"></div>
 
       <div class="album-info">
         <div class="album-info-head">
@@ -1181,7 +1230,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       <div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <label class="field-label" style="margin:0;">Фотографии в посте</label>
-          <input id="editAddPhotosInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+          <input id="editAddPhotosInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
           <button id="editAddPhotosBtn" class="mini-btn" type="button">{ic_plus} Добавить фото</button>
         </div>
         <div id="editPhotosGrid" class="edit-photos-grid"></div>
@@ -1416,7 +1465,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           card.className = "card";
           card.innerHTML = `
             <div class="card-cover">
-              <img src="${{item.cover_url}}" loading="lazy" alt="" />
+              ${{item.cover_type === "audio"
+                ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-xl")}}<span>Музыка</span></div>`
+                : item.cover_type === "video"
+                  ? `<div class="media-placeholder">${{iconSvg("video", "ic ic-xl")}}<span>Видео</span></div>`
+                  : `<img src="${{item.cover_url}}" loading="lazy" alt="" />`}}
               ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
               ${{item.count > 1 ? `<span class="badge-count">${{item.count}} фото</span>` : ""}}
             </div>
@@ -1590,35 +1643,85 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         const album = state.currentAlbum;
         if (!album || !album.photos.length) return;
         const isOwner = Boolean(state.user && album.owner_id === state.user.id);
-        const photos = album.photos;
-        if (state.currentPhotoIdx >= photos.length) state.currentPhotoIdx = photos.length - 1;
-        const cur = photos[state.currentPhotoIdx];
-
-        const counterText = `${{state.currentPhotoIdx + 1}} из ${{photos.length}}`;
-        $("stageCounter").textContent = counterText;
-        $("lightboxCounter").textContent = counterText;
-        $("stageImg").src = cur.url;
-        $("lightboxImg").src = cur.url;
+        const allMedia = album.photos || [];
+        const visuals = allMedia.filter((m) => m.media_type !== "audio");
+        const audios = allMedia.filter((m) => m.media_type === "audio");
         const canDownload = album.allow_download !== false;
-        $("openOriginalBtn").style.display = canDownload ? "inline-flex" : "none";
-        $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
-        $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
-        $("stageImg").classList.toggle("protected-img", !canDownload);
-        $("lightboxImg").classList.toggle("protected-img", !canDownload);
-        $("stageShield").classList.toggle("active", !canDownload);
-        $("lightboxShield").classList.toggle("active", !canDownload);
-        $("stageImg").draggable = canDownload;
-        $("lightboxImg").draggable = canDownload;
 
         $("saveAlbumBtn").classList.toggle("primary", Boolean(album.is_saved));
         $("saveAlbumText").textContent = album.is_saved
           ? `Сохранено (${{album.saves_count || 0}})`
           : `Сохранить (${{album.saves_count || 0}})`;
-        const navDisp = photos.length > 1 ? "inline-flex" : "none";
-        $("stagePrev").style.display = navDisp;
-        $("stageNext").style.display = navDisp;
-        $("lightboxPrev").style.display = navDisp;
-        $("lightboxNext").style.display = navDisp;
+
+        const stageEl = $("albumStage");
+        const imgEl = $("stageImg");
+        const vidEl = $("stageVideo");
+
+        if (visuals.length > 0) {{
+          stageEl.style.display = "flex";
+          if (state.currentPhotoIdx >= visuals.length) state.currentPhotoIdx = visuals.length - 1;
+          const cur = visuals[state.currentPhotoIdx];
+          const counterText = `${{state.currentPhotoIdx + 1}} из ${{visuals.length}}`;
+          $("stageCounter").textContent = counterText;
+          $("lightboxCounter").textContent = counterText;
+
+          if (cur.media_type === "video") {{
+            imgEl.style.display = "none";
+            $("stageShield").classList.remove("active");
+            vidEl.style.display = "block";
+            if (vidEl.getAttribute("data-src") !== cur.url) {{
+              vidEl.src = cur.url;
+              vidEl.setAttribute("data-src", cur.url);
+            }}
+            vidEl.setAttribute("controlsList", canDownload ? "" : "nodownload");
+            vidEl.oncontextmenu = canDownload ? null : (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }};
+          }} else {{
+            vidEl.pause();
+            vidEl.style.display = "none";
+            imgEl.style.display = "block";
+            imgEl.src = cur.url;
+            $("lightboxImg").src = cur.url;
+            imgEl.classList.toggle("protected-img", !canDownload);
+            $("lightboxImg").classList.toggle("protected-img", !canDownload);
+            $("stageShield").classList.toggle("active", !canDownload);
+            $("lightboxShield").classList.toggle("active", !canDownload);
+            imgEl.draggable = canDownload;
+            $("lightboxImg").draggable = canDownload;
+          }}
+
+          $("openOriginalBtn").style.display = canDownload ? "inline-flex" : "none";
+          $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
+          $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
+          const navDisp = visuals.length > 1 ? "inline-flex" : "none";
+          $("stagePrev").style.display = navDisp;
+          $("stageNext").style.display = navDisp;
+          $("lightboxPrev").style.display = navDisp;
+          $("lightboxNext").style.display = navDisp;
+        }} else {{
+          vidEl.pause();
+          stageEl.style.display = "none";
+          $("openOriginalBtn").style.display = "none";
+          $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
+        }}
+
+        // Плейлист аудио/музыки
+        const audioList = $("albumAudioList");
+        audioList.innerHTML = "";
+        audios.forEach((a, i) => {{
+          const card = document.createElement("div");
+          card.className = "audio-card";
+          const titleText = a.filename || `Аудиозапись #${{i + 1}}`;
+          card.innerHTML = `
+            <div class="audio-card-head">${{iconSvg("music", "ic")}}<span></span></div>
+            <audio controls preload="metadata" ${{canDownload ? "" : 'controlsList="nodownload"'}} src="${{a.url}}"></audio>
+          `;
+          card.querySelector(".audio-card-head span").textContent = titleText;
+          if (!canDownload) {{
+            card.querySelector("audio").addEventListener("contextmenu", (e) => e.preventDefault());
+          }}
+          audioList.appendChild(card);
+        }});
+        const photos = visuals;
 
         $("albumTitle").textContent = album.title || (photos.length > 1 ? "Альбом" : "Фотография");
         if (album.description) {{
@@ -1642,7 +1745,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = `thumb-btn ${{idx === state.currentPhotoIdx ? "active" : ""}}`;
-          btn.innerHTML = `<img src="${{p.url}}" alt="" />`;
+          btn.innerHTML = p.media_type === "video"
+            ? `<div class="media-placeholder">${{iconSvg("video", "ic")}}</div>`
+            : `<img src="${{p.url}}" alt="" />`;
           btn.addEventListener("click", () => {{
             state.currentPhotoIdx = idx;
             renderAlbumPage();
@@ -1787,7 +1892,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (state.currentPhotoIdx > 0) {{ state.currentPhotoIdx--; renderAlbumPage(); }}
       }});
       $("stageNext").addEventListener("click", () => {{
-        if (state.currentAlbum && state.currentPhotoIdx < state.currentAlbum.photos.length - 1) {{
+        const visLen = state.currentAlbum ? state.currentAlbum.photos.filter((m) => m.media_type !== "audio").length : 0;
+        if (state.currentAlbum && state.currentPhotoIdx < visLen - 1) {{
           state.currentPhotoIdx++; renderAlbumPage();
         }}
       }});
@@ -1795,7 +1901,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (state.currentPhotoIdx > 0) {{ state.currentPhotoIdx--; renderAlbumPage(); }}
       }}
       function nextPhoto() {{
-        if (state.currentAlbum && state.currentPhotoIdx < state.currentAlbum.photos.length - 1) {{
+        const visLen = state.currentAlbum ? state.currentAlbum.photos.filter((m) => m.media_type !== "audio").length : 0;
+        if (state.currentAlbum && state.currentPhotoIdx < visLen - 1) {{
           state.currentPhotoIdx++; renderAlbumPage();
         }}
       }}
@@ -1981,9 +2088,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         album.photos.forEach((p, idx) => {{
           const tile = document.createElement("div");
           tile.className = "edit-photo-tile";
+          const tileMedia = p.media_type === "video"
+            ? `<div class="media-placeholder">${{iconSvg("video", "ic")}}<span>Видео</span></div>`
+            : p.media_type === "audio"
+              ? `<div class="media-placeholder">${{iconSvg("music", "ic")}}<span>Музыка</span></div>`
+              : `<img src="${{p.url}}" alt="" />`;
           tile.innerHTML = `
-            <img src="${{p.url}}" alt="" />
-            <button type="button" class="card-delete-x" style="width:24px;height:24px;top:4px;right:4px;" title="Удалить фото">${{iconSvg("close", "ic ic-sm")}}</button>
+            ${{tileMedia}}
+            <button type="button" class="card-delete-x" style="width:24px;height:24px;top:4px;right:4px;" title="Удалить">${{iconSvg("close", "ic ic-sm")}}</button>
           `;
           tile.querySelector(".card-delete-x").addEventListener("click", () => {{
             const msg = album.photos.length === 1
@@ -2030,7 +2142,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (!files.length || !state.currentAlbum) return;
         const addBtn = $("editAddPhotosBtn");
         addBtn.disabled = true;
-        const CHUNK_SIZE = 5;
+        const CHUNK_SIZE = 2;
         try {{
           for (let offset = 0; offset < files.length; offset += CHUNK_SIZE) {{
             const chunk = files.slice(offset, offset + CHUNK_SIZE);
@@ -2123,8 +2235,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         state.uploadFiles.forEach((entry, idx) => {{
           const card = document.createElement("div");
           card.className = "upload-item";
+          const ftype = (entry.file.type || "").toLowerCase();
+          const previewBody = ftype.startsWith("video/")
+            ? `<div class="media-placeholder" style="aspect-ratio:1/1;">${{iconSvg("video", "ic ic-lg")}}<span style="word-break:break-word;">${{escapeHtml(entry.file.name.slice(0, 28))}}</span></div>`
+            : ftype.startsWith("audio/")
+              ? `<div class="media-placeholder" style="aspect-ratio:1/1;">${{iconSvg("music", "ic ic-lg")}}<span style="word-break:break-word;">${{escapeHtml(entry.file.name.slice(0, 28))}}</span></div>`
+              : `<img src="${{entry.url}}" alt="" />`;
           card.innerHTML = `
-            <img src="${{entry.url}}" alt="" />
+            ${{previewBody}}
             <button type="button" class="card-delete-x" title="Убрать">${{iconSvg("close", "ic ic-sm")}}</button>
           `;
           card.querySelector(".card-delete-x").addEventListener("click", () => {{
@@ -2201,7 +2319,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         const btn = $("publishBtn");
         btn.disabled = true;
         const total = state.uploadFiles.length;
-        const CHUNK_SIZE = 5;
+        const CHUNK_SIZE = 2;
         try {{
           const firstBatch = state.uploadFiles.slice(0, CHUNK_SIZE);
           btn.textContent = total > CHUNK_SIZE ? `Загрузка 1–${{firstBatch.length}} из ${{total}}…` : "Публикация…";

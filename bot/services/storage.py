@@ -68,6 +68,15 @@ class UserProfile:
         )
 
 
+def infer_media_type(mime_type: str) -> Literal["photo", "video", "audio"]:
+    m = (mime_type or "").lower()
+    if m.startswith("video/"):
+        return "video"
+    if m.startswith("audio/"):
+        return "audio"
+    return "photo"
+
+
 @dataclass(slots=True)
 class MediaItem:
     file_id: str
@@ -75,18 +84,26 @@ class MediaItem:
     is_document: bool = False
     mime_type: str = "image/jpeg"
     msg_id: int = 0
+    media_type: Literal["photo", "video", "audio"] = "photo"
+    filename: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MediaItem:
+        mime = str(data.get("mime_type", "image/jpeg"))
+        mt = str(data.get("media_type", ""))
+        if mt not in {"photo", "video", "audio"}:
+            mt = infer_media_type(mime)
         return cls(
             file_id=str(data["file_id"]),
             file_unique_id=str(data.get("file_unique_id", "")),
             is_document=bool(data.get("is_document", False)),
-            mime_type=str(data.get("mime_type", "image/jpeg")),
+            mime_type=mime,
             msg_id=int(data.get("msg_id", 0)),
+            media_type=mt,  # type: ignore[arg-type]
+            filename=str(data.get("filename", "")),
         )
 
 
@@ -298,7 +315,7 @@ class TelegramChannelStorage:
         self,
         channel_id: int,
         link_secret: bytes,
-        max_publications_per_user: int = 50,
+        max_publications_per_user: int = 0,
     ) -> None:
         self.channel_id = channel_id
         self.link_secret = link_secret
@@ -673,13 +690,16 @@ class TelegramChannelStorage:
                 fid = sent.document.file_id if getattr(sent, "document", None) else ""
                 fuid = getattr(sent.document, "file_unique_id", fid) if getattr(sent, "document", None) else fid
                 msg_ids.append(sent.message_id)
+                safe_mime = mime_type or "image/jpeg"
                 saved_items.append(
                     MediaItem(
                         file_id=fid,
                         file_unique_id=fuid,
                         is_document=True,
-                        mime_type=mime_type or "image/jpeg",
+                        mime_type=safe_mime,
                         msg_id=sent.message_id,
+                        media_type=infer_media_type(safe_mime),
+                        filename=filename or f"media_{idx + 1}",
                     )
                 )
 
@@ -763,13 +783,16 @@ class TelegramChannelStorage:
                 fid = sent.document.file_id if getattr(sent, "document", None) else ""
                 fuid = getattr(sent.document, "file_unique_id", fid) if getattr(sent, "document", None) else fid
                 added_mids.append(sent.message_id)
+                safe_mime = mime_type or "image/jpeg"
                 added_items.append(
                     MediaItem(
                         file_id=fid,
                         file_unique_id=fuid,
                         is_document=True,
-                        mime_type=mime_type or "image/jpeg",
+                        mime_type=safe_mime,
                         msg_id=sent.message_id,
+                        media_type=infer_media_type(safe_mime),
+                        filename=filename or f"media_{idx + 1}",
                     )
                 )
         except ValidationError:

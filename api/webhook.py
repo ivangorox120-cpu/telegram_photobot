@@ -43,7 +43,12 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 FILE_PATH_CACHE_TTL = 1800.0
-ALLOWED_UPLOAD_MIMES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
+ALLOWED_UPLOAD_MIMES = frozenset({
+    "image/jpeg", "image/png", "image/webp", "image/gif",
+    "video/mp4", "video/webm", "video/quicktime", "video/x-m4v", "video/ogg",
+    "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/aac",
+    "audio/ogg", "audio/wav", "audio/x-wav", "audio/flac", "audio/webm",
+})
 
 
 def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], list[tuple[str, str, bytes, str]]]:
@@ -71,7 +76,18 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], li
 
 
 def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
-    cover_url = f"/media/{rec.code}/cover" if rec.cover_item else f"/media/{rec.code}/{rec.cover_index}"
+    cover_type = "photo"
+    if rec.cover_item:
+        cover_url = f"/media/{rec.code}/cover"
+    else:
+        first_photo_idx = next((i for i, it in enumerate(rec.items) if it.media_type == "photo"), None)
+        if first_photo_idx is not None:
+            cover_url = f"/media/{rec.code}/{first_photo_idx}"
+        elif rec.items:
+            cover_url = f"/media/{rec.code}/0"
+            cover_type = rec.items[0].media_type
+        else:
+            cover_url = f"/media/{rec.code}/0"
     counts = rec.reaction_counts()
     return {
         "code": rec.code,
@@ -81,6 +97,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "author_name": rec.author_name or "Автор",
         "count": len(rec.items) or rec.count,
         "cover_url": cover_url,
+        "cover_type": cover_type,
         "created_at": rec.created_at,
         "visibility": rec.visibility,
         "allow_download": rec.allow_download,
@@ -117,6 +134,8 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
                 "url": f"/media/{rec.code}/{idx}",
                 "original_url": f"/media/{rec.code}/{idx}?download=1" if rec.allow_download else "",
                 "mime_type": item.mime_type,
+                "media_type": item.media_type,
+                "filename": item.filename,
             }
             for idx, item in enumerate(rec.items)
         ],
@@ -269,7 +288,21 @@ _RUNTIME = _AsyncRuntime()
 
 
 def _mime_to_ext(mime_type: str) -> str:
-    return {"image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(mime_type.lower(), "jpg")
+    return {
+        "image/png": "png",
+        "image/webp": "webp",
+        "image/gif": "gif",
+        "video/mp4": "mp4",
+        "video/webm": "webm",
+        "video/quicktime": "mov",
+        "audio/mpeg": "mp3",
+        "audio/mp3": "mp3",
+        "audio/mp4": "m4a",
+        "audio/x-m4a": "m4a",
+        "audio/ogg": "ogg",
+        "audio/wav": "wav",
+        "audio/flac": "flac",
+    }.get(mime_type.lower(), "bin")
 
 
 class handler(BaseHTTPRequestHandler):
@@ -428,11 +461,35 @@ class handler(BaseHTTPRequestHandler):
                         self._send_json(404, {"ok": False, "error": "media_not_found"})
                         return
                     data, mime_type = media
+                    total_len = len(data)
                     ext = _mime_to_ext(mime_type)
-                    disp = f'attachment; filename="photo.{ext}"' if download else f'inline; filename="photo.{ext}"'
+                    disp = f'attachment; filename="media.{ext}"' if download else f'inline; filename="media.{ext}"'
+                    range_header = self.headers.get("Range", "").strip()
+                    if range_header.startswith("bytes=") and not download:
+                        try:
+                            spec = range_header.removeprefix("bytes=").split(",")[0].strip()
+                            start_s, end_s = spec.split("-", 1)
+                            start = int(start_s) if start_s else 0
+                            end = int(end_s) if end_s else total_len - 1
+                            start = max(0, min(start, total_len - 1))
+                            end = max(start, min(end, total_len - 1))
+                            chunk = data[start : end + 1]
+                            self.send_response(206)
+                            self.send_header("Content-Type", mime_type)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Range", f"bytes {start}-{end}/{total_len}")
+                            self.send_header("Content-Length", str(len(chunk)))
+                            self.send_header("Cache-Control", "public, max-age=86400")
+                            self.end_headers()
+                            self.wfile.write(chunk)
+                            return
+                        except Exception:
+                            pass
+
                     self.send_response(200)
                     self.send_header("Content-Type", mime_type)
-                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(total_len))
                     self.send_header("Cache-Control", "public, max-age=86400")
                     self.send_header("Content-Disposition", disp)
                     self.end_headers()
@@ -514,7 +571,7 @@ class handler(BaseHTTPRequestHandler):
                 photo_files: list[tuple[str, bytes, str]] = []
                 custom_cover: tuple[str, bytes, str] | None = None
                 for field_name, fname, data, mime in files:
-                    if mime.lower() not in ALLOWED_UPLOAD_MIMES:
+                    if not (mime.lower() in ALLOWED_UPLOAD_MIMES or mime.lower().startswith(("image/", "video/", "audio/"))):
                         raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
                     if field_name == "cover":
                         custom_cover = (fname, data, mime)
@@ -552,7 +609,7 @@ class handler(BaseHTTPRequestHandler):
                 _, files = _parse_multipart(content_type, raw_body)
                 photo_files: list[tuple[str, bytes, str]] = []
                 for field_name, fname, data, mime in files:
-                    if mime.lower() not in ALLOWED_UPLOAD_MIMES:
+                    if not (mime.lower() in ALLOWED_UPLOAD_MIMES or mime.lower().startswith(("image/", "video/", "audio/"))):
                         raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
                     if field_name == "photos":
                         photo_files.append((fname, data, mime))

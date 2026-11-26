@@ -43,7 +43,7 @@ class Settings:
     storage_channel_id: int
     link_secret: bytes
     public_base_url: str = ""
-    max_publications_per_user: int = 50
+    max_publications_per_user: int = 0
     max_caption_length: int = 900
     max_album_photos: int = 10
     rate_limit_seconds: float = 1.0
@@ -79,7 +79,7 @@ class Settings:
         max_publications = _parse_int(
             "MAX_PUBLICATIONS_PER_USER",
             os.getenv("MAX_PUBLICATIONS_PER_USER"),
-            default=50,
+            default=0,
         )
         if max_publications < 0:
             raise ConfigError("MAX_PUBLICATIONS_PER_USER не может быть меньше 0 (0 = без лимита).")
