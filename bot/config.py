@@ -1,0 +1,105 @@
+"""Конфигурация бота из переменных окружения."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class ConfigError(ValueError):
+    """Ошибка конфигурации при отсутствии или некорректности обязательных параметров."""
+
+
+def _parse_int(name: str, raw: str | None, default: int | None = None) -> int:
+    if raw is None or raw.strip() == "":
+        if default is not None:
+            return default
+        raise ConfigError(f"Не задана обязательная переменная окружения: {name}")
+    try:
+        return int(raw.strip())
+    except ValueError as exc:
+        raise ConfigError(f"Переменная {name} должна быть целым числом, получено: {raw!r}") from exc
+
+
+def _parse_float(name: str, raw: str | None, default: float) -> float:
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError as exc:
+        raise ConfigError(f"Переменная {name} должна быть числом, получено: {raw!r}") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Настройки Telegram-фотобота."""
+
+    bot_token: str
+    storage_channel_id: int
+    link_secret: bytes
+    max_publications_per_user: int = 50
+    max_caption_length: int = 900
+    max_album_photos: int = 10
+    rate_limit_seconds: float = 1.0
+    webhook_secret: str = ""
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        bot_token = os.getenv("BOT_TOKEN", "").strip()
+        if not bot_token or ":" not in bot_token:
+            raise ConfigError(
+                "Не задан корректный BOT_TOKEN. Получите токен у @BotFather и укажите его в .env."
+            )
+
+        storage_channel_id = _parse_int("STORAGE_CHANNEL_ID", os.getenv("STORAGE_CHANNEL_ID"))
+        if storage_channel_id >= 0:
+            raise ConfigError(
+                "STORAGE_CHANNEL_ID для приватного канала Telegram должен быть отрицательным "
+                "числом (обычно начинается с -100...)."
+            )
+
+        raw_secret = os.getenv("LINK_SECRET", "").strip()
+        if raw_secret:
+            link_secret = raw_secret.encode("utf-8")
+        else:
+            # Детерминированный секрет на базе токена, чтобы не требовать лишней настройки
+            link_secret = hashlib.sha256(f"tg-photobot-link:{bot_token}".encode("utf-8")).digest()
+
+        max_publications = _parse_int(
+            "MAX_PUBLICATIONS_PER_USER",
+            os.getenv("MAX_PUBLICATIONS_PER_USER"),
+            default=50,
+        )
+        if max_publications < 0:
+            raise ConfigError("MAX_PUBLICATIONS_PER_USER не может быть меньше 0 (0 = без лимита).")
+
+        max_caption = _parse_int(
+            "MAX_CAPTION_LENGTH",
+            os.getenv("MAX_CAPTION_LENGTH"),
+            default=900,
+        )
+        max_caption = max(100, min(max_caption, 1024))
+
+        rate_limit = _parse_float(
+            "RATE_LIMIT_SECONDS",
+            os.getenv("RATE_LIMIT_SECONDS"),
+            default=1.0,
+        )
+        rate_limit = max(0.0, rate_limit)
+
+        webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip()
+
+        return cls(
+            bot_token=bot_token,
+            storage_channel_id=storage_channel_id,
+            link_secret=link_secret,
+            max_publications_per_user=max_publications,
+            max_caption_length=max_caption,
+            rate_limit_seconds=rate_limit,
+            webhook_secret=webhook_secret,
+        )
