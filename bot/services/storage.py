@@ -1,11 +1,4 @@
-"""Персистентное хранилище альбомов, профилей, реакций и комментариев внутри Telegram-канала.
-
-Никаких внешних БД и платных серверов:
-- Фотографии и отдельные обложки хранятся в приватном Telegram-канале.
-- Профили пользователей, альбомы (название, описание, обложка, порядок фото),
-  реакции (❤️🔥👍😂😍) и комментарии (с ответами) хранятся в закреплённом JSON-файле
-  `photobot_index.json` в том же канале и полностью переживают перезапуск сервера.
-"""
+"""Персистентное хранилище альбомов, профилей, лайков/дизлайков, сохранений, комментариев и уведомлений."""
 
 from __future__ import annotations
 
@@ -32,8 +25,9 @@ INDEX_CAPTION = (
     "🗂 Служебный индекс Telegram Photo Mini App.\n"
     "Не удаляйте и не открепляйте это сообщение."
 )
-ALLOWED_REACTIONS = ("❤️", "👍", "👎", "💩")
+ALLOWED_REACTIONS = ("👍", "👎")
 COMMENT_COOLDOWN_SECONDS = 3.0
+MAX_NOTIFICATIONS_PER_USER = 30
 
 
 class StorageError(RuntimeError):
@@ -54,8 +48,6 @@ class ValidationError(StorageError):
 
 @dataclass(slots=True)
 class UserProfile:
-    """Профиль авторизованного Telegram-пользователя."""
-
     id: int
     display_name: str
     username: str = ""
@@ -76,8 +68,6 @@ class UserProfile:
 
 @dataclass(slots=True)
 class MediaItem:
-    """Один элемент (фотография) внутри публикации."""
-
     file_id: str
     file_unique_id: str = ""
     is_document: bool = False
@@ -99,9 +89,40 @@ class MediaItem:
 
 
 @dataclass(slots=True)
-class CommentRecord:
-    """Комментарий к альбому (с поддержкой ответов и реакций)."""
+class NotificationRecord:
+    """Уведомление пользователю о лайках, дизлайках, сохранениях, комментариях и ответах."""
 
+    id: str
+    kind: Literal["like", "dislike", "save", "comment", "reply"]
+    actor_name: str
+    album_code: str
+    album_title: str
+    text: str
+    created_at: str
+    read: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> NotificationRecord:
+        kind = str(data.get("kind", "like"))
+        if kind not in {"like", "dislike", "save", "comment", "reply"}:
+            kind = "like"
+        return cls(
+            id=str(data["id"]),
+            kind=kind,  # type: ignore[arg-type]
+            actor_name=str(data.get("actor_name", "Пользователь")),
+            album_code=str(data.get("album_code", "")),
+            album_title=str(data.get("album_title", "Альбом")),
+            text=str(data.get("text", "")),
+            created_at=str(data.get("created_at", "")),
+            read=bool(data.get("read", False)),
+        )
+
+
+@dataclass(slots=True)
+class CommentRecord:
     id: str
     user_id: int
     author_name: str
@@ -159,8 +180,6 @@ class CommentRecord:
 
 @dataclass(slots=True)
 class PublicationRecord:
-    """Метаданные одной публикации (альбома или фото)."""
-
     code: str
     msg_ids: list[int]
     owner_id: int
@@ -174,7 +193,10 @@ class PublicationRecord:
     author_name: str = ""
     cover_index: int = 0
     cover_item: MediaItem | None = None
-    reactions: dict[str, str] = field(default_factory=dict)  # user_id(str) -> emoji
+    allow_download: bool = True
+    visibility: Literal["public", "link_only"] = "public"
+    reactions: dict[str, str] = field(default_factory=dict)  # user_id(str) -> "👍" | "👎"
+    saves: list[int] = field(default_factory=list)  # user_ids who saved/bookmarked
     comments: list[CommentRecord] = field(default_factory=list)
 
     def effective_title(self) -> str:
@@ -186,6 +208,13 @@ class PublicationRecord:
             if emoji in counts:
                 counts[emoji] += 1
         return counts
+
+    def popularity_score(self) -> int:
+        """Рейтинг для сортировки главного меню: больше лайков, сохранений и комментариев -> выше."""
+        counts = self.reaction_counts()
+        likes = counts.get("👍", 0)
+        dislikes = counts.get("👎", 0)
+        return likes * 3 + len(self.saves) * 2 + len(self.comments) * 2 - dislikes * 2
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -200,9 +229,12 @@ class PublicationRecord:
             "author_name": self.author_name,
             "cover_index": self.cover_index,
             "cover_item": self.cover_item.to_dict() if self.cover_item else None,
+            "allow_download": self.allow_download,
+            "visibility": self.visibility,
             "created_at": self.created_at,
             "items": [item.to_dict() for item in self.items],
             "reactions": dict(self.reactions),
+            "saves": list(self.saves),
             "comments": [c.to_dict() for c in self.comments],
         }
 
@@ -218,8 +250,11 @@ class PublicationRecord:
             if isinstance(raw_reactions, dict)
             else {}
         )
+        raw_saves = data.get("saves", [])
+        saves = [int(x) for x in raw_saves] if isinstance(raw_saves, list) else []
         raw_comments = data.get("comments", [])
         comments = [CommentRecord.from_dict(c) for c in raw_comments if isinstance(c, dict) and "id" in c]
+        vis = "link_only" if data.get("visibility") == "link_only" else "public"
         return cls(
             code=str(data["code"]),
             msg_ids=[int(x) for x in data["msg_ids"]],
@@ -232,9 +267,12 @@ class PublicationRecord:
             author_name=str(data.get("author_name", "")),
             cover_index=int(data.get("cover_index", 0)),
             cover_item=cover_item,
+            allow_download=bool(data.get("allow_download", True)),
+            visibility=vis,
             created_at=str(data.get("created_at", "")),
             items=items,
             reactions=reactions,
+            saves=saves,
             comments=comments,
         )
 
@@ -252,7 +290,7 @@ def _deduplicate_items(items: list[MediaItem]) -> list[MediaItem]:
 
 
 class TelegramChannelStorage:
-    """Управляет публикациями, профилями, реакциями и комментариями в канале Telegram."""
+    """Управляет публикациями, профилями, реакциями, сохранениями, комментариями и уведомлениями."""
 
     def __init__(
         self,
@@ -270,6 +308,7 @@ class TelegramChannelStorage:
         self._users: dict[str, list[PublicationRecord]] = {}
         self._by_code: dict[str, PublicationRecord] = {}
         self._profiles: dict[str, UserProfile] = {}
+        self._notifications: dict[str, list[NotificationRecord]] = {}
         self._last_comment_at: dict[int, float] = {}
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
@@ -297,6 +336,7 @@ class TelegramChannelStorage:
             self._users = {}
             self._by_code = {}
             self._profiles = {}
+            self._notifications = {}
 
         self._loaded = True
 
@@ -304,6 +344,7 @@ class TelegramChannelStorage:
         self._users = {}
         self._by_code = {}
         self._profiles = {}
+        self._notifications = {}
         if not raw_bytes:
             return
         try:
@@ -324,11 +365,22 @@ class TelegramChannelStorage:
             if isinstance(prof, dict) and "id" in prof:
                 self._profiles[str(uid)] = UserProfile.from_dict(prof)
 
+        for uid, notifs in payload.get("notifications", {}).items():
+            if isinstance(notifs, list):
+                self._notifications[str(uid)] = [
+                    NotificationRecord.from_dict(n) for n in notifs if isinstance(n, dict) and "id" in n
+                ][:MAX_NOTIFICATIONS_PER_USER]
+
     def _serialize_index(self) -> bytes:
         payload = {
-            "version": 3,
+            "version": 4,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "profiles": {uid: p.to_dict() for uid, p in self._profiles.items()},
+            "notifications": {
+                uid: [n.to_dict() for n in items[:MAX_NOTIFICATIONS_PER_USER]]
+                for uid, items in self._notifications.items()
+                if items
+            },
             "users": {
                 uid: [rec.to_dict() for rec in records]
                 for uid, records in self._users.items()
@@ -370,7 +422,50 @@ class TelegramChannelStorage:
         except TelegramBadRequest as exc:
             logger.warning("Не удалось закрепить индекс в канале: %s", exc)
 
-    # --- Профили пользователей ---
+    def _push_notification_unlocked(
+        self,
+        *,
+        recipient_id: int,
+        actor_id: int,
+        kind: Literal["like", "dislike", "save", "comment", "reply"],
+        actor_name: str,
+        album_code: str,
+        album_title: str,
+        text: str,
+    ) -> NotificationRecord | None:
+        if recipient_id == actor_id or recipient_id <= 0:
+            return None
+        notif = NotificationRecord(
+            id=secrets.token_hex(6),
+            kind=kind,
+            actor_name=actor_name,
+            album_code=album_code,
+            album_title=album_title,
+            text=text,
+            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            read=False,
+        )
+        bucket = self._notifications.setdefault(str(recipient_id), [])
+        bucket.insert(0, notif)
+        del bucket[MAX_NOTIFICATIONS_PER_USER:]
+        return notif
+
+    async def list_notifications(self, bot: Bot, user_id: int) -> list[NotificationRecord]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            return list(self._notifications.get(str(user_id), []))
+
+    async def mark_notifications_read(self, bot: Bot, user_id: int) -> None:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            items = self._notifications.get(str(user_id), [])
+            changed = False
+            for item in items:
+                if not item.read:
+                    item.read = True
+                    changed = True
+            if changed:
+                await self._persist_index_unlocked(bot)
 
     async def upsert_profile(self, bot: Bot, profile: UserProfile) -> None:
         await self.ensure_loaded(bot)
@@ -386,8 +481,6 @@ class TelegramChannelStorage:
             self._profiles[str(profile.id)] = profile
             await self._persist_index_unlocked(bot)
 
-    # --- Публикация из бота (по Telegram file_id) ---
-
     async def publish_media(
         self,
         bot: Bot,
@@ -399,6 +492,8 @@ class TelegramChannelStorage:
         description: str = "",
         author_name: str = "",
         cover_index: int = 0,
+        allow_download: bool = True,
+        visibility: Literal["public", "link_only"] = "public",
     ) -> PublicationRecord:
         unique_items = _deduplicate_items(items)[:10]
         if not unique_items:
@@ -408,9 +503,7 @@ class TelegramChannelStorage:
         async with self._lock:
             existing = self._users.get(str(user_id), [])
             if self.max_publications_per_user > 0 and len(existing) >= self.max_publications_per_user:
-                raise PublicationLimitError(
-                    f"Достигнут лимит публикаций ({self.max_publications_per_user})."
-                )
+                raise PublicationLimitError(f"Достигнут лимит публикаций ({self.max_publications_per_user}).")
 
         clean_caption = (title or caption).strip() or None
         saved_items: list[MediaItem] = []
@@ -420,18 +513,12 @@ class TelegramChannelStorage:
                 one = unique_items[0]
                 if one.is_document:
                     sent = await bot.send_document(
-                        chat_id=self.channel_id,
-                        document=one.file_id,
-                        caption=clean_caption,
-                        disable_notification=True,
+                        chat_id=self.channel_id, document=one.file_id, caption=clean_caption, disable_notification=True
                     )
                     stored_fid = sent.document.file_id if getattr(sent, "document", None) else one.file_id
                 else:
                     sent = await bot.send_photo(
-                        chat_id=self.channel_id,
-                        photo=one.file_id,
-                        caption=clean_caption,
-                        disable_notification=True,
+                        chat_id=self.channel_id, photo=one.file_id, caption=clean_caption, disable_notification=True
                     )
                     stored_fid = sent.photo[-1].file_id if getattr(sent, "photo", None) else one.file_id
                 msg_ids = [sent.message_id]
@@ -468,14 +555,15 @@ class TelegramChannelStorage:
                     sent_messages = []
                     for idx, it in enumerate(unique_items):
                         cap = clean_caption if idx == 0 else None
-                        if it.is_document:
-                            m = await bot.send_document(
+                        m = (
+                            await bot.send_document(
                                 chat_id=self.channel_id, document=it.file_id, caption=cap, disable_notification=True
                             )
-                        else:
-                            m = await bot.send_photo(
+                            if it.is_document
+                            else await bot.send_photo(
                                 chat_id=self.channel_id, photo=it.file_id, caption=cap, disable_notification=True
                             )
+                        )
                         sent_messages.append(m)
 
                 msg_ids = [m.message_id for m in sent_messages]
@@ -501,9 +589,6 @@ class TelegramChannelStorage:
 
         code = encode_publication_code(msg_ids, self.link_secret)
         safe_title = (title or caption).strip()[:120]
-        safe_desc = description.strip()[:900]
-        safe_cover_idx = max(0, min(cover_index, len(saved_items) - 1))
-
         record = PublicationRecord(
             code=code,
             msg_ids=msg_ids,
@@ -512,9 +597,11 @@ class TelegramChannelStorage:
             count=len(saved_items),
             caption=safe_title,
             title=safe_title,
-            description=safe_desc,
+            description=description.strip()[:900],
             author_name=author_name or self._profiles.get(str(user_id), UserProfile(user_id, "Автор")).display_name,
-            cover_index=safe_cover_idx,
+            cover_index=max(0, min(cover_index, len(saved_items) - 1)),
+            allow_download=allow_download,
+            visibility="link_only" if visibility == "link_only" else "public",
             created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             items=saved_items,
         )
@@ -526,8 +613,6 @@ class TelegramChannelStorage:
 
         return record
 
-    # --- Публикация напрямую из Mini App (байты файлов -> Telegram-канал) ---
-
     async def publish_uploaded_files(
         self,
         bot: Bot,
@@ -538,8 +623,9 @@ class TelegramChannelStorage:
         description: str = "",
         cover_index: int = 0,
         custom_cover: tuple[str, bytes, str] | None = None,
+        allow_download: bool = True,
+        visibility: Literal["public", "link_only"] = "public",
     ) -> PublicationRecord:
-        """Загружает файлы из Mini App напрямую в приватный канал Telegram и создаёт альбом."""
         if not files:
             raise ValidationError("Выберите хотя бы одну фотографию.")
         if len(files) > 10:
@@ -550,9 +636,7 @@ class TelegramChannelStorage:
             self._profiles[str(profile.id)] = profile
             existing = self._users.get(str(profile.id), [])
             if self.max_publications_per_user > 0 and len(existing) >= self.max_publications_per_user:
-                raise PublicationLimitError(
-                    f"Достигнут лимит публикаций ({self.max_publications_per_user})."
-                )
+                raise PublicationLimitError(f"Достигнут лимит публикаций ({self.max_publications_per_user}).")
 
         saved_items: list[MediaItem] = []
         msg_ids: list[int] = []
@@ -603,8 +687,6 @@ class TelegramChannelStorage:
             raise StorageError("Не удалось загрузить фотографии в канал-хранилище Telegram.") from exc
 
         code = encode_publication_code(msg_ids, self.link_secret)
-        safe_cover_idx = max(0, min(cover_index, len(saved_items) - 1))
-
         record = PublicationRecord(
             code=code,
             msg_ids=msg_ids,
@@ -615,8 +697,10 @@ class TelegramChannelStorage:
             title=clean_title,
             description=description.strip()[:900],
             author_name=profile.display_name,
-            cover_index=safe_cover_idx,
+            cover_index=max(0, min(cover_index, len(saved_items) - 1)),
             cover_item=cover_item,
+            allow_download=allow_download,
+            visibility="link_only" if visibility == "link_only" else "public",
             created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             items=saved_items,
         )
@@ -628,13 +712,21 @@ class TelegramChannelStorage:
 
         return record
 
-    # --- Чтение, редактирование и удаление ---
-
-    async def list_all_publications(self, bot: Bot) -> list[PublicationRecord]:
-        """Возвращает общую ленту всех публикаций (от новых к старым)."""
+    async def list_public_publications(self, bot: Bot) -> list[PublicationRecord]:
+        """Возвращает только публичные альбомы, отсортированные по популярности (лайки/сохранения/комментарии)."""
         await self.ensure_loaded(bot)
         async with self._lock:
-            records = list(self._by_code.values())
+            records = [r for r in self._by_code.values() if r.visibility == "public"]
+        records.sort(key=lambda r: (r.popularity_score(), r.created_at), reverse=True)
+        return records
+
+    async def list_all_publications(self, bot: Bot) -> list[PublicationRecord]:
+        return await self.list_public_publications(bot)
+
+    async def list_saved_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            records = [r for r in self._by_code.values() if user_id in r.saves]
         records.sort(key=lambda r: r.created_at, reverse=True)
         return records
 
@@ -653,9 +745,7 @@ class TelegramChannelStorage:
         async with self._lock:
             return list(self._users.get(str(user_id), []))
 
-    async def get_user_publication(
-        self, bot: Bot, user_id: int, code: str
-    ) -> PublicationRecord | None:
+    async def get_user_publication(self, bot: Bot, user_id: int, code: str) -> PublicationRecord | None:
         await self.ensure_loaded(bot)
         async with self._lock:
             for rec in self._users.get(str(user_id), []):
@@ -672,6 +762,8 @@ class TelegramChannelStorage:
         title: str | None = None,
         description: str | None = None,
         cover_index: int | None = None,
+        allow_download: bool | None = None,
+        visibility: str | None = None,
     ) -> PublicationRecord:
         await self.ensure_loaded(bot)
         async with self._lock:
@@ -689,6 +781,10 @@ class TelegramChannelStorage:
             if cover_index is not None and rec.items:
                 rec.cover_index = max(0, min(cover_index, len(rec.items) - 1))
                 rec.cover_item = None
+            if allow_download is not None:
+                rec.allow_download = bool(allow_download)
+            if visibility in {"public", "link_only"}:
+                rec.visibility = visibility  # type: ignore[assignment]
 
             await self._persist_index_unlocked(bot)
             return rec
@@ -696,7 +792,6 @@ class TelegramChannelStorage:
     async def delete_photo_from_publication(
         self, bot: Bot, user_id: int, code: str, photo_index: int
     ) -> tuple[bool, PublicationRecord | None]:
-        """Удаляет одно фото из альбома через крестик ×. Если фото последнее — удаляет альбом."""
         await self.ensure_loaded(bot)
         async with self._lock:
             rec = self._by_code.get(code)
@@ -708,7 +803,6 @@ class TelegramChannelStorage:
                 raise ValidationError("Некорректный индекс фотографии.")
 
             if len(rec.items) == 1:
-                # Последнее фото -> удаляем весь альбом
                 deleted_msg_ids = list(rec.msg_ids)
                 if rec.cover_item and rec.cover_item.msg_id:
                     deleted_msg_ids.append(rec.cover_item.msg_id)
@@ -716,9 +810,7 @@ class TelegramChannelStorage:
                     await bot.delete_messages(chat_id=self.channel_id, message_ids=deleted_msg_ids)
                 except TelegramBadRequest:
                     pass
-                self._users[str(user_id)] = [
-                    r for r in self._users.get(str(user_id), []) if r.code != code
-                ]
+                self._users[str(user_id)] = [r for r in self._users.get(str(user_id), []) if r.code != code]
                 self._by_code.pop(code, None)
                 await self._persist_index_unlocked(bot)
                 return True, None
@@ -751,7 +843,6 @@ class TelegramChannelStorage:
             all_mids = list(rec.msg_ids)
             if rec.cover_item and rec.cover_item.msg_id:
                 all_mids.append(rec.cover_item.msg_id)
-
             try:
                 if len(all_mids) == 1:
                     await bot.delete_message(chat_id=self.channel_id, message_id=all_mids[0])
@@ -760,21 +851,17 @@ class TelegramChannelStorage:
             except TelegramBadRequest:
                 pass
 
-            self._users[str(user_id)] = [
-                r for r in self._users.get(str(user_id), []) if r.code != code
-            ]
+            self._users[str(user_id)] = [r for r in self._users.get(str(user_id), []) if r.code != code]
             self._by_code.pop(code, None)
             await self._persist_index_unlocked(bot)
             return True
 
-    # --- Реакции ---
-
     async def toggle_reaction(
-        self, bot: Bot, user_id: int, code: str, emoji: str
-    ) -> tuple[dict[str, int], str]:
-        """Ставит, меняет или снимает реакцию (1 пользователь = максимум 1 реакция)."""
+        self, bot: Bot, user_id: int, code: str, emoji: str, *, actor_name: str = "Пользователь"
+    ) -> tuple[dict[str, int], str, int | None, str]:
+        """Ставит/снимает лайк или дизлайк. Возвращает (counts, my_reaction, notify_owner_id, album_title)."""
         if emoji not in ALLOWED_REACTIONS:
-            raise ValidationError("Неподдерживаемая реакция.")
+            raise ValidationError("Доступны только лайк и дизлайк.")
 
         await self.ensure_loaded(bot)
         async with self._lock:
@@ -783,17 +870,61 @@ class TelegramChannelStorage:
                 raise StorageError("Альбом не найден.")
 
             uid_key = str(user_id)
+            notify_owner: int | None = None
             if rec.reactions.get(uid_key) == emoji:
                 rec.reactions.pop(uid_key, None)
                 my_reaction = ""
             else:
                 rec.reactions[uid_key] = emoji
                 my_reaction = emoji
+                kind: Literal["like", "dislike"] = "like" if emoji == "👍" else "dislike"
+                action_text = "поставил(а) лайк" if emoji == "👍" else "поставил(а) дизлайк"
+                notif = self._push_notification_unlocked(
+                    recipient_id=rec.owner_id,
+                    actor_id=user_id,
+                    kind=kind,
+                    actor_name=actor_name,
+                    album_code=rec.code,
+                    album_title=rec.effective_title(),
+                    text=f"{actor_name} {action_text} вашему альбому «{rec.effective_title()}»",
+                )
+                if notif:
+                    notify_owner = rec.owner_id
 
             await self._persist_index_unlocked(bot)
-            return rec.reaction_counts(), my_reaction
+            return rec.reaction_counts(), my_reaction, notify_owner, rec.effective_title()
 
-    # --- Комментарии ---
+    async def toggle_save(
+        self, bot: Bot, user_id: int, code: str, *, actor_name: str = "Пользователь"
+    ) -> tuple[int, bool, int | None, str]:
+        """Сохраняет/убирает альбом из закладок. Возвращает (saves_count, is_saved, notify_owner_id, title)."""
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+
+            notify_owner: int | None = None
+            if user_id in rec.saves:
+                rec.saves = [u for u in rec.saves if u != user_id]
+                is_saved = False
+            else:
+                rec.saves.append(user_id)
+                is_saved = True
+                notif = self._push_notification_unlocked(
+                    recipient_id=rec.owner_id,
+                    actor_id=user_id,
+                    kind="save",
+                    actor_name=actor_name,
+                    album_code=rec.code,
+                    album_title=rec.effective_title(),
+                    text=f"{actor_name} сохранил(а) ваш альбом «{rec.effective_title()}»",
+                )
+                if notif:
+                    notify_owner = rec.owner_id
+
+            await self._persist_index_unlocked(bot)
+            return len(rec.saves), is_saved, notify_owner, rec.effective_title()
 
     async def add_comment(
         self,
@@ -803,7 +934,7 @@ class TelegramChannelStorage:
         text: str,
         *,
         reply_to_id: str = "",
-    ) -> CommentRecord:
+    ) -> tuple[CommentRecord, int | None, str]:
         cleaned = text.strip()
         if not cleaned:
             raise ValidationError("Комментарий не может быть пустым.")
@@ -811,8 +942,7 @@ class TelegramChannelStorage:
             raise ValidationError("Комментарий слишком длинный (максимум 500 символов).")
 
         now = time.monotonic()
-        last = self._last_comment_at.get(profile.id, 0.0)
-        if now - last < COMMENT_COOLDOWN_SECONDS:
+        if now - self._last_comment_at.get(profile.id, 0.0) < COMMENT_COOLDOWN_SECONDS:
             raise ValidationError("Подождите пару секунд перед следующим комментарием.")
 
         await self.ensure_loaded(bot)
@@ -823,11 +953,13 @@ class TelegramChannelStorage:
 
             reply_author = ""
             valid_reply_id = ""
+            reply_user_id = 0
             if reply_to_id:
                 for existing in rec.comments:
                     if existing.id == reply_to_id:
                         valid_reply_id = existing.id
                         reply_author = existing.author_name
+                        reply_user_id = existing.user_id
                         break
 
             comment = CommentRecord(
@@ -843,8 +975,36 @@ class TelegramChannelStorage:
             rec.comments.append(comment)
             self._profiles[str(profile.id)] = profile
             self._last_comment_at[profile.id] = now
+
+            notify_target: int | None = None
+            snippet = cleaned[:80] + ("…" if len(cleaned) > 80 else "")
+            if reply_user_id and reply_user_id != profile.id:
+                notif = self._push_notification_unlocked(
+                    recipient_id=reply_user_id,
+                    actor_id=profile.id,
+                    kind="reply",
+                    actor_name=profile.display_name,
+                    album_code=rec.code,
+                    album_title=rec.effective_title(),
+                    text=f"{profile.display_name} ответил(а) вам в «{rec.effective_title()}»: {snippet}",
+                )
+                if notif:
+                    notify_target = reply_user_id
+            elif rec.owner_id != profile.id:
+                notif = self._push_notification_unlocked(
+                    recipient_id=rec.owner_id,
+                    actor_id=profile.id,
+                    kind="comment",
+                    actor_name=profile.display_name,
+                    album_code=rec.code,
+                    album_title=rec.effective_title(),
+                    text=f"{profile.display_name} прокомментировал(а) «{rec.effective_title()}»: {snippet}",
+                )
+                if notif:
+                    notify_target = rec.owner_id
+
             await self._persist_index_unlocked(bot)
-            return comment
+            return comment, notify_target, rec.effective_title()
 
     async def delete_comment(self, bot: Bot, user_id: int, code: str, comment_id: str) -> bool:
         await self.ensure_loaded(bot)
@@ -852,67 +1012,66 @@ class TelegramChannelStorage:
             rec = self._by_code.get(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
-
             target = next((c for c in rec.comments if c.id == comment_id), None)
             if target is None:
                 return False
             if target.user_id != user_id and rec.owner_id != user_id:
                 raise PermissionDeniedError("Вы можете удалять только собственные комментарии.")
-
             rec.comments = [c for c in rec.comments if c.id != comment_id]
             await self._persist_index_unlocked(bot)
             return True
 
     async def toggle_comment_reaction(
-        self, bot: Bot, user_id: int, code: str, comment_id: str, emoji: str
-    ) -> tuple[dict[str, int], str]:
-        """Ставит, меняет или снимает реакцию на конкретном комментарии."""
+        self, bot: Bot, user_id: int, code: str, comment_id: str, emoji: str, *, actor_name: str = "Пользователь"
+    ) -> tuple[dict[str, int], str, int | None, str]:
         if emoji not in ALLOWED_REACTIONS:
-            raise ValidationError("Неподдерживаемая реакция.")
+            raise ValidationError("Доступны только лайк и дизлайк.")
 
         await self.ensure_loaded(bot)
         async with self._lock:
             rec = self._by_code.get(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
-
             target = next((c for c in rec.comments if c.id == comment_id), None)
             if target is None:
                 raise StorageError("Комментарий не найден.")
 
             uid_key = str(user_id)
+            notify_target: int | None = None
             if target.reactions.get(uid_key) == emoji:
                 target.reactions.pop(uid_key, None)
                 my_reaction = ""
             else:
                 target.reactions[uid_key] = emoji
                 my_reaction = emoji
+                kind: Literal["like", "dislike"] = "like" if emoji == "👍" else "dislike"
+                act = "лайкнул(а)" if emoji == "👍" else "дизлайкнул(а)"
+                notif = self._push_notification_unlocked(
+                    recipient_id=target.user_id,
+                    actor_id=user_id,
+                    kind=kind,
+                    actor_name=actor_name,
+                    album_code=rec.code,
+                    album_title=rec.effective_title(),
+                    text=f"{actor_name} {act} ваш комментарий в «{rec.effective_title()}»",
+                )
+                if notif:
+                    notify_target = target.user_id
 
             await self._persist_index_unlocked(bot)
-            return target.reaction_counts(), my_reaction
+            return target.reaction_counts(), my_reaction, notify_target, rec.effective_title()
 
     async def copy_publication_to_chat(
-        self,
-        bot: Bot,
-        target_chat_id: int,
-        message_ids: tuple[int, ...] | list[int],
-        reply_markup: Any = None,
+        self, bot: Bot, target_chat_id: int, message_ids: tuple[int, ...] | list[int], reply_markup: Any = None
     ) -> bool:
         ids = list(message_ids)
         try:
             if len(ids) == 1:
                 await bot.copy_message(
-                    chat_id=target_chat_id,
-                    from_chat_id=self.channel_id,
-                    message_id=ids[0],
-                    reply_markup=reply_markup,
+                    chat_id=target_chat_id, from_chat_id=self.channel_id, message_id=ids[0], reply_markup=reply_markup
                 )
             else:
-                await bot.copy_messages(
-                    chat_id=target_chat_id,
-                    from_chat_id=self.channel_id,
-                    message_ids=ids,
-                )
+                await bot.copy_messages(chat_id=target_chat_id, from_chat_id=self.channel_id, message_ids=ids)
             return True
         except TelegramBadRequest:
             return False

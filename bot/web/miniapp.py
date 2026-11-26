@@ -35,6 +35,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     ic_empty = icon_tag("gallery", "ic ic-xl")
     ic_sun = icon_tag("sun")
     ic_moon = icon_tag("moon")
+    ic_bell = icon_tag("bell")
+    ic_bookmark = icon_tag("bookmark")
+    ic_lock = icon_tag("lock", "ic ic-sm")
+    ic_globe = icon_tag("globe", "ic ic-sm")
+    ic_link = icon_tag("link", "ic ic-sm")
 
     return f"""<!DOCTYPE html>
 <html lang="ru">
@@ -790,6 +795,85 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       z-index: 150;
     }}
     .toast.show {{ opacity: 1; transform: translateX(-50%) translateY(0); }}
+    .header-right {{ display: flex; align-items: center; gap: 8px; }}
+    .bell-wrap {{ position: relative; }}
+    .bell-badge {{
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }}
+    .bell-badge.show {{ display: inline-flex; }}
+    .toggle-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 13.5px;
+    }}
+    .seg-row {{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }}
+    .seg-btn {{
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--muted);
+      border-radius: 12px;
+      padding: 9px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+    }}
+    .seg-btn.active {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+    .protected-img {{
+      -webkit-touch-callout: none !important;
+      -webkit-user-select: none !important;
+      user-select: none !important;
+    }}
+    .notif-item {{
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      cursor: pointer;
+    }}
+    .notif-item.unread {{ font-weight: 600; }}
+    .notif-date {{ font-size: 11px; color: var(--muted); margin-top: 3px; }}
+    .badge-vis {{
+      position: absolute;
+      left: 8px;
+      top: 8px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(11, 11, 13, 0.78);
+      color: #fff;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }}
 
     .empty {{
       text-align: center;
@@ -810,9 +894,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       <button id="headerBackBtn" class="icon-btn" style="display:none;" aria-label="Назад">{ic_arrow_left}</button>
       <h1 id="headerTitle" class="header-title">Галерея</h1>
     </div>
-    <div id="userChip" class="user-chip">
-      <div id="userAvatar" class="avatar">?</div>
-      <span id="userName">Вход…</span>
+    <div class="header-right">
+      <div class="bell-wrap">
+        <button id="notifBtn" class="icon-btn" type="button" aria-label="Уведомления">{ic_bell}</button>
+        <span id="notifBadge" class="bell-badge">0</span>
+      </div>
+      <div id="userChip" class="user-chip">
+        <div id="userAvatar" class="avatar">?</div>
+        <span id="userName">Вход…</span>
+      </div>
     </div>
   </header>
 
@@ -830,12 +920,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       </div>
     </section>
 
-    <!-- 2. Мои публикации -->
+    <!-- 2. Мои публикации и сохранённые -->
     <section id="viewMine" class="view">
+      <div class="seg-row" style="margin-bottom:12px;">
+        <button id="mineTabOwn" class="seg-btn active" type="button">{ic_album} Мои альбомы</button>
+        <button id="mineTabSaved" class="seg-btn" type="button">{ic_bookmark} Сохранённые</button>
+      </div>
       <div id="mineGrid" class="grid"></div>
       <div id="mineEmpty" class="empty" style="display:none;">
         {ic_empty}
-        <div>У вас пока нет альбомов. Нажмите «Загрузить» внизу.</div>
+        <div id="mineEmptyText">У вас пока нет альбомов. Нажмите «Загрузить» внизу.</div>
       </div>
     </section>
 
@@ -863,6 +957,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           <label class="field-label">Отдельная обложка (необязательно — иначе выберите ниже)</label>
           <input id="coverFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="input" />
         </div>
+
+        <div>
+          <label class="field-label">Доступ к публикации</label>
+          <div class="seg-row">
+            <button id="visPublicBtn" class="seg-btn active" type="button">{ic_globe} Общий доступ</button>
+            <button id="visLinkBtn" class="seg-btn" type="button">{ic_link} Только по ссылке</button>
+          </div>
+        </div>
+
+        <label class="toggle-row">
+          <span style="display:inline-flex;align-items:center;gap:6px;">{ic_lock} Разрешить скачивание фото</span>
+          <input id="uploadAllowDownload" type="checkbox" checked />
+        </label>
 
         <div id="uploadPreviewList" class="upload-list"></div>
 
@@ -898,7 +1005,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         <div id="reactionsBar" class="reactions-bar"></div>
 
         <div class="actions-row">
+          <button id="saveAlbumBtn" class="btn" type="button">{ic_bookmark} <span id="saveAlbumText">Сохранить</span></button>
           <a id="openOriginalBtn" class="btn primary" target="_blank" rel="noopener">{ic_download} Оригинал</a>
+          <span id="noDownloadBadge" class="btn" style="display:none;opacity:0.7;cursor:default;">{ic_lock} Скачивание запрещено</span>
           <button id="fullscreenBtn" class="btn" type="button">{ic_fullscreen} На весь экран</button>
           <button id="shareAlbumBtn" class="btn" type="button">{ic_share} Поделиться</button>
           <button id="editAlbumBtn" class="btn" type="button" style="display:none;">{ic_edit} Редактировать</button>
@@ -977,6 +1086,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         <label class="field-label" for="editDescInput">Описание</label>
         <textarea id="editDescInput" class="textarea" maxlength="900"></textarea>
       </div>
+      <div>
+        <label class="field-label">Доступ</label>
+        <select id="editVisibilitySelect" class="input">
+          <option value="public">Общий доступ (в главном меню)</option>
+          <option value="link_only">Только по ссылке</option>
+        </select>
+      </div>
+      <label class="toggle-row">
+        <span>Разрешить скачивание фото</span>
+        <input id="editAllowDownload" type="checkbox" checked />
+      </label>
       <div class="actions-row" style="justify-content:flex-end;margin-top:4px;">
         <button id="editCancelBtn" class="btn" type="button">Отмена</button>
         <button id="editSaveBtn" class="btn primary" type="button">Сохранить</button>
@@ -991,6 +1111,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     <button id="lightboxPrev" class="stage-nav stage-prev" style="z-index:130;" aria-label="Назад">{ic_arrow_left}</button>
     <img id="lightboxImg" alt="Полноэкранный просмотр" />
     <button id="lightboxNext" class="stage-nav stage-next" style="z-index:130;" aria-label="Вперёд">{ic_arrow_right}</button>
+  </div>
+
+    <!-- Модальное окно уведомлений -->
+  <div id="notifModal" class="modal-backdrop">
+    <div class="modal-card" style="max-height:76dvh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin:0;font-size:17px;">Уведомления</h3>
+        <button id="notifCloseBtn" class="icon-btn" type="button">{ic_close}</button>
+      </div>
+      <div id="notifList"></div>
+    </div>
   </div>
 
   <div id="toast" class="toast"></div>
@@ -1024,10 +1155,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         `<svg class="${{cls}}" aria-hidden="true"><use href="#ic-${{name}}"></use></svg>`;
 
       const REACTION_MAP = [
-        {{ key: "❤️", icon: "heart", label: "Сердечко" }},
         {{ key: "👍", icon: "thumb-up", label: "Лайк" }},
         {{ key: "👎", icon: "thumb-down", label: "Дизлайк" }},
-        {{ key: "💩", icon: "poop", label: "Какашка" }},
       ];
 
       const state = {{
@@ -1036,6 +1165,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         user: null,
         feed: [],
         mine: [],
+        saved: [],
+        mineSubTab: "own",
+        uploadVisibility: "public",
         searchQuery: "",
         currentAlbum: null,
         currentPhotoIdx: 0,
@@ -1126,6 +1258,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           card.innerHTML = `
             <div class="card-cover">
               <img src="${{item.cover_url}}" loading="lazy" alt="" />
+              ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
               ${{item.count > 1 ? `<span class="badge-count">${{item.count}} фото</span>` : ""}}
             </div>
             <div class="card-body">
@@ -1133,7 +1266,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
               <div class="card-sub">
                 <span class="card-author"></span>
                 <span class="card-stats">
-                  <span class="stat-pair">${{iconSvg("heart", "ic ic-sm")}}${{item.total_reactions || 0}}</span>
+                  <span class="stat-pair">${{iconSvg("thumb-up", "ic ic-sm")}}${{item.likes_count || 0}}</span>
                   <span class="stat-pair">${{iconSvg("comment", "ic ic-sm")}}${{item.comments_count || 0}}</span>
                 </span>
               </div>
@@ -1227,6 +1360,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             state.authToken = me.session_token;
             try {{ localStorage.setItem("photobot_auth_token", me.session_token); }} catch (_) {{}}
           }}
+          updateNotifBadge(me.unread_notifications || 0);
           $("userName").textContent = state.user.display_name;
           setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
           $("profileName").textContent = state.user.display_name;
@@ -1257,18 +1391,46 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         await refreshLists();
       }}
 
+      function updateNotifBadge(count) {{
+        const badge = $("notifBadge");
+        if (count > 0) {{
+          badge.textContent = count > 99 ? "99+" : String(count);
+          badge.classList.add("show");
+        }} else {{
+          badge.classList.remove("show");
+        }}
+      }}
+
+      function renderMineView() {{
+        const isOwn = state.mineSubTab === "own";
+        $("mineTabOwn").classList.toggle("active", isOwn);
+        $("mineTabSaved").classList.toggle("active", !isOwn);
+        $("mineEmptyText").textContent = isOwn
+          ? "У вас пока нет альбомов. Нажмите «Загрузить» внизу."
+          : "У вас пока нет сохранённых альбомов.";
+        renderCards($("mineGrid"), $("mineEmpty"), isOwn ? state.mine : state.saved, isOwn);
+      }}
+
       async function refreshLists() {{
         const data = await apiFetch("/api/feed");
         state.feed = data.items || [];
         renderFilteredFeed();
         if (state.user) {{
-          state.mine = state.feed.filter((x) => x.owner_id === state.user.id);
-          $("profileStats").textContent = `Опубликовано альбомов: ${{state.mine.length}}`;
+          try {{
+            const myData = await apiFetch("/api/my-albums");
+            state.mine = myData.mine || [];
+            state.saved = myData.saved || [];
+          }} catch (_) {{
+            state.mine = state.feed.filter((x) => x.owner_id === state.user.id);
+            state.saved = [];
+          }}
+          $("profileStats").textContent = `Опубликовано альбомов: ${{state.mine.length}} · Сохранено: ${{state.saved.length}}`;
         }} else {{
           state.mine = [];
+          state.saved = [];
           $("profileStats").textContent = "Откройте приложение внутри Telegram для управления публикациями.";
         }}
-        renderCards($("mineGrid"), $("mineEmpty"), state.mine, true);
+        renderMineView();
       }}
 
       async function openAlbum(code) {{
@@ -1296,7 +1458,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         $("lightboxCounter").textContent = counterText;
         $("stageImg").src = cur.url;
         $("lightboxImg").src = cur.url;
-        $("openOriginalBtn").href = cur.original_url;
+        const canDownload = album.allow_download !== false || isOwner;
+        $("openOriginalBtn").style.display = canDownload ? "inline-flex" : "none";
+        $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
+        $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
+        $("stageImg").classList.toggle("protected-img", !canDownload);
+        $("lightboxImg").classList.toggle("protected-img", !canDownload);
+        $("stageImg").draggable = canDownload;
+        $("lightboxImg").draggable = canDownload;
+
+        $("saveAlbumBtn").classList.toggle("primary", Boolean(album.is_saved));
+        $("saveAlbumText").textContent = album.is_saved
+          ? `Сохранено (${{album.saves_count || 0}})`
+          : `Сохранить (${{album.saves_count || 0}})`;
         const navDisp = photos.length > 1 ? "inline-flex" : "none";
         $("stagePrev").style.display = navDisp;
         $("stageNext").style.display = navDisp;
@@ -1569,10 +1743,85 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
       }});
 
+      [$("stageImg"), $("lightboxImg")].forEach((imgEl) => {{
+        imgEl.addEventListener("contextmenu", (e) => {{
+          if (imgEl.classList.contains("protected-img")) {{
+            e.preventDefault();
+            showToast("Автор запретил скачивание фото");
+          }}
+        }});
+      }});
+
+      $("saveAlbumBtn").addEventListener("click", async () => {{
+        if (!state.currentAlbum) return;
+        try {{
+          const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/save`, {{
+            method: "POST",
+          }});
+          state.currentAlbum.saves_count = res.saves_count;
+          state.currentAlbum.is_saved = res.is_saved;
+          renderAlbumPage();
+          await refreshLists();
+          showToast(res.is_saved ? "Добавлено в сохранённые" : "Удалено из сохранённых");
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }});
+
+      $("mineTabOwn").addEventListener("click", () => {{ state.mineSubTab = "own"; renderMineView(); }});
+      $("mineTabSaved").addEventListener("click", () => {{ state.mineSubTab = "saved"; renderMineView(); }});
+
+      $("visPublicBtn").addEventListener("click", () => {{
+        state.uploadVisibility = "public";
+        $("visPublicBtn").classList.add("active");
+        $("visLinkBtn").classList.remove("active");
+      }});
+      $("visLinkBtn").addEventListener("click", () => {{
+        state.uploadVisibility = "link_only";
+        $("visLinkBtn").classList.add("active");
+        $("visPublicBtn").classList.remove("active");
+      }});
+
+      $("notifBtn").addEventListener("click", async () => {{
+        if (!state.user) {{
+          showToast("Войдите через Telegram, чтобы видеть уведомления");
+          return;
+        }}
+        try {{
+          const data = await apiFetch("/api/notifications");
+          const list = $("notifList");
+          list.innerHTML = "";
+          const items = data.items || [];
+          if (!items.length) {{
+            list.innerHTML = `<div style="font-size:13.5px;color:var(--muted);padding:12px 0;">Уведомлений пока нет.</div>`;
+          }} else {{
+            items.forEach((n) => {{
+              const row = document.createElement("div");
+              row.className = `notif-item ${{n.read ? "" : "unread"}}`;
+              row.innerHTML = `<div class="notif-msg"></div><div class="notif-date">${{(n.created_at || "").slice(0, 16).replace("T", " ")}}</div>`;
+              row.querySelector(".notif-msg").textContent = n.text;
+              row.addEventListener("click", () => {{
+                $("notifModal").classList.remove("open");
+                if (n.album_code) openAlbum(n.album_code);
+              }});
+              list.appendChild(row);
+            }});
+          }}
+          $("notifModal").classList.add("open");
+          updateNotifBadge(0);
+          apiFetch("/api/notifications/read", {{ method: "POST" }}).catch(() => {{}});
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }});
+      $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.remove("open"));
+
       $("editAlbumBtn").addEventListener("click", () => {{
         if (!state.currentAlbum) return;
         $("editTitleInput").value = state.currentAlbum.title || "";
         $("editDescInput").value = state.currentAlbum.description || "";
+        $("editVisibilitySelect").value = state.currentAlbum.visibility || "public";
+        $("editAllowDownload").checked = state.currentAlbum.allow_download !== false;
         $("editModal").classList.add("open");
       }});
       $("editCancelBtn").addEventListener("click", () => $("editModal").classList.remove("open"));
@@ -1585,10 +1834,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             body: JSON.stringify({{
               title: $("editTitleInput").value,
               description: $("editDescInput").value,
+              visibility: $("editVisibilitySelect").value,
+              allow_download: $("editAllowDownload").checked,
             }}),
           }});
           state.currentAlbum.title = updated.title;
           state.currentAlbum.description = updated.description;
+          state.currentAlbum.visibility = updated.visibility;
+          state.currentAlbum.allow_download = updated.allow_download;
           $("editModal").classList.remove("open");
           renderAlbumPage();
           await refreshLists();
@@ -1708,6 +1961,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           fd.append("title", $("uploadTitle").value.trim());
           fd.append("description", $("uploadDesc").value.trim());
           fd.append("cover_index", String(state.coverIndex));
+          fd.append("visibility", state.uploadVisibility);
+          fd.append("allow_download", $("uploadAllowDownload").checked ? "1" : "0");
           state.uploadFiles.forEach((entry) => fd.append("photos", entry.file, entry.file.name));
           const customCover = $("coverFileInput").files && $("coverFileInput").files[0];
           if (customCover) fd.append("cover", customCover, customCover.name);

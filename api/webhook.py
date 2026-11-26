@@ -1,17 +1,10 @@
-"""Единый HTTP-сервер: Telegram Webhook + Telegram Photo Mini App + REST API + медиа-прокси.
-
-Исправления запуска Mini App:
-1. При старте автоматически синхронизирует синюю кнопку Menu Button бота через
-   Telegram Bot API (`set_chat_menu_button`) на точный HTTPS-адрес `.../app`.
-2. SPA-fallback: любой GET-маршрут, не начинающийся с `/api/` или `/media/`,
-   всегда отдаёт HTML-интерфейс Mini App (никакого сырого JSON `not_found` при
-   опечатках в регистре `/App`, `/miniapp`, `/index.html` и т.п.).
-"""
+"""Единый HTTP-сервер: Telegram Webhook + Photo Mini App + REST API + уведомления + медиа-прокси."""
 
 from __future__ import annotations
 
 import asyncio
 import email
+import html
 import io
 import json
 import logging
@@ -23,7 +16,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from aiogram import Bot, Dispatcher
-from aiogram.types import MenuButtonWebApp, Update, WebAppInfo
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo
 
 from bot.app import create_bot, create_dispatcher
 from bot.config import Settings
@@ -79,6 +72,7 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], li
 
 def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
     cover_url = f"/media/{rec.code}/cover" if rec.cover_item else f"/media/{rec.code}/{rec.cover_index}"
+    counts = rec.reaction_counts()
     return {
         "code": rec.code,
         "owner_id": rec.owner_id,
@@ -88,13 +82,19 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "count": len(rec.items) or rec.count,
         "cover_url": cover_url,
         "created_at": rec.created_at,
-        "total_reactions": len(rec.reactions),
+        "visibility": rec.visibility,
+        "allow_download": rec.allow_download,
+        "likes_count": counts.get("👍", 0),
+        "dislikes_count": counts.get("👎", 0),
+        "saves_count": len(rec.saves),
         "comments_count": len(rec.comments),
+        "score": rec.popularity_score(),
     }
 
 
 def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> dict[str, Any]:
     my_reaction = rec.reactions.get(str(viewer_id), "") if viewer_id else ""
+    is_saved = bool(viewer_id and viewer_id in rec.saves)
     return {
         "code": rec.code,
         "owner_id": rec.owner_id,
@@ -103,15 +103,19 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "author_name": rec.author_name or "Автор",
         "count": len(rec.items),
         "cover_index": rec.cover_index,
+        "allow_download": rec.allow_download,
+        "visibility": rec.visibility,
         "created_at": rec.created_at,
         "reaction_counts": rec.reaction_counts(),
         "my_reaction": my_reaction,
+        "saves_count": len(rec.saves),
+        "is_saved": is_saved,
         "comments": [c.to_public_dict(viewer_id) for c in rec.comments],
         "photos": [
             {
                 "index": idx,
                 "url": f"/media/{rec.code}/{idx}",
-                "original_url": f"/media/{rec.code}/{idx}?download=1",
+                "original_url": f"/media/{rec.code}/{idx}?download=1" if rec.allow_download else "",
                 "mime_type": item.mime_type,
             }
             for idx, item in enumerate(rec.items)
@@ -120,7 +124,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
 
 
 class _AsyncRuntime:
-    """Единый фоновый asyncio loop для Media Group, REST API и синхронизации Menu Button."""
+    """Единый фоновый asyncio loop для Media Group, REST API и Telegram-уведомлений."""
 
     def __init__(self) -> None:
         self._init_lock = threading.Lock()
@@ -152,7 +156,8 @@ class _AsyncRuntime:
                     async def _init_bot() -> tuple[Bot, Dispatcher]:
                         bot = create_bot(settings)
                         dp = create_dispatcher(settings, enable_album_middleware=True)
-                        # Автоматически выставляем корректный HTTPS URL синей кнопки Menu Button
+                        me = await bot.get_me()
+                        self.bot_username = me.username or ""
                         if settings.public_base_url.startswith("https://"):
                             try:
                                 await bot.set_chat_menu_button(
@@ -161,14 +166,8 @@ class _AsyncRuntime:
                                         web_app=WebAppInfo(url=f"{settings.public_base_url}/app"),
                                     )
                                 )
-                                logger.info(
-                                    "Menu Button синхронизирована -> %s/app",
-                                    settings.public_base_url,
-                                )
                             except Exception as exc:
                                 logger.warning("Не удалось обновить Menu Button: %s", exc)
-                        me = await bot.get_me()
-                        self.bot_username = me.username or ""
                         return bot, dp
 
                     bot, dp = asyncio.run_coroutine_threadsafe(_init_bot(), loop).result(timeout=15)
@@ -197,7 +196,35 @@ class _AsyncRuntime:
             lambda f: logger.exception("Ошибка webhook update: %s", f.exception()) if f.exception() else None
         )
 
-    def fetch_media_bytes(self, code: str, key: str) -> tuple[bytes, str] | None:
+    def notify_telegram_async(self, recipient_id: int | None, text: str, album_code: str) -> None:
+        """Отправляет пользователю уведомление в Telegram в фоне (не замедляя ответ Mini App)."""
+        if not recipient_id:
+            return
+        loop, settings, bot, _ = self.ensure_started()
+
+        async def _send() -> None:
+            kb = None
+            if settings.public_base_url.startswith("https://"):
+                url = f"{settings.public_base_url}/app?startapp={album_code}"
+                kb = InlineKeyboardMarkup(
+                    inline_keyboard=[
+                        [InlineKeyboardButton(text="Открыть альбом", web_app=WebAppInfo(url=url))]
+                    ]
+                )
+            try:
+                await bot.send_message(
+                    chat_id=recipient_id,
+                    text=f"🔔 {html.escape(text)}",
+                    reply_markup=kb,
+                )
+            except Exception as exc:
+                logger.debug("Не удалось отправить уведомление пользователю %s: %s", recipient_id, exc)
+
+        asyncio.run_coroutine_threadsafe(_send(), loop)
+
+    def fetch_media_bytes(
+        self, code: str, key: str, *, download: bool = False, viewer_id: int | None = None
+    ) -> tuple[bytes, str] | None:
         _, settings, bot, dp = self.ensure_started()
         if decode_publication_code(code, settings.link_secret) is None:
             return None
@@ -207,6 +234,9 @@ class _AsyncRuntime:
             rec = await storage.get_publication_by_code(bot, code)
             if rec is None:
                 return None
+            if download and not rec.allow_download and viewer_id != rec.owner_id:
+                raise PermissionDeniedError("Автор запретил скачивание фотографий этого альбома.")
+
             if key == "cover":
                 item = rec.cover_item or (rec.items[rec.cover_index] if rec.items else None)
             elif key.isdigit():
@@ -243,7 +273,7 @@ def _mime_to_ext(mime_type: str) -> str:
 
 
 class handler(BaseHTTPRequestHandler):
-    """HTTP-обработчик Webhook, Telegram Mini App (с SPA-fallback) и REST API."""
+    """HTTP-обработчик Webhook, Telegram Mini App (SPA-fallback) и REST API."""
 
     def _auth_user(self, *, required: bool = True) -> TelegramWebAppUser | None:
         _, settings, _, _ = _RUNTIME.ensure_started()
@@ -307,7 +337,6 @@ class handler(BaseHTTPRequestHandler):
             self._send_json(200, {"status": "ok", "service": "telegram-photobot", "mode": "miniapp+webhook"})
             return
 
-        # 1. API и медиа-маршруты
         if path_lower.startswith("/api/") or path_lower.startswith("/media/"):
             try:
                 _, settings, bot, dp = _RUNTIME.ensure_started()
@@ -323,13 +352,53 @@ class handler(BaseHTTPRequestHandler):
                         photo_url=user.photo_url,
                     )
                     _RUNTIME.run(storage.upsert_profile(bot, profile))
+                    notifs = _RUNTIME.run(storage.list_notifications(bot, user.id))
+                    unread = sum(1 for n in notifs if not n.read)
                     session_token = create_signed_user_token(user, settings.bot_token)
-                    self._send_json(200, {"ok": True, "user": profile.to_dict(), "session_token": session_token})
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "user": profile.to_dict(),
+                            "session_token": session_token,
+                            "unread_notifications": unread,
+                        },
+                    )
                     return
 
                 if path_lower == "/api/feed":
-                    records = _RUNTIME.run(storage.list_all_publications(bot))
+                    records = _RUNTIME.run(storage.list_public_publications(bot))
                     self._send_json(200, {"ok": True, "items": [_album_to_card(r) for r in records]})
+                    return
+
+                if path_lower == "/api/my-albums":
+                    user = self._auth_user(required=True)
+                    assert user is not None
+                    mine = _RUNTIME.run(storage.list_user_publications(bot, user.id))
+                    saved = _RUNTIME.run(storage.list_saved_publications(bot, user.id))
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "mine": [_album_to_card(r) for r in mine],
+                            "saved": [_album_to_card(r) for r in saved],
+                        },
+                    )
+                    return
+
+                if path_lower == "/api/notifications":
+                    user = self._auth_user(required=True)
+                    assert user is not None
+                    notifs = _RUNTIME.run(storage.list_notifications(bot, user.id))
+                    unread = sum(1 for n in notifs if not n.read)
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "unread": unread,
+                            "items": [n.to_dict() for n in notifs],
+                        },
+                    )
                     return
 
                 if raw_path.startswith("/api/album/"):
@@ -350,12 +419,15 @@ class handler(BaseHTTPRequestHandler):
                     if len(parts) != 2:
                         self._send_json(400, {"ok": False, "error": "bad_media_path"})
                         return
-                    media = _RUNTIME.fetch_media_bytes(parts[0], parts[1])
+                    download = query.get("download", ["0"])[0] == "1"
+                    viewer = self._auth_user(required=False)
+                    media = _RUNTIME.fetch_media_bytes(
+                        parts[0], parts[1], download=download, viewer_id=viewer.id if viewer else None
+                    )
                     if media is None:
                         self._send_json(404, {"ok": False, "error": "media_not_found"})
                         return
                     data, mime_type = media
-                    download = query.get("download", ["0"])[0] == "1"
                     ext = _mime_to_ext(mime_type)
                     disp = f'attachment; filename="photo.{ext}"' if download else f'inline; filename="photo.{ext}"'
                     self.send_response(200)
@@ -373,15 +445,12 @@ class handler(BaseHTTPRequestHandler):
             self._send_json(404, {"ok": False, "error": "api_not_found"})
             return
 
-        # 2. Прямые ссылки на альбомы (/a/<code> или /album/<code>)
         if path_lower.startswith("/a/") or path_lower.startswith("/album/"):
             code = raw_path.split("/", 2)[-1].strip()
             _RUNTIME.ensure_started()
             self._send_html(render_miniapp_html(code, _RUNTIME.bot_username))
             return
 
-        # 3. SPA-fallback: любой пользовательский путь (/, /app, /App, /miniapp и т.д.)
-        # всегда открывает полноценный интерфейс Mini App без сырого JSON not_found
         _RUNTIME.ensure_started()
         self._send_html(render_miniapp_html("", _RUNTIME.bot_username))
 
@@ -422,6 +491,11 @@ class handler(BaseHTTPRequestHandler):
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
 
+            if path == "/api/notifications/read":
+                _RUNTIME.run(storage.mark_notifications_read(bot, user.id))
+                self._send_json(200, {"ok": True})
+                return
+
             if path == "/api/upload":
                 content_type = self.headers.get("Content-Type", "")
                 length = int(self.headers.get("Content-Length", "0"))
@@ -441,6 +515,9 @@ class handler(BaseHTTPRequestHandler):
                         photo_files.append((fname, data, mime))
 
                 cover_idx = int(fields.get("cover_index", "0") or "0")
+                allow_dl = fields.get("allow_download", "1") != "0"
+                vis = "link_only" if fields.get("visibility") == "link_only" else "public"
+
                 rec = _RUNTIME.run(
                     storage.publish_uploaded_files(
                         bot=bot,
@@ -450,37 +527,69 @@ class handler(BaseHTTPRequestHandler):
                         description=fields.get("description", ""),
                         cover_index=cover_idx,
                         custom_cover=custom_cover,
+                        allow_download=allow_dl,
+                        visibility=vis,
                     ),
                     timeout=60.0,
                 )
                 self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
+            if path.startswith("/api/albums/") and path.endswith("/save"):
+                code = path.removeprefix("/api/albums/").removesuffix("/save").strip("/")
+                saves_count, is_saved, notify_owner, album_title = _RUNTIME.run(
+                    storage.toggle_save(bot, user.id, code, actor_name=profile.display_name)
+                )
+                if notify_owner:
+                    _RUNTIME.notify_telegram_async(
+                        notify_owner,
+                        f"{profile.display_name} сохранил(а) ваш альбом «{album_title}»",
+                        code,
+                    )
+                self._send_json(200, {"ok": True, "saves_count": saves_count, "is_saved": is_saved})
+                return
+
             if path.startswith("/api/albums/") and "/comments/" in path and path.endswith("/react"):
                 rest = path.removeprefix("/api/albums/").removesuffix("/react").strip("/")
                 code, cid = rest.split("/comments/", 1)
                 body = self._read_json_body()
-                counts, my_react = _RUNTIME.run(
+                emoji = str(body.get("emoji", ""))
+                counts, my_react, notify_target, album_title = _RUNTIME.run(
                     storage.toggle_comment_reaction(
-                        bot, user.id, code.strip("/"), cid.strip("/"), str(body.get("emoji", ""))
+                        bot, user.id, code.strip("/"), cid.strip("/"), emoji, actor_name=profile.display_name
                     )
                 )
+                if notify_target:
+                    act = "лайкнул(а)" if emoji == "👍" else "дизлайкнул(а)"
+                    _RUNTIME.notify_telegram_async(
+                        notify_target,
+                        f"{profile.display_name} {act} ваш комментарий в «{album_title}»",
+                        code.strip("/"),
+                    )
                 self._send_json(200, {"ok": True, "reaction_counts": counts, "my_reaction": my_react})
                 return
 
             if path.startswith("/api/albums/") and path.endswith("/react"):
                 code = path.removeprefix("/api/albums/").removesuffix("/react").strip("/")
                 body = self._read_json_body()
-                counts, my_react = _RUNTIME.run(
-                    storage.toggle_reaction(bot, user.id, code, str(body.get("emoji", "")))
+                emoji = str(body.get("emoji", ""))
+                counts, my_react, notify_owner, album_title = _RUNTIME.run(
+                    storage.toggle_reaction(bot, user.id, code, emoji, actor_name=profile.display_name)
                 )
+                if notify_owner:
+                    act = "поставил(а) лайк" if emoji == "👍" else "поставил(а) дизлайк"
+                    _RUNTIME.notify_telegram_async(
+                        notify_owner,
+                        f"{profile.display_name} {act} вашему альбому «{album_title}»",
+                        code,
+                    )
                 self._send_json(200, {"ok": True, "reaction_counts": counts, "my_reaction": my_react})
                 return
 
             if path.startswith("/api/albums/") and path.endswith("/comments"):
                 code = path.removeprefix("/api/albums/").removesuffix("/comments").strip("/")
                 body = self._read_json_body()
-                comment = _RUNTIME.run(
+                comment, notify_target, album_title = _RUNTIME.run(
                     storage.add_comment(
                         bot,
                         profile,
@@ -489,6 +598,13 @@ class handler(BaseHTTPRequestHandler):
                         reply_to_id=str(body.get("reply_to_id", "")),
                     )
                 )
+                if notify_target:
+                    prefix = "ответил(а) на ваш комментарий" if comment.reply_to_id else "оставил(а) комментарий"
+                    _RUNTIME.notify_telegram_async(
+                        notify_target,
+                        f"{profile.display_name} {prefix} в «{album_title}»: {comment.text[:80]}",
+                        code,
+                    )
                 self._send_json(201, {"ok": True, "comment": comment.to_public_dict(user.id)})
                 return
         except Exception as exc:
@@ -517,9 +633,20 @@ class handler(BaseHTTPRequestHandler):
                         title=body.get("title"),
                         description=body.get("description"),
                         cover_index=body.get("cover_index"),
+                        allow_download=body.get("allow_download"),
+                        visibility=body.get("visibility"),
                     )
                 )
-                self._send_json(200, {"ok": True, "title": rec.title, "description": rec.description})
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "title": rec.title,
+                        "description": rec.description,
+                        "allow_download": rec.allow_download,
+                        "visibility": rec.visibility,
+                    },
+                )
                 return
         except Exception as exc:
             self._handle_api_error(exc)

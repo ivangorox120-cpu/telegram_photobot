@@ -471,23 +471,27 @@ class TestMiniAppBackend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rec.count, 2)
 
         # 2. Реакции (добавление, смена, снятие — без накрутки)
-        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "❤️")
-        self.assertEqual(counts["❤️"], 1)
-        self.assertEqual(my_r, "❤️")
-        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "👎")
-        self.assertEqual(counts["❤️"], 0)
+        counts, my_r, notify_uid, _ = await storage.toggle_reaction(bot, other.id, rec.code, "👍", actor_name="Алекс")
+        self.assertEqual(notify_uid, owner.id)
+        self.assertEqual(counts["👍"], 1)
+        self.assertEqual(my_r, "👍")
+        counts, my_r, _, _ = await storage.toggle_reaction(bot, other.id, rec.code, "👎", actor_name="Алекс")
+        self.assertEqual(counts["👍"], 0)
         self.assertEqual(counts["👎"], 1)
-        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "👎")
+        counts, my_r, _, _ = await storage.toggle_reaction(bot, other.id, rec.code, "👎", actor_name="Алекс")
         self.assertEqual(counts["👎"], 0)
         self.assertEqual(my_r, "")
 
         # 3. Комментарии и ответы + защита чужих комментариев
-        c1 = await storage.add_comment(bot, other, rec.code, "Классные фото!")
-        c2 = await storage.add_comment(bot, owner, rec.code, "Спасибо!", reply_to_id=c1.id)
+        c1, notify_c1, _ = await storage.add_comment(bot, other, rec.code, "Классные фото!")
+        self.assertEqual(notify_c1, owner.id)
+        c2, notify_c2, _ = await storage.add_comment(bot, owner, rec.code, "Спасибо!", reply_to_id=c1.id)
+        self.assertEqual(notify_c2, other.id)
         self.assertEqual(c2.reply_to_author, "Алекс")
-        cc, my_cr = await storage.toggle_comment_reaction(bot, owner.id, rec.code, c1.id, "💩")
-        self.assertEqual(cc["💩"], 1)
-        self.assertEqual(my_cr, "💩")
+        cc, my_cr, notify_cr, _ = await storage.toggle_comment_reaction(bot, owner.id, rec.code, c1.id, "👎", actor_name="Иван")
+        self.assertEqual(notify_cr, other.id)
+        self.assertEqual(cc["👎"], 1)
+        self.assertEqual(my_cr, "👎")
         with self.assertRaises(PermissionDeniedError):
             await storage.delete_comment(bot, other.id, rec.code, c2.id)
 
@@ -540,3 +544,45 @@ class TestIconSystemAndMiniAppV4(unittest.TestCase):
         # Убеждаемся, что старые эмодзи-иконки не остались в нижней панели и карточках
         for old_emoji in ("🖼", "➕", "📁", "👤"):
             self.assertNotIn(old_emoji, html_doc)
+
+
+class TestV8PrivacyRankingAndNotifications(unittest.IsolatedAsyncioTestCase):
+    async def test_visibility_download_saves_and_ranking(self) -> None:
+        from bot.services.storage import UserProfile
+
+        bot = _FakeBot(-1005767555918)
+        storage = TelegramChannelStorage(-1005767555918, b"v8-secret")
+        u1 = UserProfile(id=1, display_name="Иван")
+        u2 = UserProfile(id=2, display_name="Франк")
+
+        pub_low = await storage.publish_uploaded_files(
+            bot, u1, [("a.jpg", b"1", "image/jpeg")], title="Обычный", visibility="public", allow_download=False
+        )
+        pub_top = await storage.publish_uploaded_files(
+            bot, u1, [("b.jpg", b"2", "image/jpeg")], title="Популярный", visibility="public", allow_download=True
+        )
+        hidden = await storage.publish_uploaded_files(
+            bot, u1, [("c.jpg", b"3", "image/jpeg")], title="По ссылке", visibility="link_only", allow_download=False
+        )
+
+        # Лайк и сохранение поднимают pub_top на 1 место и создают уведомления для u1
+        await storage.toggle_reaction(bot, u2.id, pub_top.code, "👍", actor_name="Франк")
+        saves_cnt, is_saved, notify_uid, _ = await storage.toggle_save(bot, u2.id, pub_top.code, actor_name="Франк")
+        self.assertEqual(saves_cnt, 1)
+        self.assertTrue(is_saved)
+        self.assertEqual(notify_uid, u1.id)
+
+        # В общем меню только public и популярный первым
+        feed = await storage.list_public_publications(bot)
+        self.assertEqual([r.code for r in feed], [pub_top.code, pub_low.code])
+        self.assertNotIn(hidden.code, [r.code for r in feed])
+
+        # По прямой ссылке скрытый альбом доступен, а allow_download=False сохранён
+        found_hidden = await storage.get_publication_by_code(bot, hidden.code)
+        self.assertIsNotNone(found_hidden)
+        assert found_hidden is not None
+        self.assertFalse(found_hidden.allow_download)
+
+        # Уведомления сохранились для u1
+        notifs = await storage.list_notifications(bot, u1.id)
+        self.assertGreaterEqual(len(notifs), 2)
