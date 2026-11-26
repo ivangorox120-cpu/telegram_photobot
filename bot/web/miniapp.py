@@ -895,6 +895,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
           </div>
         </div>
         <div id="profileStats" style="font-size:14px;color:var(--muted);"></div>
+        <button id="tgLoginBtn" class="btn primary" type="button" style="display:none;">{ic_profile} Войти / зарегистрироваться через Telegram</button>
         <button id="goMineFromProfile" class="btn primary" type="button">{ic_album} Мои публикации</button>
 
         <div class="setting-row">
@@ -956,9 +957,25 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
   <script>
     (function () {{
       const INITIAL_CODE = "{safe_code}";
-      const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-      if (tg) {{
-        try {{ tg.ready(); tg.expand(); }} catch (_) {{}}
+      function getTelegramWebApp() {{
+        return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+      }}
+
+      function extractInitData() {{
+        const tgApp = getTelegramWebApp();
+        if (tgApp && tgApp.initData) {{
+          return tgApp.initData;
+        }}
+        // Резервное извлечение подписанного tgWebAppData прямо из URL-хэша Telegram WebView
+        try {{
+          const hash = (window.location.hash || "").replace(/^#/, "");
+          if (hash) {{
+            const params = new URLSearchParams(hash);
+            const raw = params.get("tgWebAppData");
+            if (raw) return raw;
+          }}
+        }} catch (_) {{}}
+        return "";
       }}
 
       const iconSvg = (name, cls = "ic") =>
@@ -973,7 +990,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
       ];
 
       const state = {{
-        initData: tg ? (tg.initData || "") : "",
+        initData: "",
         user: null,
         feed: [],
         mine: [],
@@ -1123,24 +1140,56 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         renderFilteredFeed();
       }});
 
-      async function loadAuthAndFeed() {{
-        try {{
-          if (state.initData) {{
-            const me = await apiFetch("/api/me");
-            state.user = me.user;
-            $("userName").textContent = state.user.display_name;
-            setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
-            $("profileName").textContent = state.user.display_name;
-            $("profileUsername").textContent = state.user.username ? `@${{state.user.username}}` : "Без username";
-            $("profileId").textContent = `Telegram ID: ${{state.user.id}}`;
-            setAvatar($("profileAvatar"), state.user.display_name, state.user.photo_url);
-          }} else {{
-            $("userName").textContent = "Гость";
-          }}
-        }} catch (err) {{
-          $("userName").textContent = "Гость";
-          showToast(err.message);
+      async function authenticateTelegram(showSuccessToast = false) {{
+        const tgApp = getTelegramWebApp();
+        if (tgApp) {{
+          try {{ tgApp.ready(); tgApp.expand(); }} catch (_) {{}}
         }}
+        state.initData = extractInitData();
+
+        if (!state.initData) {{
+          state.user = null;
+          $("userName").textContent = "Гость";
+          $("profileName").textContent = "Гость";
+          $("profileUsername").textContent = "Требуется вход через Telegram";
+          $("profileId").textContent = "";
+          $("tgLoginBtn").style.display = "inline-flex";
+          if (showSuccessToast) {{
+            showToast("Откройте приложение через кнопку внутри Telegram");
+          }}
+          return false;
+        }}
+
+        try {{
+          const me = await apiFetch("/api/me");
+          state.user = me.user;
+          $("userName").textContent = state.user.display_name;
+          setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
+          $("profileName").textContent = state.user.display_name;
+          $("profileUsername").textContent = state.user.username ? `@${{state.user.username}}` : "Аккаунт Telegram подтверждён";
+          $("profileId").textContent = `Telegram ID: ${{state.user.id}}`;
+          setAvatar($("profileAvatar"), state.user.display_name, state.user.photo_url);
+          $("tgLoginBtn").style.display = "none";
+          if (showSuccessToast) {{
+            showToast("Вход через Telegram подтверждён");
+          }}
+          return true;
+        }} catch (err) {{
+          state.user = null;
+          $("userName").textContent = "Гость";
+          $("tgLoginBtn").style.display = "inline-flex";
+          showToast(err.message);
+          return false;
+        }}
+      }}
+
+      $("tgLoginBtn").addEventListener("click", async () => {{
+        const ok = await authenticateTelegram(true);
+        if (ok) await refreshLists();
+      }});
+
+      async function loadAuthAndFeed() {{
+        await authenticateTelegram(false);
         await refreshLists();
       }}
 
@@ -1590,8 +1639,9 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
 
       async function boot() {{
         await loadAuthAndFeed();
+        const tgApp = getTelegramWebApp();
         const urlParams = new URLSearchParams(window.location.search);
-        const startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param)
+        const startParam = (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.start_param)
           || urlParams.get("startapp")
           || INITIAL_CODE;
         if (startParam) {{
@@ -1599,7 +1649,11 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
       }}
 
-      boot();
+      if (document.readyState === "loading") {{
+        document.addEventListener("DOMContentLoaded", boot);
+      }} else {{
+        boot();
+      }}
     }})();
   </script>
 </body>
