@@ -420,3 +420,98 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMiniAppBackend(unittest.IsolatedAsyncioTestCase):
+    def test_telegram_init_data_hmac_verification(self) -> None:
+        import hashlib, hmac, json, time
+        from urllib.parse import urlencode
+        from bot.web.auth import AuthError, verify_telegram_init_data
+
+        token = "9104402889:TEST_TOKEN_SECRET"
+        user_json = json.dumps({"id": 8414054937, "first_name": "Иван", "username": "Inanich228"})
+        params = {"auth_date": str(int(time.time())), "query_id": "AAE123", "user": user_json}
+        check_str = "\n".join(f"{k}={v}" for k, v in sorted(params.items()))
+        secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+        params["hash"] = hmac.new(secret, check_str.encode(), hashlib.sha256).hexdigest()
+
+        user = verify_telegram_init_data(urlencode(params), token)
+        self.assertEqual(user.id, 8414054937)
+        self.assertEqual(user.display_name, "Иван")
+
+        # Подделанный ID без пересчёта подписи должен отклоняться
+        params["user"] = json.dumps({"id": 999999, "first_name": "Hacker"})
+        with self.assertRaises(AuthError):
+            verify_telegram_init_data(urlencode(params), token)
+
+    async def test_miniapp_upload_reactions_comments_delete_photo_and_restart(self) -> None:
+        from bot.services.storage import PermissionDeniedError, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        channel_id = -1005767555918
+        secret = b"miniapp-secret"
+        bot = _FakeBot(channel_id)
+        storage = TelegramChannelStorage(channel_id, secret)
+
+        owner = UserProfile(id=101, display_name="Иван", username="ivan")
+        other = UserProfile(id=202, display_name="Алекс", username="alex")
+
+        # 1. Загрузка альбома с названием, описанием и выбором обложки
+        rec = await storage.publish_uploaded_files(
+            bot,
+            owner,
+            files=[("1.jpg", b"img1", "image/jpeg"), ("2.png", b"img2", "image/png")],
+            title="Мой альбом",
+            description="Описание альбома",
+            cover_index=1,
+        )
+        self.assertEqual(rec.title, "Мой альбом")
+        self.assertEqual(rec.description, "Описание альбома")
+        self.assertEqual(rec.cover_index, 1)
+        self.assertEqual(rec.count, 2)
+
+        # 2. Реакции (добавление, смена, снятие — без накрутки)
+        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "❤️")
+        self.assertEqual(counts["❤️"], 1)
+        self.assertEqual(my_r, "❤️")
+        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "🔥")
+        self.assertEqual(counts["❤️"], 0)
+        self.assertEqual(counts["🔥"], 1)
+        counts, my_r = await storage.toggle_reaction(bot, other.id, rec.code, "🔥")
+        self.assertEqual(counts["🔥"], 0)
+        self.assertEqual(my_r, "")
+
+        # 3. Комментарии и ответы + защита чужих комментариев
+        c1 = await storage.add_comment(bot, other, rec.code, "Классные фото!")
+        c2 = await storage.add_comment(bot, owner, rec.code, "Спасибо!", reply_to_id=c1.id)
+        self.assertEqual(c2.reply_to_author, "Алекс")
+        with self.assertRaises(PermissionDeniedError):
+            await storage.delete_comment(bot, other.id, rec.code, c2.id)
+
+        # 4. Защита от удаления чужих публикаций и фото
+        with self.assertRaises(PermissionDeniedError):
+            await storage.delete_photo_from_publication(bot, other.id, rec.code, 0)
+        with self.assertRaises(PermissionDeniedError):
+            await storage.delete_user_publication(bot, other.id, rec.code)
+
+        # 5. Удаление отдельной фотографии через крестик ×
+        deleted_album, updated = await storage.delete_photo_from_publication(bot, owner.id, rec.code, 0)
+        self.assertFalse(deleted_album)
+        self.assertIsNotNone(updated)
+        assert updated is not None
+        self.assertEqual(updated.count, 1)
+
+        # 6. Проверка сохранения после перезапуска сервера (холодный старт)
+        cold = TelegramChannelStorage(channel_id, secret)
+        restored = await cold.get_publication_by_code(bot, rec.code)
+        self.assertIsNotNone(restored)
+        assert restored is not None
+        self.assertEqual(restored.title, "Мой альбом")
+        self.assertEqual(len(restored.comments), 2)
+        self.assertEqual(restored.count, 1)
+
+        # 7. Проверка HTML Mini App
+        html_app = render_miniapp_html()
+        self.assertIn("X-Telegram-Init-Data", html_app)
+        self.assertIn("/api/upload", html_app)
+        self.assertIn("Опубликовать альбом", html_app)

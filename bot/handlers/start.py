@@ -1,4 +1,4 @@
-"""Обработка /start (включая deep-link просмотр), «🔗 Получить ссылку» и «ℹ️ О боте»."""
+"""Обработка /start (включая запуск Mini App и deep-link), «🔗 Получить ссылку» и «ℹ️ О боте»."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import html
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from bot.config import Settings
 from bot.keyboards import (
@@ -23,6 +23,12 @@ from bot.services.storage import TelegramChannelStorage
 router = Router(name="start")
 
 
+def _miniapp_url(settings: Settings) -> str:
+    if settings.public_base_url.startswith("https://"):
+        return f"{settings.public_base_url}/app"
+    return ""
+
+
 async def _get_bot_username(bot: Bot) -> str:
     me = await bot.get_me()
     return me.username or ""
@@ -36,16 +42,12 @@ async def send_publication_by_code(
     settings: Settings,
     storage: TelegramChannelStorage,
 ) -> bool:
-    """Проверяет deep-link код и отправляет фото/альбом напрямую из канала-хранилища."""
     decoded = decode_publication_code(code, settings.link_secret)
     if decoded is None:
         await bot.send_message(
             chat_id=chat_id,
-            text=(
-                "❌ <b>Неверная или повреждённая ссылка.</b>\n\n"
-                "Проверьте, что ссылка скопирована полностью, или попросите автора прислать её заново."
-            ),
-            reply_markup=main_menu_keyboard(),
+            text="❌ <b>Неверная или повреждённая ссылка.</b>",
+            reply_markup=main_menu_keyboard(_miniapp_url(settings)),
         )
         return False
 
@@ -55,16 +57,11 @@ async def send_publication_by_code(
 
     if decoded.kind == "photo":
         delivered = await storage.copy_publication_to_chat(
-            bot=bot,
-            target_chat_id=chat_id,
-            message_ids=decoded.message_ids,
-            reply_markup=share_kb,
+            bot=bot, target_chat_id=chat_id, message_ids=decoded.message_ids, reply_markup=share_kb
         )
     else:
         delivered = await storage.copy_publication_to_chat(
-            bot=bot,
-            target_chat_id=chat_id,
-            message_ids=decoded.message_ids,
+            bot=bot, target_chat_id=chat_id, message_ids=decoded.message_ids
         )
         if delivered:
             await bot.send_message(
@@ -77,14 +74,10 @@ async def send_publication_by_code(
     if not delivered:
         await bot.send_message(
             chat_id=chat_id,
-            text=(
-                "😕 <b>Публикация не найдена.</b>\n\n"
-                "Возможно, автор удалил этот альбом или ссылка устарела."
-            ),
-            reply_markup=main_menu_keyboard(),
+            text="😕 <b>Публикация не найдена или удалена автором.</b>",
+            reply_markup=main_menu_keyboard(_miniapp_url(settings)),
         )
         return False
-
     return True
 
 
@@ -97,51 +90,47 @@ async def cmd_start_deep_link(
     settings: Settings,
     storage: TelegramChannelStorage,
 ) -> None:
-    """Открытие публикации по deep-link ссылке."""
     await state.clear()
-    payload = (command.args or "").strip()
     await send_publication_by_code(
         bot=bot,
         chat_id=message.chat.id,
-        code=payload,
+        code=(command.args or "").strip(),
         settings=settings,
         storage=storage,
     )
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext) -> None:
-    """Приветствие и показ главного меню."""
+async def cmd_start(message: Message, state: FSMContext, settings: Settings) -> None:
     await state.clear()
+    app_url = _miniapp_url(settings)
     await message.answer(
-        "👋 <b>Привет! Я фотобот для быстрой публикации фото и альбомов.</b>\n\n"
-        "• Отправьте 1 фото или сразу альбом (до 10 фото) — я выдам <b>одну ссылку</b> на красивую галерею.\n"
-        "• Поддерживается отправка без сжатия (как файл) для сохранения оригинального качества.\n\n"
-        "Просто отправьте фотографии сюда 👇",
-        reply_markup=main_menu_keyboard(),
+        "👋 <b>Добро пожаловать в Photo Mini App!</b>\n\n"
+        "• Нажмите <b>«📱 Открыть Photo Mini App»</b> — внутри приложения можно загружать альбомы с обложкой и описанием, ставить реакции, комментировать и удалять фото через крестик ×.\n"
+        "• Или просто отправьте фото/альбом прямо в этот чат — я сразу выдам ссылку.",
+        reply_markup=main_menu_keyboard(app_url),
     )
+    if app_url:
+        await message.answer(
+            "Откройте галерею прямо внутри Telegram:",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="📱 Открыть Photo Mini App", web_app=WebAppInfo(url=app_url))]
+                ]
+            ),
+        )
 
 
 @router.message(Command("help"))
 @router.message(F.text == BTN_ABOUT)
 async def cmd_about(message: Message, settings: Settings) -> None:
-    """Раздел «ℹ️ О боте»."""
-    limit_text = (
-        f"до {settings.max_publications_per_user} альбомов на пользователя"
-        if settings.max_publications_per_user > 0
-        else "без ограничения на количество альбомов"
-    )
     await message.answer(
-        "ℹ️ <b>О боте</b>\n\n"
-        "Отправьте одну фотографию или сразу альбом из галереи (можно без сжатия) — "
-        "бот сохранит все снимки в Telegram и выдаст одну ссылку на удобную тёмную галерею.\n\n"
-        "<b>Возможности просмотра:</b>\n"
-        "• свайпы на телефоне и стрелки на ПК;\n"
-        "• полноэкранный режим и счётчик фото;\n"
-        "• открытие 100% оригинала в один тап.\n\n"
-        f"<b>Условия:</b> {limit_text}. Удалить свои альбомы можно в любой момент в разделе "
-        "<b>«🖼 Мои публикации»</b>.",
-        reply_markup=main_menu_keyboard(),
+        "ℹ️ <b>О Photo Mini App</b>\n\n"
+        "• Авторизация происходит автоматически через ваш Telegram.\n"
+        "• Внутри Mini App доступны: общая галерея, загрузка альбомов с обложкой, "
+        "реакции (❤️🔥👍😂😍), комментарии с ответами и быстрое удаление через крестик ×.\n"
+        "• Все фотографии хранятся в Telegram без внешних серверов.",
+        reply_markup=main_menu_keyboard(_miniapp_url(settings)),
     )
 
 
@@ -152,16 +141,14 @@ async def cmd_get_link(
     settings: Settings,
     storage: TelegramChannelStorage,
 ) -> None:
-    """Раздел «🔗 Получить ссылку» — быстрая выдача ссылок на последние альбомы."""
     if not message.from_user:
         return
 
     records = await storage.list_user_publications(bot, message.from_user.id)
     if not records:
         await message.answer(
-            "🔗 У вас пока нет загруженных альбомов.\n\n"
-            "Просто отправьте фото или альбом в этот чат — и я сразу выдам ссылку.",
-            reply_markup=main_menu_keyboard(),
+            "🔗 У вас пока нет публикаций. Загрузите первый альбом в Mini App или отправьте фото сюда.",
+            reply_markup=main_menu_keyboard(_miniapp_url(settings)),
         )
         return
 
@@ -170,14 +157,9 @@ async def cmd_get_link(
     for idx, rec in enumerate(records[:5], start=1):
         link = build_gallery_url(settings.public_base_url, rec.code, username)
         icon = "📚" if rec.count > 1 else "🖼"
-        title = html.escape(rec.caption) if rec.caption else (
-            f"Альбом ({rec.count} фото)" if rec.count > 1 else "Фото без подписи"
-        )
-        if len(title) > 40:
-            title = title[:37].rstrip() + "..."
+        title = html.escape(rec.effective_title())
         lines.append(f"{idx}. {icon} {title}\n<code>{link}</code>")
 
-    lines.append("\nНажмите на публикацию ниже, чтобы открыть или удалить её:")
     await message.answer(
         "\n".join(lines),
         reply_markup=publications_list_keyboard(records, page=0),
@@ -192,16 +174,11 @@ async def cb_view_publication(
     settings: Settings,
     storage: TelegramChannelStorage,
 ) -> None:
-    """Открытие публикации в чате (fallback, если веб-галерея не задана)."""
     code = (callback.data or "").removeprefix("view:")
     await callback.answer()
     if callback.message:
         await send_publication_by_code(
-            bot=bot,
-            chat_id=callback.message.chat.id,
-            code=code,
-            settings=settings,
-            storage=storage,
+            bot=bot, chat_id=callback.message.chat.id, code=code, settings=settings, storage=storage
         )
 
 

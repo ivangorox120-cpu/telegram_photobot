@@ -1,26 +1,15 @@
-"""Единый HTTP-сервер Webhook + веб-галерея в стиле Skrini + прокси оригиналов Telegram.
-
-Архитектура (работает на бесплатном Render без VPS и без внешних БД):
-1. Один постоянный фоновый asyncio event loop (`_AsyncRuntime`) обрабатывает все
-   Telegram Webhook-обновления параллельно — благодаря этому `AlbumMiddleware`
-   надёжно собирает альбомы из 2–10 фотографий (Media Group) в одну публикацию
-   и отвечает ровно одним компактным сообщением.
-2. `GET /a/<code>` — минималистичная тёмная веб-галерея в стиле Skrini (адаптация
-   под Android, iPhone, ПК и Telegram WebApp).
-3. `GET /api/album/<code>` — JSON-метаданные альбома из `photobot_index.json`
-   (закреплённого в приватном Telegram-канале).
-4. `GET /media/<code>/<index>` — потоковая отдача оригинального изображения с CDN
-   Telegram по постоянному `file_id` без сохранения на диск и без раскрытия `BOT_TOKEN`.
-"""
+"""Единый HTTP-сервер: Telegram Webhook + Telegram Photo Mini App + REST API + медиа-прокси."""
 
 from __future__ import annotations
 
 import asyncio
+import email
 import io
 import json
 import logging
 import threading
 import time
+from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -31,17 +20,94 @@ from aiogram.types import Update
 from bot.app import create_bot, create_dispatcher
 from bot.config import Settings
 from bot.links import decode_publication_code
-from bot.services.storage import TelegramChannelStorage
-from bot.web.gallery import render_album_page_html
+from bot.services.storage import (
+    PermissionDeniedError,
+    PublicationLimitError,
+    PublicationRecord,
+    StorageError,
+    TelegramChannelStorage,
+    UserProfile,
+    ValidationError,
+)
+from bot.web.auth import AuthError, TelegramWebAppUser, verify_telegram_init_data
+from bot.web.miniapp import render_miniapp_html
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-FILE_PATH_CACHE_TTL = 1800.0  # 30 минут (ссылки Telegram file_path живут ~1 час)
+FILE_PATH_CACHE_TTL = 1800.0
+ALLOWED_UPLOAD_MIMES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
+
+
+def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], list[tuple[str, str, bytes, str]]]:
+    """Разбирает multipart/form-data без устаревшего модуля cgi (совместимо с Python 3.12/3.13+)."""
+    header_block = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("utf-8")
+    msg = email.message_from_bytes(header_block + body, policy=email_policy)
+    fields: dict[str, str] = {}
+    files: list[tuple[str, str, bytes, str]] = []
+
+    if not msg.is_multipart():
+        return fields, files
+
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if not name:
+            continue
+        filename = part.get_filename()
+        payload = part.get_payload(decode=True) or b""
+        if filename is not None:
+            mime = part.get_content_type() or "application/octet-stream"
+            files.append((str(name), str(filename), payload, mime))
+        else:
+            fields[str(name)] = payload.decode("utf-8", errors="replace")
+
+    return fields, files
+
+
+def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
+    cover_url = f"/media/{rec.code}/cover" if rec.cover_item else f"/media/{rec.code}/{rec.cover_index}"
+    return {
+        "code": rec.code,
+        "owner_id": rec.owner_id,
+        "title": rec.effective_title(),
+        "description": rec.description,
+        "author_name": rec.author_name or "Автор",
+        "count": len(rec.items) or rec.count,
+        "cover_url": cover_url,
+        "created_at": rec.created_at,
+        "total_reactions": len(rec.reactions),
+        "comments_count": len(rec.comments),
+    }
+
+
+def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> dict[str, Any]:
+    my_reaction = rec.reactions.get(str(viewer_id), "") if viewer_id else ""
+    return {
+        "code": rec.code,
+        "owner_id": rec.owner_id,
+        "title": rec.effective_title(),
+        "description": rec.description,
+        "author_name": rec.author_name or "Автор",
+        "count": len(rec.items),
+        "cover_index": rec.cover_index,
+        "created_at": rec.created_at,
+        "reaction_counts": rec.reaction_counts(),
+        "my_reaction": my_reaction,
+        "comments": [c.to_dict() for c in rec.comments],
+        "photos": [
+            {
+                "index": idx,
+                "url": f"/media/{rec.code}/{idx}",
+                "original_url": f"/media/{rec.code}/{idx}?download=1",
+                "mime_type": item.mime_type,
+            }
+            for idx, item in enumerate(rec.items)
+        ],
+    }
 
 
 class _AsyncRuntime:
-    """Единый фоновый asyncio loop для конкурентного приёма Media Group и веб-запросов."""
+    """Единый фоновый asyncio loop для конкурентного приёма Media Group и REST API Mini App."""
 
     def __init__(self) -> None:
         self._init_lock = threading.Lock()
@@ -64,16 +130,13 @@ class _AsyncRuntime:
                         ready.set()
                         loop.run_forever()
 
-                    thread = threading.Thread(target=_runner, name="photobot-loop", daemon=True)
-                    thread.start()
+                    threading.Thread(target=_runner, name="photobot-loop", daemon=True).start()
                     ready.wait()
 
                     settings = Settings.from_env()
 
                     async def _init_bot() -> tuple[Bot, Dispatcher]:
-                        bot = create_bot(settings)
-                        dp = create_dispatcher(settings, enable_album_middleware=True)
-                        return bot, dp
+                        return create_bot(settings), create_dispatcher(settings, enable_album_middleware=True)
 
                     bot, dp = asyncio.run_coroutine_threadsafe(_init_bot(), loop).result(timeout=15)
                     self.loop = loop
@@ -85,71 +148,46 @@ class _AsyncRuntime:
         assert self.loop and self.settings and self.bot and self.dp
         return self.loop, self.settings, self.bot, self.dp
 
+    def run(self, coro: Any, timeout: float = 25.0) -> Any:
+        loop, _, _, _ = self.ensure_started()
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=timeout)
+
     def schedule_update(self, payload: dict[str, Any]) -> None:
-        """Планирует обработку Telegram Update в общем event loop без блокировки HTTP-потока."""
         loop, _, bot, dp = self.ensure_started()
 
         async def _feed() -> None:
             update = Update.model_validate(payload, context={"bot": bot})
             await dp.feed_update(bot, update)
 
-        future = asyncio.run_coroutine_threadsafe(_feed(), loop)
+        fut = asyncio.run_coroutine_threadsafe(_feed(), loop)
+        fut.add_done_callback(
+            lambda f: logger.exception("Ошибка webhook update: %s", f.exception()) if f.exception() else None
+        )
 
-        def _on_done(fut: Any) -> None:
-            exc = fut.exception()
-            if exc:
-                logger.exception("Ошибка при обработке webhook update: %s", exc)
-
-        future.add_done_callback(_on_done)
-
-    def fetch_album_json(self, code: str) -> dict[str, Any] | None:
-        """Возвращает JSON-описание альбома для фронтенда галереи."""
-        loop, settings, bot, dp = self.ensure_started()
+    def fetch_media_bytes(self, code: str, key: str) -> tuple[bytes, str] | None:
+        _, settings, bot, dp = self.ensure_started()
         if decode_publication_code(code, settings.link_secret) is None:
             return None
-
-        storage: TelegramChannelStorage = dp["storage"]
-
-        async def _load() -> dict[str, Any] | None:
-            record = await storage.get_publication_by_code(bot, code)
-            if record is None or not record.items:
-                return None
-            return {
-                "code": record.code,
-                "caption": record.caption,
-                "count": len(record.items),
-                "created_at": record.created_at,
-                "photos": [
-                    {
-                        "index": idx,
-                        "url": f"/media/{record.code}/{idx}",
-                        "original_url": f"/media/{record.code}/{idx}?download=1",
-                        "mime_type": item.mime_type,
-                    }
-                    for idx, item in enumerate(record.items)
-                ],
-            }
-
-        return asyncio.run_coroutine_threadsafe(_load(), loop).result(timeout=20)
-
-    def fetch_media_bytes(self, code: str, index: int) -> tuple[bytes, str] | None:
-        """Загружает байты оригинального фото из Telegram CDN по file_id без записи на диск."""
-        loop, settings, bot, dp = self.ensure_started()
-        if index < 0 or decode_publication_code(code, settings.link_secret) is None:
-            return None
-
         storage: TelegramChannelStorage = dp["storage"]
 
         async def _download() -> tuple[bytes, str] | None:
-            record = await storage.get_publication_by_code(bot, code)
-            if record is None or index >= len(record.items):
+            rec = await storage.get_publication_by_code(bot, code)
+            if rec is None:
+                return None
+            if key == "cover":
+                item = rec.cover_item or (rec.items[rec.cover_index] if rec.items else None)
+            elif key.isdigit():
+                idx = int(key)
+                item = rec.items[idx] if 0 <= idx < len(rec.items) else None
+            else:
                 return None
 
-            item = record.items[index]
+            if item is None:
+                return None
+
             now = time.monotonic()
             cached = self._file_path_cache.get(item.file_id)
             file_path = cached[0] if cached and cached[1] > now else None
-
             if not file_path:
                 tg_file = await bot.get_file(item.file_id)
                 if not tg_file.file_path:
@@ -161,128 +199,39 @@ class _AsyncRuntime:
             await bot.download_file(file_path, destination=buf)
             return buf.getvalue(), item.mime_type or "image/jpeg"
 
-        return asyncio.run_coroutine_threadsafe(_download(), loop).result(timeout=25)
+        return self.run(_download(), timeout=30.0)
 
 
 _RUNTIME = _AsyncRuntime()
 
 
 def _mime_to_ext(mime_type: str) -> str:
-    return {
-        "image/png": "png",
-        "image/webp": "webp",
-        "image/gif": "gif",
-    }.get(mime_type.lower(), "jpg")
+    return {"image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(mime_type.lower(), "jpg")
 
 
 class handler(BaseHTTPRequestHandler):
-    """HTTP-обработчик Webhook, веб-галереи и прокси медиа."""
+    """HTTP-обработчик Webhook, Telegram Mini App и REST API."""
 
-    def do_GET(self) -> None:  # noqa: N802
-        parsed = urlparse(self.path)
-        path = parsed.path.rstrip("/") or "/"
-        query = parse_qs(parsed.query)
+    def _auth_user(self, *, required: bool = True) -> TelegramWebAppUser | None:
+        _, settings, _, _ = _RUNTIME.ensure_started()
+        raw_init = self.headers.get("X-Telegram-Init-Data", "").strip()
+        if not raw_init and not required:
+            return None
+        return verify_telegram_init_data(raw_init, settings.bot_token)
 
-        # 1. Healthcheck
-        if path in {"/", "/api/webhook", "/health"}:
-            self._send_json(
-                200,
-                {"status": "ok", "service": "telegram-photobot", "mode": "webhook+gallery"},
-            )
-            return
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else {}
 
-        # 2. Страница веб-галереи в стиле Skrini: /a/<code> или /album/<code>
-        if path.startswith("/a/") or path.startswith("/album/"):
-            code = path.split("/", 2)[-1].strip()
-            if not code:
-                self._send_json(404, {"ok": False, "error": "not_found"})
-                return
-            html_bytes = render_album_page_html(code).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html_bytes)))
-            self.end_headers()
-            self.wfile.write(html_bytes)
-            return
-
-        # 3. JSON API альбома: /api/album/<code>
-        if path.startswith("/api/album/"):
-            code = path.removeprefix("/api/album/").strip()
-            try:
-                album_data = _RUNTIME.fetch_album_json(code)
-            except Exception as exc:
-                logger.exception("Ошибка загрузки альбома %s: %s", code, exc)
-                self._send_json(500, {"ok": False, "error": "internal_error"})
-                return
-            if album_data is None:
-                self._send_json(404, {"ok": False, "error": "album_not_found"})
-                return
-            self._send_json(200, album_data)
-            return
-
-        # 4. Потоковая отдача оригинала фото: /media/<code>/<index>
-        if path.startswith("/media/"):
-            parts = path.removeprefix("/media/").split("/")
-            if len(parts) != 2 or not parts[1].isdigit():
-                self._send_json(400, {"ok": False, "error": "bad_media_path"})
-                return
-            code, idx = parts[0], int(parts[1])
-            try:
-                media = _RUNTIME.fetch_media_bytes(code, idx)
-            except Exception as exc:
-                logger.exception("Ошибка проксирования медиа %s/%s: %s", code, idx, exc)
-                self._send_json(502, {"ok": False, "error": "telegram_fetch_failed"})
-                return
-
-            if media is None:
-                self._send_json(404, {"ok": False, "error": "media_not_found"})
-                return
-
-            data, mime_type = media
-            download = query.get("download", ["0"])[0] == "1"
-            ext = _mime_to_ext(mime_type)
-            disposition = (
-                f'attachment; filename="photo_{idx + 1}.{ext}"'
-                if download
-                else f'inline; filename="photo_{idx + 1}.{ext}"'
-            )
-
-            self.send_response(200)
-            self.send_header("Content-Type", mime_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "public, max-age=86400")
-            self.send_header("Content-Disposition", disposition)
-            self.end_headers()
-            self.wfile.write(data)
-            return
-
-        self._send_json(404, {"ok": False, "error": "not_found"})
-
-    def do_POST(self) -> None:  # noqa: N802
-        try:
-            _, settings, _, _ = _RUNTIME.ensure_started()
-        except Exception as exc:
-            logger.error("Ошибка конфигурации: %s", exc)
-            self._send_json(500, {"ok": False, "error": "configuration_error"})
-            return
-
-        if settings.webhook_secret:
-            incoming_secret = self.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-            if incoming_secret != settings.webhook_secret:
-                self._send_json(403, {"ok": False, "error": "forbidden"})
-                return
-
-        try:
-            content_length = int(self.headers.get("Content-Length", "0"))
-            raw_body = self.rfile.read(content_length)
-            payload = json.loads(raw_body.decode("utf-8"))
-        except Exception:
-            self._send_json(400, {"ok": False, "error": "invalid_json"})
-            return
-
-        # Немедленно ставим update в общий event loop, чтобы кадры альбома собирались параллельно
-        _RUNTIME.schedule_update(payload)
-        self._send_json(200, {"ok": True})
+    def _send_html(self, html_text: str, status_code: int = 200) -> None:
+        body = html_text.encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -291,6 +240,274 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _handle_api_error(self, exc: Exception) -> None:
+        if isinstance(exc, AuthError):
+            self._send_json(401, {"ok": False, "error": str(exc)})
+        elif isinstance(exc, PermissionDeniedError):
+            self._send_json(403, {"ok": False, "error": str(exc)})
+        elif isinstance(exc, (ValidationError, PublicationLimitError)):
+            self._send_json(400, {"ok": False, "error": str(exc)})
+        elif isinstance(exc, StorageError):
+            self._send_json(404, {"ok": False, "error": str(exc)})
+        else:
+            logger.exception("API error: %s", exc)
+            self._send_json(500, {"ok": False, "error": "Внутренняя ошибка сервера."})
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        query = parse_qs(parsed.query)
+
+        if path in {"/api/webhook", "/health"}:
+            self._send_json(200, {"status": "ok", "service": "telegram-photobot", "mode": "miniapp+webhook"})
+            return
+
+        # Главная страница Mini App (/ или /app) и прямые ссылки на альбомы (/a/<code>)
+        if path in {"/", "/app"}:
+            self._send_html(render_miniapp_html(""))
+            return
+
+        if path.startswith("/a/") or path.startswith("/album/"):
+            code = path.split("/", 2)[-1].strip()
+            self._send_html(render_miniapp_html(code))
+            return
+
+        try:
+            _, settings, bot, dp = _RUNTIME.ensure_started()
+            storage: TelegramChannelStorage = dp["storage"]
+
+            if path == "/api/me":
+                user = self._auth_user(required=True)
+                assert user is not None
+                profile = UserProfile(
+                    id=user.id,
+                    display_name=user.display_name,
+                    username=user.username,
+                    photo_url=user.photo_url,
+                )
+                _RUNTIME.run(storage.upsert_profile(bot, profile))
+                self._send_json(200, {"ok": True, "user": profile.to_dict()})
+                return
+
+            if path == "/api/feed":
+                records = _RUNTIME.run(storage.list_all_publications(bot))
+                self._send_json(200, {"ok": True, "items": [_album_to_card(r) for r in records]})
+                return
+
+            if path.startswith("/api/album/"):
+                code = path.removeprefix("/api/album/").strip()
+                if decode_publication_code(code, settings.link_secret) is None:
+                    self._send_json(404, {"ok": False, "error": "Альбом не найден."})
+                    return
+                viewer = self._auth_user(required=False)
+                rec = _RUNTIME.run(storage.get_publication_by_code(bot, code))
+                if rec is None or not rec.items:
+                    self._send_json(404, {"ok": False, "error": "Альбом не найден или удалён."})
+                    return
+                self._send_json(200, _album_to_detail(rec, viewer.id if viewer else None))
+                return
+
+            if path.startswith("/media/"):
+                parts = path.removeprefix("/media/").split("/")
+                if len(parts) != 2:
+                    self._send_json(400, {"ok": False, "error": "bad_media_path"})
+                    return
+                media = _RUNTIME.fetch_media_bytes(parts[0], parts[1])
+                if media is None:
+                    self._send_json(404, {"ok": False, "error": "media_not_found"})
+                    return
+                data, mime_type = media
+                download = query.get("download", ["0"])[0] == "1"
+                ext = _mime_to_ext(mime_type)
+                disp = f'attachment; filename="photo.{ext}"' if download else f'inline; filename="photo.{ext}"'
+                self.send_response(200)
+                self.send_header("Content-Type", mime_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Disposition", disp)
+                self.end_headers()
+                self.wfile.write(data)
+                return
+        except Exception as exc:
+            self._handle_api_error(exc)
+            return
+
+        self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+
+        # 1. Telegram Bot Webhook
+        if path == "/api/webhook":
+            try:
+                _, settings, _, _ = _RUNTIME.ensure_started()
+            except Exception as exc:
+                logger.error("Ошибка конфигурации: %s", exc)
+                self._send_json(500, {"ok": False, "error": "configuration_error"})
+                return
+
+            if settings.webhook_secret:
+                if self.headers.get("X-Telegram-Bot-Api-Secret-Token", "") != settings.webhook_secret:
+                    self._send_json(403, {"ok": False, "error": "forbidden"})
+                    return
+            try:
+                payload = self._read_json_body()
+            except Exception:
+                self._send_json(400, {"ok": False, "error": "invalid_json"})
+                return
+            _RUNTIME.schedule_update(payload)
+            self._send_json(200, {"ok": True})
+            return
+
+        # 2. Mini App API (требуется проверка Telegram initData)
+        try:
+            user = self._auth_user(required=True)
+            assert user is not None
+            profile = UserProfile(
+                id=user.id,
+                display_name=user.display_name,
+                username=user.username,
+                photo_url=user.photo_url,
+            )
+            _, _, bot, dp = _RUNTIME.ensure_started()
+            storage: TelegramChannelStorage = dp["storage"]
+
+            # Загрузка нового альбома из Mini App
+            if path == "/api/upload":
+                content_type = self.headers.get("Content-Type", "")
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 50 * 1024 * 1024:
+                    raise ValidationError("Слишком большой размер загрузки.")
+                raw_body = self.rfile.read(length)
+                fields, files = _parse_multipart(content_type, raw_body)
+
+                photo_files: list[tuple[str, bytes, str]] = []
+                custom_cover: tuple[str, bytes, str] | None = None
+                for field_name, fname, data, mime in files:
+                    if mime.lower() not in ALLOWED_UPLOAD_MIMES:
+                        raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
+                    if field_name == "cover":
+                        custom_cover = (fname, data, mime)
+                    elif field_name == "photos":
+                        photo_files.append((fname, data, mime))
+
+                cover_idx = int(fields.get("cover_index", "0") or "0")
+                rec = _RUNTIME.run(
+                    storage.publish_uploaded_files(
+                        bot=bot,
+                        profile=profile,
+                        files=photo_files,
+                        title=fields.get("title", ""),
+                        description=fields.get("description", ""),
+                        cover_index=cover_idx,
+                        custom_cover=custom_cover,
+                    ),
+                    timeout=60.0,
+                )
+                self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
+                return
+
+            # Реакции: POST /api/albums/<code>/react
+            if path.startswith("/api/albums/") and path.endswith("/react"):
+                code = path.removeprefix("/api/albums/").removesuffix("/react").strip("/")
+                body = self._read_json_body()
+                counts, my_react = _RUNTIME.run(
+                    storage.toggle_reaction(bot, user.id, code, str(body.get("emoji", "")))
+                )
+                self._send_json(200, {"ok": True, "reaction_counts": counts, "my_reaction": my_react})
+                return
+
+            # Комментарии: POST /api/albums/<code>/comments
+            if path.startswith("/api/albums/") and path.endswith("/comments"):
+                code = path.removeprefix("/api/albums/").removesuffix("/comments").strip("/")
+                body = self._read_json_body()
+                comment = _RUNTIME.run(
+                    storage.add_comment(
+                        bot,
+                        profile,
+                        code,
+                        str(body.get("text", "")),
+                        reply_to_id=str(body.get("reply_to_id", "")),
+                    )
+                )
+                self._send_json(201, {"ok": True, "comment": comment.to_dict()})
+                return
+        except Exception as exc:
+            self._handle_api_error(exc)
+            return
+
+        self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/")
+        try:
+            user = self._auth_user(required=True)
+            assert user is not None
+            _, _, bot, dp = _RUNTIME.ensure_started()
+            storage: TelegramChannelStorage = dp["storage"]
+
+            if path.startswith("/api/albums/"):
+                code = path.removeprefix("/api/albums/").strip("/")
+                body = self._read_json_body()
+                rec = _RUNTIME.run(
+                    storage.update_publication(
+                        bot,
+                        user.id,
+                        code,
+                        title=body.get("title"),
+                        description=body.get("description"),
+                        cover_index=body.get("cover_index"),
+                    )
+                )
+                self._send_json(200, {"ok": True, "title": rec.title, "description": rec.description})
+                return
+        except Exception as exc:
+            self._handle_api_error(exc)
+            return
+        self._send_json(404, {"ok": False, "error": "not_found"})
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/")
+        try:
+            user = self._auth_user(required=True)
+            assert user is not None
+            _, _, bot, dp = _RUNTIME.ensure_started()
+            storage: TelegramChannelStorage = dp["storage"]
+
+            # Удаление комментария: DELETE /api/albums/<code>/comments/<cid>
+            if path.startswith("/api/albums/") and "/comments/" in path:
+                rest = path.removeprefix("/api/albums/")
+                code, cid = rest.split("/comments/", 1)
+                deleted = _RUNTIME.run(storage.delete_comment(bot, user.id, code.strip("/"), cid.strip("/")))
+                self._send_json(200, {"ok": True, "deleted": deleted})
+                return
+
+            # Удаление отдельной фотографии через крестик ×: DELETE /api/albums/<code>/photos/<idx>
+            if path.startswith("/api/albums/") and "/photos/" in path:
+                rest = path.removeprefix("/api/albums/")
+                code, idx_raw = rest.split("/photos/", 1)
+                if not idx_raw.isdigit():
+                    raise ValidationError("Некорректный индекс фото.")
+                deleted_album, _ = _RUNTIME.run(
+                    storage.delete_photo_from_publication(bot, user.id, code.strip("/"), int(idx_raw))
+                )
+                self._send_json(200, {"ok": True, "deleted_album": deleted_album})
+                return
+
+            # Удаление всего альбома: DELETE /api/albums/<code>
+            if path.startswith("/api/albums/"):
+                code = path.removeprefix("/api/albums/").strip("/")
+                deleted = _RUNTIME.run(storage.delete_user_publication(bot, user.id, code))
+                self._send_json(200, {"ok": True, "deleted": deleted})
+                return
+        except Exception as exc:
+            self._handle_api_error(exc)
+            return
+        self._send_json(404, {"ok": False, "error": "not_found"})
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         logger.info("%s - %s", self.address_string(), format % args)
