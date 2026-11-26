@@ -12,9 +12,10 @@ import html
 from bot.web.icon_system import build_svg_sprite, icon_tag
 
 
-def render_miniapp_html(initial_album_code: str = "") -> str:
+def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") -> str:
     """Возвращает self-contained HTML/CSS/JS интерфейс Telegram Photo Mini App."""
     safe_code = html.escape(initial_album_code, quote=True)
+    safe_bot = html.escape(bot_username.lstrip("@"), quote=True)
     sprite = build_svg_sprite()
 
     ic_home = icon_tag("home")
@@ -957,6 +958,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
   <script>
     (function () {{
       const INITIAL_CODE = "{safe_code}";
+      const BOT_USERNAME = "{safe_bot}";
       function getTelegramWebApp() {{
         return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
       }}
@@ -991,6 +993,7 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
 
       const state = {{
         initData: "",
+        authToken: "",
         user: null,
         feed: [],
         mine: [],
@@ -1032,6 +1035,9 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         const headers = new Headers(options.headers || {{}});
         if (state.initData) {{
           headers.set("X-Telegram-Init-Data", state.initData);
+        }}
+        if (state.authToken) {{
+          headers.set("X-Telegram-Auth-Token", state.authToken);
         }}
         const res = await fetch(url, {{ ...options, headers }});
         let data = null;
@@ -1147,15 +1153,30 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         }}
         state.initData = extractInitData();
 
-        if (!state.initData) {{
+        // Подхватываем подписанный ?tg_auth= от бота или сохранённую сессию из localStorage
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlAuth = (urlParams.get("tg_auth") || "").trim();
+        if (urlAuth) {{
+          state.authToken = urlAuth;
+          try {{ localStorage.setItem("photobot_auth_token", urlAuth); }} catch (_) {{}}
+        }} else if (!state.authToken) {{
+          try {{ state.authToken = localStorage.getItem("photobot_auth_token") || ""; }} catch (_) {{}}
+        }}
+
+        if (!state.initData && !state.authToken) {{
           state.user = null;
           $("userName").textContent = "Гость";
           $("profileName").textContent = "Гость";
-          $("profileUsername").textContent = "Требуется вход через Telegram";
+          $("profileUsername").textContent = "Нажмите кнопку ниже для входа через Telegram";
           $("profileId").textContent = "";
           $("tgLoginBtn").style.display = "inline-flex";
-          if (showSuccessToast) {{
-            showToast("Откройте приложение через кнопку внутри Telegram");
+          if (showSuccessToast && BOT_USERNAME) {{
+            const loginLink = `https://t.me/${{BOT_USERNAME}}?start=login`;
+            if (tgApp && typeof tgApp.openTelegramLink === "function") {{
+              tgApp.openTelegramLink(loginLink);
+            }} else {{
+              window.location.href = loginLink;
+            }}
           }}
           return false;
         }}
@@ -1163,6 +1184,10 @@ def render_miniapp_html(initial_album_code: str = "") -> str:
         try {{
           const me = await apiFetch("/api/me");
           state.user = me.user;
+          if (me.session_token) {{
+            state.authToken = me.session_token;
+            try {{ localStorage.setItem("photobot_auth_token", me.session_token); }} catch (_) {{}}
+          }}
           $("userName").textContent = state.user.display_name;
           setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
           $("profileName").textContent = state.user.display_name;

@@ -37,7 +37,13 @@ from bot.services.storage import (
     UserProfile,
     ValidationError,
 )
-from bot.web.auth import AuthError, TelegramWebAppUser, verify_telegram_init_data
+from bot.web.auth import (
+    AuthError,
+    TelegramWebAppUser,
+    create_signed_user_token,
+    verify_signed_user_token,
+    verify_telegram_init_data,
+)
 from bot.web.miniapp import render_miniapp_html
 
 logging.basicConfig(level=logging.INFO)
@@ -124,6 +130,7 @@ class _AsyncRuntime:
         self.bot: Bot | None = None
         self.dp: Dispatcher | None = None
         self._file_path_cache: dict[str, tuple[str, float]] = {}
+        self.bot_username: str = ""
 
     def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, Settings, Bot, Dispatcher]:
         if not self._started:
@@ -160,6 +167,8 @@ class _AsyncRuntime:
                                 )
                             except Exception as exc:
                                 logger.warning("Не удалось обновить Menu Button: %s", exc)
+                        me = await bot.get_me()
+                        self.bot_username = me.username or ""
                         return bot, dp
 
                     bot, dp = asyncio.run_coroutine_threadsafe(_init_bot(), loop).result(timeout=15)
@@ -239,9 +248,18 @@ class handler(BaseHTTPRequestHandler):
     def _auth_user(self, *, required: bool = True) -> TelegramWebAppUser | None:
         _, settings, _, _ = _RUNTIME.ensure_started()
         raw_init = self.headers.get("X-Telegram-Init-Data", "").strip()
-        if not raw_init and not required:
+        raw_token = self.headers.get("X-Telegram-Auth-Token", "").strip()
+        if raw_init:
+            try:
+                return verify_telegram_init_data(raw_init, settings.bot_token)
+            except AuthError:
+                if not raw_token:
+                    raise
+        if raw_token:
+            return verify_signed_user_token(raw_token, settings.bot_token)
+        if not required:
             return None
-        return verify_telegram_init_data(raw_init, settings.bot_token)
+        raise AuthError("Требуется вход через Telegram.")
 
     def _read_json_body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0"))
@@ -305,7 +323,8 @@ class handler(BaseHTTPRequestHandler):
                         photo_url=user.photo_url,
                     )
                     _RUNTIME.run(storage.upsert_profile(bot, profile))
-                    self._send_json(200, {"ok": True, "user": profile.to_dict()})
+                    session_token = create_signed_user_token(user, settings.bot_token)
+                    self._send_json(200, {"ok": True, "user": profile.to_dict(), "session_token": session_token})
                     return
 
                 if path_lower == "/api/feed":
@@ -357,12 +376,14 @@ class handler(BaseHTTPRequestHandler):
         # 2. Прямые ссылки на альбомы (/a/<code> или /album/<code>)
         if path_lower.startswith("/a/") or path_lower.startswith("/album/"):
             code = raw_path.split("/", 2)[-1].strip()
-            self._send_html(render_miniapp_html(code))
+            _RUNTIME.ensure_started()
+            self._send_html(render_miniapp_html(code, _RUNTIME.bot_username))
             return
 
         # 3. SPA-fallback: любой пользовательский путь (/, /app, /App, /miniapp и т.д.)
         # всегда открывает полноценный интерфейс Mini App без сырого JSON not_found
-        self._send_html(render_miniapp_html(""))
+        _RUNTIME.ensure_started()
+        self._send_html(render_miniapp_html("", _RUNTIME.bot_username))
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)

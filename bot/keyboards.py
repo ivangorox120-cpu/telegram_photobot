@@ -1,4 +1,10 @@
-"""Клавиатуры (Reply и Inline) для бота и запуска Telegram Photo Mini App."""
+"""Клавиатуры (Reply и Inline) для бота.
+
+Важно по спецификации Telegram Bot API:
+Reply-кнопка `KeyboardButton(web_app=...)` НЕ передаёт `initData` в Mini App.
+Поэтому Mini App открывается через Inline-кнопку (`InlineKeyboardButton(web_app=...)`)
+с подписанным токеном и через синюю кнопку Menu Button (`MenuButtonWebApp`).
+"""
 
 from __future__ import annotations
 
@@ -20,19 +26,15 @@ BTN_ABOUT = "ℹ️ О боте"
 BTN_CANCEL = "❌ Отмена"
 
 
-def main_menu_keyboard(miniapp_url: str = "") -> ReplyKeyboardMarkup:
-    """Главное меню бота (включая кнопку открытия Mini App, если задан HTTPS URL)."""
-    rows: list[list[KeyboardButton]] = []
-    if miniapp_url.startswith("https://"):
-        rows.append(
-            [KeyboardButton(text="📱 Открыть Photo Mini App", web_app=WebAppInfo(url=miniapp_url))]
-        )
-    rows.append([KeyboardButton(text=BTN_UPLOAD), KeyboardButton(text=BTN_MY_PUBLICATIONS)])
-    rows.append([KeyboardButton(text=BTN_GET_LINK), KeyboardButton(text=BTN_ABOUT)])
+def main_menu_keyboard(_miniapp_url: str = "") -> ReplyKeyboardMarkup:
+    """Главное Reply-меню бота (без KeyboardButton web_app, чтобы не ломать initData)."""
     return ReplyKeyboardMarkup(
-        keyboard=rows,
+        keyboard=[
+            [KeyboardButton(text=BTN_UPLOAD), KeyboardButton(text=BTN_MY_PUBLICATIONS)],
+            [KeyboardButton(text=BTN_GET_LINK), KeyboardButton(text=BTN_ABOUT)],
+        ],
         resize_keyboard=True,
-        input_field_placeholder="Откройте Mini App или отправьте фото...",
+        input_field_placeholder="Отправьте фото или откройте Mini App...",
     )
 
 

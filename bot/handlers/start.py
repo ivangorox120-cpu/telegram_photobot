@@ -1,8 +1,9 @@
-"""Обработка /start (включая запуск Mini App и deep-link), «🔗 Получить ссылку» и «ℹ️ О боте»."""
+"""Обработка /start (включая /start login с подписанным токеном для Mini App) и deep-link."""
 
 from __future__ import annotations
 
 import html
+from urllib.parse import quote
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -19,14 +20,26 @@ from bot.keyboards import (
 )
 from bot.links import build_gallery_url, decode_publication_code
 from bot.services.storage import TelegramChannelStorage
+from bot.web.auth import TelegramWebAppUser, create_signed_user_token
 
 router = Router(name="start")
 
 
-def _miniapp_url(settings: Settings) -> str:
-    if settings.public_base_url.startswith("https://"):
-        return f"{settings.public_base_url}/app"
-    return ""
+def _signed_miniapp_url(message: Message, settings: Settings) -> str:
+    """Формирует URL Mini App с криптографически подписанным токеном текущего пользователя."""
+    if not settings.public_base_url.startswith("https://"):
+        return ""
+    base = f"{settings.public_base_url}/app"
+    if not message.from_user:
+        return base
+    user = TelegramWebAppUser(
+        id=message.from_user.id,
+        first_name=message.from_user.first_name or "",
+        last_name=message.from_user.last_name or "",
+        username=message.from_user.username or "",
+    )
+    token = create_signed_user_token(user, settings.bot_token)
+    return f"{base}?tg_auth={quote(token, safe='')}"
 
 
 async def _get_bot_username(bot: Bot) -> str:
@@ -47,7 +60,7 @@ async def send_publication_by_code(
         await bot.send_message(
             chat_id=chat_id,
             text="❌ <b>Неверная или повреждённая ссылка.</b>",
-            reply_markup=main_menu_keyboard(_miniapp_url(settings)),
+            reply_markup=main_menu_keyboard(),
         )
         return False
 
@@ -75,7 +88,7 @@ async def send_publication_by_code(
         await bot.send_message(
             chat_id=chat_id,
             text="😕 <b>Публикация не найдена или удалена автором.</b>",
-            reply_markup=main_menu_keyboard(_miniapp_url(settings)),
+            reply_markup=main_menu_keyboard(),
         )
         return False
     return True
@@ -91,10 +104,29 @@ async def cmd_start_deep_link(
     storage: TelegramChannelStorage,
 ) -> None:
     await state.clear()
+    payload = (command.args or "").strip()
+
+    # Быстрый 1-тап вход/регистрация из Mini App (/start login)
+    if payload == "login":
+        app_url = _signed_miniapp_url(message, settings)
+        if app_url:
+            await message.answer(
+                "✅ <b>Ваш Telegram-аккаунт подтверждён!</b>\n\n"
+                "Нажмите кнопку ниже, чтобы открыть Mini App уже авторизованным:",
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[
+                        [InlineKeyboardButton(text="✅ Войти в Photo Mini App", web_app=WebAppInfo(url=app_url))]
+                    ]
+                ),
+            )
+        else:
+            await message.answer("⚠️ URL Mini App не настроен.", reply_markup=main_menu_keyboard())
+        return
+
     await send_publication_by_code(
         bot=bot,
         chat_id=message.chat.id,
-        code=(command.args or "").strip(),
+        code=payload,
         settings=settings,
         storage=storage,
     )
@@ -103,16 +135,16 @@ async def cmd_start_deep_link(
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext, settings: Settings) -> None:
     await state.clear()
-    app_url = _miniapp_url(settings)
+    app_url = _signed_miniapp_url(message, settings)
     await message.answer(
         "👋 <b>Добро пожаловать в Photo Mini App!</b>\n\n"
-        "• Нажмите <b>«📱 Открыть Photo Mini App»</b> — внутри приложения можно загружать альбомы с обложкой и описанием, ставить реакции, комментировать и удалять фото через крестик ×.\n"
-        "• Или просто отправьте фото/альбом прямо в этот чат — я сразу выдам ссылку.",
-        reply_markup=main_menu_keyboard(app_url),
+        "• Нажмите кнопку ниже, чтобы открыть галерею с автоматическим входом через ваш Telegram.\n"
+        "• Или просто отправьте фото/альбом прямо в этот чат.",
+        reply_markup=main_menu_keyboard(),
     )
     if app_url:
         await message.answer(
-            "Откройте галерею прямо внутри Telegram:",
+            "Открыть приложение (вход выполнится автоматически):",
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [InlineKeyboardButton(text="📱 Открыть Photo Mini App", web_app=WebAppInfo(url=app_url))]
@@ -123,14 +155,14 @@ async def cmd_start(message: Message, state: FSMContext, settings: Settings) -> 
 
 @router.message(Command("help"))
 @router.message(F.text == BTN_ABOUT)
-async def cmd_about(message: Message, settings: Settings) -> None:
+async def cmd_about(message: Message) -> None:
     await message.answer(
         "ℹ️ <b>О Photo Mini App</b>\n\n"
         "• Авторизация происходит автоматически через ваш Telegram.\n"
-        "• Внутри Mini App доступны: общая галерея, загрузка альбомов с обложкой, "
-        "реакции (❤️🔥👍😂😍), комментарии с ответами и быстрое удаление через крестик ×.\n"
+        "• Внутри Mini App доступны: общая галерея, поиск, загрузка альбомов с обложкой, "
+        "реакции, комментарии с ответами и удаление через крестик ×.\n"
         "• Все фотографии хранятся в Telegram без внешних серверов.",
-        reply_markup=main_menu_keyboard(_miniapp_url(settings)),
+        reply_markup=main_menu_keyboard(),
     )
 
 
@@ -148,7 +180,7 @@ async def cmd_get_link(
     if not records:
         await message.answer(
             "🔗 У вас пока нет публикаций. Загрузите первый альбом в Mini App или отправьте фото сюда.",
-            reply_markup=main_menu_keyboard(_miniapp_url(settings)),
+            reply_markup=main_menu_keyboard(),
         )
         return
 

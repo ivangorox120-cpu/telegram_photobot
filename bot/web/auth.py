@@ -1,15 +1,15 @@
-"""Серверная проверка подлинности Telegram WebApp `initData` (HMAC-SHA256).
+"""Серверная проверка подлинности пользователя Telegram (WebApp `initData` + подписанный токен бота).
 
-Никогда не доверяет Telegram ID, переданному из фронтенда без подписи.
-Алгоритм проверки строго по официальной спецификации Telegram Mini Apps:
-1. secret_key = HMAC_SHA256(key=b"WebAppData", msg=bot_token)
-2. data_check_string = отсортированные пары key=value (кроме hash), соединённые через '\\n'
-3. calculated_hash = HMAC_SHA256(key=secret_key, msg=data_check_string).hexdigest()
-4. Сравнение calculated_hash и hash через hmac.compare_digest + проверка auth_date.
+Поддерживает два криптографически защищённых способа (оба подписаны HMAC-SHA256 на базе BOT_TOKEN):
+1. `verify_telegram_init_data` — стандартная проверка Telegram WebApp `initData`.
+2. `create_signed_user_token` / `verify_signed_user_token` — подписанный токен, который
+   сам бот выдаёт пользователю после `/start` или `/start login`. Это гарантирует вход
+   даже если `telegram.org` недоступен без VPN или ссылка открыта во встроенном браузере.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -17,16 +17,17 @@ import time
 from dataclasses import dataclass
 from urllib.parse import parse_qsl
 
-MAX_AUTH_AGE_SECONDS = 86400  # 24 часа
+MAX_AUTH_AGE_SECONDS = 86400  # 24 часа для initData
+MAX_TOKEN_AGE_SECONDS = 30 * 86400  # 30 дней для подписанной сессии Mini App
 
 
 class AuthError(ValueError):
-    """Ошибка проверки подлинности Telegram initData."""
+    """Ошибка проверки подлинности Telegram-пользователя."""
 
 
 @dataclass(frozen=True, slots=True)
 class TelegramWebAppUser:
-    """Проверенный пользователь из подписанного Telegram initData."""
+    """Проверенный пользователь Telegram."""
 
     id: int
     first_name: str
@@ -98,4 +99,62 @@ def verify_telegram_init_data(
         last_name=str(user_data.get("last_name", "")).strip(),
         username=str(user_data.get("username", "")).strip(),
         photo_url=str(user_data.get("photo_url", "")).strip(),
+    )
+
+
+def _session_key(bot_token: str) -> bytes:
+    return hmac.new(b"MiniAppSessionV1", bot_token.encode("utf-8"), hashlib.sha256).digest()
+
+
+def create_signed_user_token(user: TelegramWebAppUser, bot_token: str, *, now: float | None = None) -> str:
+    """Создаёт криптографически подписанный токен пользователя (выдаётся только ботом/сервером)."""
+    payload = {
+        "id": user.id,
+        "fn": user.first_name,
+        "ln": user.last_name,
+        "un": user.username,
+        "pu": user.photo_url,
+        "ts": int(time.time() if now is None else now),
+    }
+    raw_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw_json).decode("ascii").rstrip("=")
+    sig = hmac.new(_session_key(bot_token), b64.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+    return f"{b64}.{sig}"
+
+
+def verify_signed_user_token(
+    token: str,
+    bot_token: str,
+    *,
+    max_age_seconds: int = MAX_TOKEN_AGE_SECONDS,
+    now: float | None = None,
+) -> TelegramWebAppUser:
+    """Проверяет подпись и срок действия серверного токена пользователя."""
+    raw = (token or "").strip()
+    if "." not in raw:
+        raise AuthError("Недействительный токен авторизации.")
+
+    b64, received_sig = raw.rsplit(".", 1)
+    expected_sig = hmac.new(_session_key(bot_token), b64.encode("ascii"), hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(expected_sig, received_sig):
+        raise AuthError("Подпись токена недействительна.")
+
+    padded = b64 + "=" * (-len(b64) % 4)
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        uid = int(payload["id"])
+        ts = int(payload["ts"])
+    except Exception as exc:
+        raise AuthError("Повреждённый токен авторизации.") from exc
+
+    current_ts = time.time() if now is None else now
+    if max_age_seconds > 0 and (current_ts - ts) > max_age_seconds:
+        raise AuthError("Срок действия сессии истёк. Нажмите «Войти через Telegram».")
+
+    return TelegramWebAppUser(
+        id=uid,
+        first_name=str(payload.get("fn", "")).strip(),
+        last_name=str(payload.get("ln", "")).strip(),
+        username=str(payload.get("un", "")).strip(),
+        photo_url=str(payload.get("pu", "")).strip(),
     )
