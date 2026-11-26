@@ -729,17 +729,46 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       gap: 12px;
     }}
 
+    body.lightbox-open {{
+      overflow: hidden !important;
+      touch-action: none;
+    }}
     .lightbox {{
       position: fixed;
       inset: 0;
-      z-index: 120;
-      background: #000;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 200;
+      background: #000000;
       display: none;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }}
     .lightbox.open {{ display: flex; }}
-    .lightbox img {{ max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; }}
+    .lightbox img {{
+      width: 100%;
+      height: 100%;
+      max-width: 100vw;
+      max-height: 100dvh;
+      object-fit: contain;
+      display: block;
+      user-select: none;
+    }}
+    @media (orientation: landscape) {{
+      .lightbox {{
+        padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+      }}
+      .lightbox-counter {{
+        top: max(10px, env(safe-area-inset-top));
+        left: max(14px, env(safe-area-inset-left));
+      }}
+      #lightboxClose {{
+        top: max(10px, env(safe-area-inset-top)) !important;
+        right: max(14px, env(safe-area-inset-right)) !important;
+      }}
+    }}
     .lightbox-counter {{
       position: fixed;
       top: max(18px, env(safe-area-inset-top));
@@ -1052,7 +1081,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           <button id="saveAlbumBtn" class="btn" type="button">{ic_bookmark} <span id="saveAlbumText">Сохранить</span></button>
           <a id="openOriginalBtn" class="btn primary" target="_blank" rel="noopener">{ic_download} Оригинал</a>
           <span id="noDownloadBadge" class="btn" style="display:none;opacity:0.7;cursor:default;">{ic_lock} Скачивание запрещено</span>
-          <button id="fullscreenBtn" class="btn" type="button">{ic_fullscreen} На весь экран</button>
           <button id="shareAlbumBtn" class="btn" type="button">{ic_share} Поделиться</button>
           <button id="editAlbumBtn" class="btn" type="button" style="display:none;">{ic_edit} Редактировать</button>
         </div>
@@ -1087,6 +1115,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         </div>
         <div id="profileStats" style="font-size:14px;color:var(--muted);"></div>
         <button id="tgLoginBtn" class="btn primary" type="button" style="display:none;">{ic_profile} Войти / зарегистрироваться через Telegram</button>
+
+        <div class="setting-row">
+          <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
+            {ic_bell} Уведомления
+          </span>
+          <button id="notifToggleBtn" class="btn" type="button">Включены</button>
+        </div>
 
         <div class="setting-row">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
@@ -1250,6 +1285,33 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           : `${{iconSvg("sun")}} Светлая`;
       }}
       applyTheme(localStorage.getItem("photobot_theme") || "dark");
+      function renderNotifToggle(enabled) {{
+        const btn = $("notifToggleBtn");
+        btn.textContent = enabled ? "Включены" : "Отключены";
+        btn.classList.toggle("primary", Boolean(enabled));
+      }}
+      renderNotifToggle(true);
+
+      $("notifToggleBtn").addEventListener("click", async () => {{
+        if (!state.user) {{
+          showToast("Сначала войдите через Telegram");
+          return;
+        }}
+        const nextVal = !(state.user.notifications_enabled !== false);
+        try {{
+          const res = await apiFetch("/api/settings/notifications", {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ enabled: nextVal }}),
+          }});
+          state.user.notifications_enabled = res.notifications_enabled;
+          renderNotifToggle(res.notifications_enabled);
+          showToast(res.notifications_enabled ? "Уведомления включены" : "Уведомления отключены");
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }});
+
       $("themeToggleBtn").addEventListener("click", () => {{
         const cur = document.documentElement.getAttribute("data-theme") || "dark";
         applyTheme(cur === "dark" ? "light" : "dark");
@@ -1439,6 +1501,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             try {{ localStorage.setItem("photobot_auth_token", me.session_token); }} catch (_) {{}}
           }}
           updateNotifBadge(me.unread_notifications || 0);
+          renderNotifToggle(state.user.notifications_enabled !== false);
           $("userName").textContent = state.user.display_name;
           setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
           $("profileName").textContent = state.user.display_name;
@@ -1738,14 +1801,60 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       }}
       $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
       $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
-      $("stageImg").addEventListener("click", () => $("lightbox").classList.add("open"));
-      $("stageShield").addEventListener("click", () => $("lightbox").classList.add("open"));
+      function openLightbox() {{
+        if (!state.currentAlbum || !state.currentAlbum.photos.length) return;
+        $("lightbox").classList.add("open");
+        document.body.classList.add("lightbox-open");
+        const tgApp = getTelegramWebApp();
+        if (tgApp) {{
+          try {{ tgApp.expand(); }} catch (_) {{}}
+          try {{
+            if (typeof tgApp.requestFullscreen === "function" && !tgApp.isFullscreen) {{
+              tgApp.requestFullscreen();
+            }}
+          }} catch (_) {{}}
+        }}
+      }}
+
+      function closeLightbox() {{
+        $("lightbox").classList.remove("open");
+        document.body.classList.remove("lightbox-open");
+        const tgApp = getTelegramWebApp();
+        if (tgApp) {{
+          try {{
+            if (typeof tgApp.exitFullscreen === "function" && tgApp.isFullscreen) {{
+              tgApp.exitFullscreen();
+            }}
+          }} catch (_) {{}}
+        }}
+      }}
+
+      function handleOrientationChange() {{
+        const isLandscape = window.innerWidth > window.innerHeight;
+        const inAlbum = $("viewAlbum").classList.contains("active");
+        const tgApp = getTelegramWebApp();
+        if (isLandscape && inAlbum && state.currentAlbum && state.currentAlbum.photos.length) {{
+          openLightbox();
+        }} else if (tgApp && $("lightbox").classList.contains("open")) {{
+          try {{ tgApp.expand(); }} catch (_) {{}}
+        }}
+      }}
+
+      window.addEventListener("orientationchange", () => setTimeout(handleOrientationChange, 120));
+      window.addEventListener("resize", () => {{
+        if ($("lightbox").classList.contains("open")) {{
+          const tgApp = getTelegramWebApp();
+          if (tgApp) {{ try {{ tgApp.expand(); }} catch (_) {{}} }}
+        }}
+      }});
+
+      $("stageImg").addEventListener("click", openLightbox);
+      $("stageShield").addEventListener("click", openLightbox);
       $("stageShield").addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание фото"); }});
       $("lightboxShield").addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание фото"); }});
-      $("fullscreenBtn").addEventListener("click", () => $("lightbox").classList.add("open"));
-      $("lightboxClose").addEventListener("click", () => $("lightbox").classList.remove("open"));
+      $("lightboxClose").addEventListener("click", closeLightbox);
       $("lightbox").addEventListener("click", (e) => {{
-        if (e.target === $("lightbox")) $("lightbox").classList.remove("open");
+        if (e.target === $("lightbox") || e.target === $("lightboxShield")) closeLightbox();
       }});
       let lbTouchX = 0;
       $("lightbox").addEventListener("touchstart", (e) => {{
@@ -1761,7 +1870,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (!$("viewAlbum").classList.contains("active")) return;
         if (e.key === "ArrowLeft") prevPhoto();
         else if (e.key === "ArrowRight") nextPhoto();
-        else if (e.key === "Escape") $("lightbox").classList.remove("open");
+        else if (e.key === "Escape") closeLightbox();
       }});
 
       let touchX = 0;

@@ -614,3 +614,27 @@ class TestV9UnlimitedPhotosAndCoverUI(unittest.IsolatedAsyncioTestCase):
         self.assertIn("coverPreviewWrap", html_doc)
         self.assertNotIn("goMineFromProfile", html_doc)
         self.assertNotIn("move-left", html_doc)
+
+
+class TestV11NotificationsToggleAndLandscape(unittest.IsolatedAsyncioTestCase):
+    async def test_disable_notifications_and_no_fullscreen_btn(self) -> None:
+        from bot.services.storage import UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = _FakeBot(-1005767555918)
+        storage = TelegramChannelStorage(-1005767555918, b"v11-secret")
+        u1 = UserProfile(id=1, display_name="Иван")
+        u2 = UserProfile(id=2, display_name="Франк")
+
+        rec = await storage.publish_uploaded_files(bot, u1, [("a.jpg", b"1", "image/jpeg")], title="Тест")
+        await storage.set_notifications_enabled(bot, u1.id, False)
+
+        # Когда уведомления выключены, notify_owner должен быть None и список уведомлений пуст
+        _, _, notify_owner, _ = await storage.toggle_reaction(bot, u2.id, rec.code, "👍", actor_name="Франк")
+        self.assertIsNone(notify_owner)
+        self.assertEqual(await storage.list_notifications(bot, u1.id), [])
+
+        html_doc = render_miniapp_html()
+        self.assertNotIn("fullscreenBtn", html_doc)
+        self.assertIn("notifToggleBtn", html_doc)
+        self.assertIn("requestFullscreen", html_doc)

@@ -52,6 +52,7 @@ class UserProfile:
     display_name: str
     username: str = ""
     photo_url: str = ""
+    notifications_enabled: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -63,6 +64,7 @@ class UserProfile:
             display_name=str(data.get("display_name", "Пользователь")),
             username=str(data.get("username", "")),
             photo_url=str(data.get("photo_url", "")),
+            notifications_enabled=bool(data.get("notifications_enabled", True)),
         )
 
 
@@ -435,6 +437,9 @@ class TelegramChannelStorage:
     ) -> NotificationRecord | None:
         if recipient_id == actor_id or recipient_id <= 0:
             return None
+        recipient_profile = self._profiles.get(str(recipient_id))
+        if recipient_profile is not None and not recipient_profile.notifications_enabled:
+            return None
         notif = NotificationRecord(
             id=secrets.token_hex(6),
             kind=kind,
@@ -467,19 +472,33 @@ class TelegramChannelStorage:
             if changed:
                 await self._persist_index_unlocked(bot)
 
-    async def upsert_profile(self, bot: Bot, profile: UserProfile) -> None:
+    async def upsert_profile(self, bot: Bot, profile: UserProfile) -> UserProfile:
         await self.ensure_loaded(bot)
         async with self._lock:
             existing = self._profiles.get(str(profile.id))
-            if (
-                existing
-                and existing.display_name == profile.display_name
-                and existing.username == profile.username
-                and existing.photo_url == profile.photo_url
-            ):
-                return
+            if existing is not None:
+                profile.notifications_enabled = existing.notifications_enabled
+                if (
+                    existing.display_name == profile.display_name
+                    and existing.username == profile.username
+                    and existing.photo_url == profile.photo_url
+                ):
+                    return existing
             self._profiles[str(profile.id)] = profile
             await self._persist_index_unlocked(bot)
+            return profile
+
+    async def set_notifications_enabled(self, bot: Bot, user_id: int, enabled: bool) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name="Пользователь", notifications_enabled=bool(enabled))
+                self._profiles[str(user_id)] = prof
+            else:
+                prof.notifications_enabled = bool(enabled)
+            await self._persist_index_unlocked(bot)
+            return prof.notifications_enabled
 
     async def publish_media(
         self,

@@ -351,7 +351,7 @@ class handler(BaseHTTPRequestHandler):
                         username=user.username,
                         photo_url=user.photo_url,
                     )
-                    _RUNTIME.run(storage.upsert_profile(bot, profile))
+                    profile = _RUNTIME.run(storage.upsert_profile(bot, profile))
                     notifs = _RUNTIME.run(storage.list_notifications(bot, user.id))
                     unread = sum(1 for n in notifs if not n.read)
                     session_token = create_signed_user_token(user, settings.bot_token)
@@ -494,6 +494,13 @@ class handler(BaseHTTPRequestHandler):
             if path == "/api/notifications/read":
                 _RUNTIME.run(storage.mark_notifications_read(bot, user.id))
                 self._send_json(200, {"ok": True})
+                return
+
+            if path == "/api/settings/notifications":
+                body = self._read_json_body()
+                enabled = bool(body.get("enabled", True))
+                saved_enabled = _RUNTIME.run(storage.set_notifications_enabled(bot, user.id, enabled))
+                self._send_json(200, {"ok": True, "notifications_enabled": saved_enabled})
                 return
 
             if path == "/api/upload":
