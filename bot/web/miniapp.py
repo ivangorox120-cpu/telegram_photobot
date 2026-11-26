@@ -853,6 +853,43 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       -webkit-touch-callout: none !important;
       -webkit-user-select: none !important;
       user-select: none !important;
+      pointer-events: none !important;
+    }}
+    .stage-shield {{
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      background: transparent;
+      display: none;
+      cursor: zoom-in;
+    }}
+    .stage-shield.active {{
+      display: block;
+    }}
+    .rich-link {{
+      color: #5ea8ff;
+      text-decoration: underline;
+      word-break: break-all;
+    }}
+    .edit-photos-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 6px;
+    }}
+    .edit-photo-tile {{
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 1 / 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }}
+    .edit-photo-tile img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }}
     .notif-item {{
       padding: 10px 0;
@@ -940,7 +977,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
           {ic_upload}
           <strong style="font-size:15px;">Выбрать фото из галереи</strong>
-          <span style="font-size:12.5px;color:var(--muted);">1 фото или альбом до 10 снимков в оригинальном качестве</span>
+          <span style="font-size:12.5px;color:var(--muted);">Любое количество фотографий в оригинальном качестве</span>
         </label>
 
         <div>
@@ -954,8 +991,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         </div>
 
         <div>
-          <label class="field-label">Отдельная обложка (необязательно — иначе выберите ниже)</label>
-          <input id="coverFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="input" />
+          <input id="coverFileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+          <button id="setCoverBtn" class="btn" type="button" style="width:100%;justify-content:center;">
+            {ic_upload} Поставить обложку
+          </button>
+          <div id="coverPreviewWrap" style="display:none;position:relative;margin-top:10px;border-radius:14px;overflow:hidden;border:1px solid var(--border-strong);background:var(--bg);">
+            <img id="coverPreviewImg" alt="Обложка альбома" style="width:100%;max-height:240px;object-fit:cover;display:block;" />
+            <span class="badge-vis" style="left:10px;top:10px;">Обложка</span>
+            <button id="clearCoverBtn" type="button" class="card-delete-x" title="Убрать обложку">{ic_close}</button>
+          </div>
         </div>
 
         <div>
@@ -983,10 +1027,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     <!-- 4. Страница альбома -->
     <section id="viewAlbum" class="view">
       <div id="albumStage" class="album-stage">
-        <span id="stageCounter" class="stage-counter">1 из 1</span>
-        <button id="stagePrev" class="stage-nav stage-prev" aria-label="Назад">{ic_arrow_left}</button>
+        <span id="stageCounter" class="stage-counter" style="z-index:10;">1 из 1</span>
+        <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;" aria-label="Назад">{ic_arrow_left}</button>
         <img id="stageImg" alt="Фотография альбома" />
-        <button id="stageNext" class="stage-nav stage-next" aria-label="Вперёд">{ic_arrow_right}</button>
+        <div id="stageShield" class="stage-shield" aria-hidden="true"></div>
+        <button id="stageNext" class="stage-nav stage-next" style="z-index:10;" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
 
       <div id="albumThumbs" class="thumbs-row"></div>
@@ -994,7 +1039,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       <div class="album-info">
         <div class="album-info-head">
           <h2 id="albumTitle" class="album-name"></h2>
-          <button id="albumDeleteX" class="icon-btn" style="display:none;" title="Удалить альбом">{ic_close}</button>
         </div>
         <p id="albumDesc" class="album-desc" style="display:none;"></p>
         <div class="album-author-row">
@@ -1043,7 +1087,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         </div>
         <div id="profileStats" style="font-size:14px;color:var(--muted);"></div>
         <button id="tgLoginBtn" class="btn primary" type="button" style="display:none;">{ic_profile} Войти / зарегистрироваться через Telegram</button>
-        <button id="goMineFromProfile" class="btn primary" type="button">{ic_album} Мои публикации</button>
 
         <div class="setting-row">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
@@ -1074,10 +1117,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     </div>
   </div>
 
-  <!-- Редактирование альбома -->
+  <!-- Режим редактирования поста (текст, фото, добавление, удаление фото и поста) -->
   <div id="editModal" class="modal-backdrop">
-    <div class="modal-card">
-      <h3 style="margin:0;font-size:17px;">Редактировать альбом</h3>
+    <div class="modal-card" style="max-height:86dvh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin:0;font-size:17px;">Редактировать пост</h3>
+        <button id="editCloseTopBtn" class="icon-btn" type="button">{ic_close}</button>
+      </div>
       <div>
         <label class="field-label" for="editTitleInput">Название</label>
         <input id="editTitleInput" class="input" type="text" maxlength="120" />
@@ -1097,9 +1143,20 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         <span>Разрешить скачивание фото</span>
         <input id="editAllowDownload" type="checkbox" checked />
       </label>
-      <div class="actions-row" style="justify-content:flex-end;margin-top:4px;">
-        <button id="editCancelBtn" class="btn" type="button">Отмена</button>
-        <button id="editSaveBtn" class="btn primary" type="button">Сохранить</button>
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <label class="field-label" style="margin:0;">Фотографии в посте</label>
+          <input id="editAddPhotosInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+          <button id="editAddPhotosBtn" class="mini-btn" type="button">{ic_plus} Добавить фото</button>
+        </div>
+        <div id="editPhotosGrid" class="edit-photos-grid"></div>
+      </div>
+      <div class="actions-row" style="justify-content:space-between;margin-top:6px;">
+        <button id="editDeletePostBtn" class="btn danger" type="button">Удалить пост</button>
+        <div style="display:flex;gap:8px;">
+          <button id="editCancelBtn" class="btn" type="button">Отмена</button>
+          <button id="editSaveBtn" class="btn primary" type="button">Сохранить</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1110,6 +1167,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;z-index:130;" aria-label="Закрыть">{ic_close}</button>
     <button id="lightboxPrev" class="stage-nav stage-prev" style="z-index:130;" aria-label="Назад">{ic_arrow_left}</button>
     <img id="lightboxImg" alt="Полноэкранный просмотр" />
+    <div id="lightboxShield" class="stage-shield" style="cursor:default;" aria-hidden="true"></div>
     <button id="lightboxNext" class="stage-nav stage-next" style="z-index:130;" aria-label="Вперёд">{ic_arrow_right}</button>
   </div>
 
@@ -1174,6 +1232,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         previousTab: "feed",
         uploadFiles: [],
         coverIndex: 0,
+        coverFile: null,
+        coverPreviewUrl: "",
         replyToId: "",
         confirmAction: null,
       }};
@@ -1194,6 +1254,43 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         const cur = document.documentElement.getAttribute("data-theme") || "dark";
         applyTheme(cur === "dark" ? "light" : "dark");
       }});
+
+      function escapeHtml(str) {{
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }}
+
+      function setRichText(el, rawText) {{
+        const escaped = escapeHtml(rawText);
+        const withUrls = escaped.replace(
+          /(https?:\/\/[^\s<]+)/gi,
+          (url) => `<a class="rich-link" href="${{url}}" target="_blank" rel="noopener noreferrer">${{url}}</a>`
+        );
+        const withMentions = withUrls.replace(
+          /(^|[\s(])@([A-Za-z0-9_]{5,32})\b/g,
+          (m, prefix, uname) => `${{prefix}}<a class="rich-link" href="https://t.me/${{uname}}" target="_blank" rel="noopener noreferrer">@${{uname}}</a>`
+        );
+        el.innerHTML = withMentions;
+        el.querySelectorAll("a.rich-link").forEach((a) => {{
+          a.addEventListener("click", (e) => {{
+            const href = a.getAttribute("href") || "";
+            const tgApp = getTelegramWebApp();
+            if (tgApp) {{
+              e.preventDefault();
+              if (href.startsWith("https://t.me/") && typeof tgApp.openTelegramLink === "function") {{
+                tgApp.openTelegramLink(href);
+              }} else if (typeof tgApp.openLink === "function") {{
+                tgApp.openLink(href);
+              }} else {{
+                window.open(href, "_blank", "noopener");
+              }}
+            }}
+          }});
+        }});
+      }}
 
       function showToast(msg) {{
         const t = $("toast");
@@ -1275,26 +1372,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           card.querySelector(".card-title").textContent = item.title || (item.count > 1 ? "Альбом" : "Фотография");
           card.querySelector(".card-author").textContent = item.author_name || "Автор";
 
-          if (allowDelete && state.user && item.owner_id === state.user.id) {{
-            const delBtn = document.createElement("button");
-            delBtn.className = "card-delete-x";
-            delBtn.type = "button";
-            delBtn.innerHTML = iconSvg("close", "ic ic-sm");
-            delBtn.title = "Удалить публикацию";
-            delBtn.addEventListener("click", (e) => {{
-              e.stopPropagation();
-              askConfirm(
-                "Удалить публикацию?",
-                "Все фотографии этого альбома будут удалены из хранилища.",
-                async () => {{
-                  await apiFetch(`/api/albums/${{encodeURIComponent(item.code)}}`, {{ method: "DELETE" }});
-                  showToast("Публикация удалена");
-                  await refreshLists();
-                }}
-              );
-            }});
-            card.querySelector(".card-cover").appendChild(delBtn);
-          }}
+
 
           card.addEventListener("click", () => openAlbum(item.code));
           container.appendChild(card);
@@ -1458,12 +1536,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         $("lightboxCounter").textContent = counterText;
         $("stageImg").src = cur.url;
         $("lightboxImg").src = cur.url;
-        const canDownload = album.allow_download !== false || isOwner;
+        const canDownload = album.allow_download !== false;
         $("openOriginalBtn").style.display = canDownload ? "inline-flex" : "none";
         $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
         $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
         $("stageImg").classList.toggle("protected-img", !canDownload);
         $("lightboxImg").classList.toggle("protected-img", !canDownload);
+        $("stageShield").classList.toggle("active", !canDownload);
+        $("lightboxShield").classList.toggle("active", !canDownload);
         $("stageImg").draggable = canDownload;
         $("lightboxImg").draggable = canDownload;
 
@@ -1480,14 +1560,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         $("albumTitle").textContent = album.title || (photos.length > 1 ? "Альбом" : "Фотография");
         if (album.description) {{
           $("albumDesc").style.display = "block";
-          $("albumDesc").textContent = album.description;
+          setRichText($("albumDesc"), album.description);
         }} else {{
           $("albumDesc").style.display = "none";
         }}
         $("albumAuthor").textContent = `Автор: ${{album.author_name || "Пользователь"}}`;
         $("albumDate").textContent = album.created_at ? album.created_at.slice(0, 10) : "";
 
-        $("albumDeleteX").style.display = isOwner ? "inline-flex" : "none";
         $("editAlbumBtn").style.display = isOwner ? "inline-flex" : "none";
 
         // Миниатюры + удаление фото через крестик ×
@@ -1507,33 +1586,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           }});
           wrap.appendChild(btn);
 
-          if (isOwner) {{
-            const x = document.createElement("button");
-            x.type = "button";
-            x.className = "thumb-del-x";
-            x.innerHTML = iconSvg("close", "ic ic-sm");
-            x.title = "Удалить это фото";
-            x.addEventListener("click", (e) => {{
-              e.stopPropagation();
-              const msg = photos.length === 1
-                ? "Это последнее фото — будет удалена вся публикация."
-                : `Удалить фотографию #${{idx + 1}} из альбома?`;
-              askConfirm("Удалить фотографию?", msg, async () => {{
-                const res = await apiFetch(
-                  `/api/albums/${{encodeURIComponent(album.code)}}/photos/${{idx}}`,
-                  {{ method: "DELETE" }}
-                );
-                showToast("Фото удалено");
-                await refreshLists();
-                if (res.deleted_album) {{
-                  switchView("mine", "Мои публикации");
-                }} else {{
-                  await openAlbum(album.code);
-                }}
-              }});
-            }});
-            wrap.appendChild(x);
-          }}
+
 
           thumbs.appendChild(wrap);
         }});
@@ -1593,7 +1646,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
               <div class="comment-actions"></div>
             `;
             body.querySelector(".comment-author").textContent = c.author_name;
-            body.querySelector(".comment-text").textContent = c.text;
+            setRichText(body.querySelector(".comment-text"), c.text);
 
             const actions = body.querySelector(".comment-actions");
             const replyBtn = document.createElement("button");
@@ -1686,6 +1739,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
       $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
       $("stageImg").addEventListener("click", () => $("lightbox").classList.add("open"));
+      $("stageShield").addEventListener("click", () => $("lightbox").classList.add("open"));
+      $("stageShield").addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание фото"); }});
+      $("lightboxShield").addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание фото"); }});
       $("fullscreenBtn").addEventListener("click", () => $("lightbox").classList.add("open"));
       $("lightboxClose").addEventListener("click", () => $("lightbox").classList.remove("open"));
       $("lightbox").addEventListener("click", (e) => {{
@@ -1722,15 +1778,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
       }}, {{ passive: true }});
 
-      $("albumDeleteX").addEventListener("click", () => {{
-        if (!state.currentAlbum) return;
-        askConfirm("Удалить альбом?", "Альбом и все его фотографии будут удалены.", async () => {{
-          await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}`, {{ method: "DELETE" }});
-          showToast("Альбом удалён");
-          await refreshLists();
-          switchView("mine", "Мои публикации");
-        }});
-      }});
+
 
       $("shareAlbumBtn").addEventListener("click", async () => {{
         if (!state.currentAlbum) return;
@@ -1816,15 +1864,98 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       }});
       $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.remove("open"));
 
+      function renderEditPhotosGrid() {{
+        const grid = $("editPhotosGrid");
+        grid.innerHTML = "";
+        const album = state.currentAlbum;
+        if (!album || !album.photos) return;
+        album.photos.forEach((p, idx) => {{
+          const tile = document.createElement("div");
+          tile.className = "edit-photo-tile";
+          tile.innerHTML = `
+            <img src="${{p.url}}" alt="" />
+            <button type="button" class="card-delete-x" style="width:24px;height:24px;top:4px;right:4px;" title="Удалить фото">${{iconSvg("close", "ic ic-sm")}}</button>
+          `;
+          tile.querySelector(".card-delete-x").addEventListener("click", () => {{
+            const msg = album.photos.length === 1
+              ? "Это последнее фото — будет удалён весь пост."
+              : `Удалить фотографию #${{idx + 1}} из поста?`;
+            askConfirm("Удалить фотографию?", msg, async () => {{
+              const res = await apiFetch(
+                `/api/albums/${{encodeURIComponent(album.code)}}/photos/${{idx}}`,
+                {{ method: "DELETE" }}
+              );
+              showToast("Фото удалено");
+              await refreshLists();
+              if (res.deleted_album) {{
+                $("editModal").classList.remove("open");
+                switchView("mine", "Мои публикации");
+              }} else {{
+                const fresh = await apiFetch(`/api/album/${{encodeURIComponent(album.code)}}`);
+                state.currentAlbum = fresh;
+                renderAlbumPage();
+                renderEditPhotosGrid();
+              }}
+            }});
+          }});
+          grid.appendChild(tile);
+        }});
+      }}
+
       $("editAlbumBtn").addEventListener("click", () => {{
         if (!state.currentAlbum) return;
         $("editTitleInput").value = state.currentAlbum.title || "";
         $("editDescInput").value = state.currentAlbum.description || "";
         $("editVisibilitySelect").value = state.currentAlbum.visibility || "public";
         $("editAllowDownload").checked = state.currentAlbum.allow_download !== false;
+        renderEditPhotosGrid();
         $("editModal").classList.add("open");
       }});
       $("editCancelBtn").addEventListener("click", () => $("editModal").classList.remove("open"));
+      $("editCloseTopBtn").addEventListener("click", () => $("editModal").classList.remove("open"));
+
+      $("editAddPhotosBtn").addEventListener("click", () => $("editAddPhotosInput").click());
+      $("editAddPhotosInput").addEventListener("change", async (e) => {{
+        const files = Array.from(e.target.files || []);
+        e.target.value = "";
+        if (!files.length || !state.currentAlbum) return;
+        const addBtn = $("editAddPhotosBtn");
+        addBtn.disabled = true;
+        const CHUNK_SIZE = 5;
+        try {{
+          for (let offset = 0; offset < files.length; offset += CHUNK_SIZE) {{
+            const chunk = files.slice(offset, offset + CHUNK_SIZE);
+            addBtn.textContent = `Загрузка ${{offset + chunk.length}}/${{files.length}}…`;
+            const fd = new FormData();
+            chunk.forEach((f) => fd.append("photos", f, f.name));
+            const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/photos`, {{
+              method: "POST",
+              body: fd,
+            }});
+            state.currentAlbum = res.album;
+          }}
+          renderAlbumPage();
+          renderEditPhotosGrid();
+          await refreshLists();
+          showToast("Фото добавлены в пост");
+        }} catch (err) {{
+          showToast(err.message);
+        }} finally {{
+          addBtn.disabled = false;
+          addBtn.innerHTML = `${{iconSvg("plus", "ic ic-sm")}} Добавить фото`;
+        }}
+      }});
+
+      $("editDeletePostBtn").addEventListener("click", () => {{
+        if (!state.currentAlbum) return;
+        askConfirm("Удалить пост?", "Пост и все его фотографии будут удалены безвозвратно.", async () => {{
+          await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}`, {{ method: "DELETE" }});
+          $("editModal").classList.remove("open");
+          showToast("Пост удалён");
+          await refreshLists();
+          switchView("mine", "Мои публикации");
+        }});
+      }});
       $("editSaveBtn").addEventListener("click", async () => {{
         if (!state.currentAlbum) return;
         try {{
@@ -1886,46 +2017,47 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           card.innerHTML = `
             <img src="${{entry.url}}" alt="" />
             <button type="button" class="card-delete-x" title="Убрать">${{iconSvg("close", "ic ic-sm")}}</button>
-            <div class="upload-item-bar">
-              <div style="display:flex;gap:4px;">
-                <button type="button" class="mini-btn move-left" aria-label="Влево">${{iconSvg("arrow-left", "ic ic-sm")}}</button>
-                <button type="button" class="mini-btn move-right" aria-label="Вправо">${{iconSvg("arrow-right", "ic ic-sm")}}</button>
-              </div>
-              <button type="button" class="mini-btn cover-btn ${{idx === state.coverIndex ? "active" : ""}}">
-                ${{idx === state.coverIndex ? iconSvg("check", "ic ic-sm") : ""}} Обложка
-              </button>
-            </div>
           `;
           card.querySelector(".card-delete-x").addEventListener("click", () => {{
             URL.revokeObjectURL(entry.url);
             state.uploadFiles.splice(idx, 1);
-            if (state.coverIndex >= state.uploadFiles.length) state.coverIndex = 0;
-            renderUploadPreview();
-          }});
-          card.querySelector(".move-left").addEventListener("click", () => {{
-            if (idx === 0) return;
-            [state.uploadFiles[idx - 1], state.uploadFiles[idx]] = [state.uploadFiles[idx], state.uploadFiles[idx - 1]];
-            if (state.coverIndex === idx) state.coverIndex = idx - 1;
-            else if (state.coverIndex === idx - 1) state.coverIndex = idx;
-            renderUploadPreview();
-          }});
-          card.querySelector(".move-right").addEventListener("click", () => {{
-            if (idx >= state.uploadFiles.length - 1) return;
-            [state.uploadFiles[idx + 1], state.uploadFiles[idx]] = [state.uploadFiles[idx], state.uploadFiles[idx + 1]];
-            if (state.coverIndex === idx) state.coverIndex = idx + 1;
-            else if (state.coverIndex === idx + 1) state.coverIndex = idx;
-            renderUploadPreview();
-          }});
-          card.querySelector(".cover-btn").addEventListener("click", () => {{
-            state.coverIndex = idx;
             renderUploadPreview();
           }});
           list.appendChild(card);
         }});
       }}
 
+      function renderCoverPreview() {{
+        if (state.coverFile && state.coverPreviewUrl) {{
+          $("coverPreviewImg").src = state.coverPreviewUrl;
+          $("coverPreviewWrap").style.display = "block";
+          $("setCoverBtn").innerHTML = `${{iconSvg("edit")}} Изменить обложку`;
+        }} else {{
+          $("coverPreviewWrap").style.display = "none";
+          $("coverPreviewImg").src = "";
+          $("setCoverBtn").innerHTML = `${{iconSvg("upload")}} Поставить обложку`;
+        }}
+      }}
+
+      $("setCoverBtn").addEventListener("click", () => $("coverFileInput").click());
+      $("coverFileInput").addEventListener("change", (e) => {{
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (state.coverPreviewUrl) URL.revokeObjectURL(state.coverPreviewUrl);
+        state.coverFile = file;
+        state.coverPreviewUrl = URL.createObjectURL(file);
+        e.target.value = "";
+        renderCoverPreview();
+      }});
+      $("clearCoverBtn").addEventListener("click", () => {{
+        if (state.coverPreviewUrl) URL.revokeObjectURL(state.coverPreviewUrl);
+        state.coverFile = null;
+        state.coverPreviewUrl = "";
+        renderCoverPreview();
+      }});
+
       $("fileInput").addEventListener("change", (e) => {{
-        const files = Array.from(e.target.files || []).slice(0, 10 - state.uploadFiles.length);
+        const files = Array.from(e.target.files || []);
         files.forEach((file) => {{
           state.uploadFiles.push({{ file, url: URL.createObjectURL(file) }});
         }});
@@ -1937,9 +2069,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         state.uploadFiles.forEach((f) => URL.revokeObjectURL(f.url));
         state.uploadFiles = [];
         state.coverIndex = 0;
+        if (state.coverPreviewUrl) URL.revokeObjectURL(state.coverPreviewUrl);
+        state.coverFile = null;
+        state.coverPreviewUrl = "";
         $("uploadTitle").value = "";
         $("uploadDesc").value = "";
         $("coverFileInput").value = "";
+        renderCoverPreview();
         renderUploadPreview();
       }}
 
@@ -1955,23 +2091,39 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
         const btn = $("publishBtn");
         btn.disabled = true;
-        btn.textContent = "Публикация…";
+        const total = state.uploadFiles.length;
+        const CHUNK_SIZE = 5;
         try {{
+          const firstBatch = state.uploadFiles.slice(0, CHUNK_SIZE);
+          btn.textContent = total > CHUNK_SIZE ? `Загрузка 1–${{firstBatch.length}} из ${{total}}…` : "Публикация…";
+
           const fd = new FormData();
           fd.append("title", $("uploadTitle").value.trim());
           fd.append("description", $("uploadDesc").value.trim());
-          fd.append("cover_index", String(state.coverIndex));
+          fd.append("cover_index", "0");
           fd.append("visibility", state.uploadVisibility);
           fd.append("allow_download", $("uploadAllowDownload").checked ? "1" : "0");
-          state.uploadFiles.forEach((entry) => fd.append("photos", entry.file, entry.file.name));
-          const customCover = $("coverFileInput").files && $("coverFileInput").files[0];
-          if (customCover) fd.append("cover", customCover, customCover.name);
+          firstBatch.forEach((entry) => fd.append("photos", entry.file, entry.file.name));
+          if (state.coverFile) fd.append("cover", state.coverFile, state.coverFile.name);
 
           const res = await apiFetch("/api/upload", {{ method: "POST", body: fd }});
+          const albumCode = res.album.code;
+
+          for (let offset = CHUNK_SIZE; offset < total; offset += CHUNK_SIZE) {{
+            const chunk = state.uploadFiles.slice(offset, offset + CHUNK_SIZE);
+            btn.textContent = `Загрузка ${{offset + chunk.length}} из ${{total}}…`;
+            const chunkFd = new FormData();
+            chunk.forEach((entry) => chunkFd.append("photos", entry.file, entry.file.name));
+            await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/photos`, {{
+              method: "POST",
+              body: chunkFd,
+            }});
+          }}
+
           resetUploadForm();
           showToast("Альбом опубликован!");
           await refreshLists();
-          await openAlbum(res.album.code);
+          await openAlbum(albumCode);
         }} catch (err) {{
           showToast(err.message);
         }} finally {{
@@ -2012,7 +2164,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }});
       }});
       $("userChip").addEventListener("click", () => switchView("profile", "Профиль"));
-      $("goMineFromProfile").addEventListener("click", () => switchView("mine", "Мои публикации"));
       $("headerBackBtn").addEventListener("click", () => {{
         const back = state.previousTab === "mine" ? "mine" : "feed";
         switchView(back, back === "mine" ? "Мои публикации" : "Галерея");

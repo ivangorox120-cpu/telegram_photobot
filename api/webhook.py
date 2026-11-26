@@ -234,7 +234,7 @@ class _AsyncRuntime:
             rec = await storage.get_publication_by_code(bot, code)
             if rec is None:
                 return None
-            if download and not rec.allow_download and viewer_id != rec.owner_id:
+            if download and not rec.allow_download:
                 raise PermissionDeniedError("Автор запретил скачивание фотографий этого альбома.")
 
             if key == "cover":
@@ -533,6 +533,27 @@ class handler(BaseHTTPRequestHandler):
                     timeout=60.0,
                 )
                 self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
+                return
+
+            if path.startswith("/api/albums/") and path.endswith("/photos"):
+                code = path.removeprefix("/api/albums/").removesuffix("/photos").strip("/")
+                content_type = self.headers.get("Content-Type", "")
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 50 * 1024 * 1024:
+                    raise ValidationError("Слишком большой размер порции загрузки.")
+                raw_body = self.rfile.read(length)
+                _, files = _parse_multipart(content_type, raw_body)
+                photo_files: list[tuple[str, bytes, str]] = []
+                for field_name, fname, data, mime in files:
+                    if mime.lower() not in ALLOWED_UPLOAD_MIMES:
+                        raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
+                    if field_name == "photos":
+                        photo_files.append((fname, data, mime))
+                rec = _RUNTIME.run(
+                    storage.append_uploaded_files(bot, user.id, code, photo_files),
+                    timeout=60.0,
+                )
+                self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
             if path.startswith("/api/albums/") and path.endswith("/save"):

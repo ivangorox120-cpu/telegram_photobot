@@ -586,3 +586,31 @@ class TestV8PrivacyRankingAndNotifications(unittest.IsolatedAsyncioTestCase):
         # Уведомления сохранились для u1
         notifs = await storage.list_notifications(bot, u1.id)
         self.assertGreaterEqual(len(notifs), 2)
+
+
+class TestV9UnlimitedPhotosAndCoverUI(unittest.IsolatedAsyncioTestCase):
+    async def test_unlimited_25_photos_album_and_append(self) -> None:
+        from bot.services.storage import UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = _FakeBot(-1005767555918)
+        storage = TelegramChannelStorage(-1005767555918, b"v9-secret")
+        u1 = UserProfile(id=1, display_name="Иван")
+
+        first = [(f"p{i}.jpg", b"img", "image/jpeg") for i in range(5)]
+        rec = await storage.publish_uploaded_files(
+            bot, u1, first, title="25 фото", custom_cover=("cover.jpg", b"cov", "image/jpeg")
+        )
+        for batch in range(4):
+            more = [(f"m{batch}_{i}.jpg", b"img", "image/jpeg") for i in range(5)]
+            rec = await storage.append_uploaded_files(bot, u1.id, rec.code, more)
+
+        self.assertEqual(rec.count, 25)
+        self.assertEqual(len(rec.items), 25)
+        self.assertIsNotNone(rec.cover_item)
+
+        html_doc = render_miniapp_html()
+        self.assertIn("Поставить обложку", html_doc)
+        self.assertIn("coverPreviewWrap", html_doc)
+        self.assertNotIn("goMineFromProfile", html_doc)
+        self.assertNotIn("move-left", html_doc)

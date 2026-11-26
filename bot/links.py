@@ -10,7 +10,7 @@ from typing import Literal
 from urllib.parse import quote
 
 MAX_START_PAYLOAD_LENGTH = 64
-MAX_ALBUM_SIZE = 10
+MAX_ALBUM_SIZE = 10000
 SIGNATURE_HEX_LENGTH = 8
 
 _BASE36_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -75,7 +75,11 @@ def encode_publication_code(message_ids: list[int] | tuple[int, ...], secret: by
                 _to_base36(unique_sorted[i] - unique_sorted[i - 1])
                 for i in range(1, len(unique_sorted))
             ]
-            body = f"g_{_to_base36(first_id)}_{'-'.join(deltas)}"
+            candidate = f"g_{_to_base36(first_id)}_{'-'.join(deltas)}"
+            if len(candidate) + 1 + SIGNATURE_HEX_LENGTH <= MAX_START_PAYLOAD_LENGTH:
+                body = candidate
+            else:
+                body = f"m_{_to_base36(first_id)}_{len(unique_sorted)}"
 
     sig = _sign(body, secret)
     code = f"{body}_{sig}"
@@ -112,7 +116,7 @@ def decode_publication_code(code: str, secret: bytes) -> DecodedLink | None:
                 return None
             return DecodedLink(kind="photo", message_ids=(msg_id,), code=code)
 
-        if prefix == "a" and len(parts) == 4:
+        if prefix in {"a", "m"} and len(parts) == 4:
             first_id = _from_base36(parts[1])
             count = int(parts[2])
             if first_id <= 0 or not (2 <= count <= MAX_ALBUM_SIZE):

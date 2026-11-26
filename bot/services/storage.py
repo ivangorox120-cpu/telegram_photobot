@@ -628,8 +628,7 @@ class TelegramChannelStorage:
     ) -> PublicationRecord:
         if not files:
             raise ValidationError("Выберите хотя бы одну фотографию.")
-        if len(files) > 10:
-            files = files[:10]
+
 
         await self.ensure_loaded(bot)
         async with self._lock:
@@ -711,6 +710,64 @@ class TelegramChannelStorage:
             await self._persist_index_unlocked(bot)
 
         return record
+
+    async def append_uploaded_files(
+        self,
+        bot: Bot,
+        user_id: int,
+        code: str,
+        files: list[tuple[str, bytes, str]],
+    ) -> PublicationRecord:
+        """Добавляет следующую порцию фото к существующему альбому (для безлимитной загрузки)."""
+        if not files:
+            raise ValidationError("Нет файлов для добавления.")
+
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            if rec.owner_id != user_id:
+                raise PermissionDeniedError("Вы можете дополнять только свои альбомы.")
+
+        added_items: list[MediaItem] = []
+        added_mids: list[int] = []
+        try:
+            for idx, (filename, raw_bytes, mime_type) in enumerate(files):
+                if len(raw_bytes) > 20 * 1024 * 1024:
+                    raise ValidationError(f"Файл {filename} превышает лимит 20 МБ.")
+                sent = await bot.send_document(
+                    chat_id=self.channel_id,
+                    document=BufferedInputFile(raw_bytes, filename=filename or f"photo_{idx + 1}.jpg"),
+                    disable_notification=True,
+                )
+                fid = sent.document.file_id if getattr(sent, "document", None) else ""
+                fuid = getattr(sent.document, "file_unique_id", fid) if getattr(sent, "document", None) else fid
+                added_mids.append(sent.message_id)
+                added_items.append(
+                    MediaItem(
+                        file_id=fid,
+                        file_unique_id=fuid,
+                        is_document=True,
+                        mime_type=mime_type or "image/jpeg",
+                        msg_id=sent.message_id,
+                    )
+                )
+        except ValidationError:
+            raise
+        except (TelegramBadRequest, TelegramForbiddenError) as exc:
+            raise StorageError("Не удалось загрузить часть фотографий в Telegram.") from exc
+
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            rec.items.extend(added_items)
+            rec.msg_ids.extend(added_mids)
+            rec.count = len(rec.items)
+            rec.kind = "album" if rec.count > 1 else "photo"
+            await self._persist_index_unlocked(bot)
+            return rec
 
     async def list_public_publications(self, bot: Bot) -> list[PublicationRecord]:
         """Возвращает только публичные альбомы, отсортированные по популярности (лайки/сохранения/комментарии)."""
