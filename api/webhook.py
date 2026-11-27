@@ -95,6 +95,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "owner_id": rec.owner_id,
         "title": rec.effective_title(),
         "description": rec.description,
+        "game": rec.game,
         "author_name": rec.author_name or "Автор",
         "count": len(rec.items) or rec.count,
         "cover_url": cover_url,
@@ -118,6 +119,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "owner_id": rec.owner_id,
         "title": rec.effective_title(),
         "description": rec.description,
+        "game": rec.game,
         "author_name": rec.author_name or "Автор",
         "count": len(rec.items),
         "cover_index": rec.cover_index,
@@ -249,7 +251,9 @@ class _AsyncRuntime:
             if item.file_id and len(raw_bytes) <= 20 * 1024 * 1024:
                 self._media_bytes_cache[item.file_id] = (raw_bytes, mime_type or item.mime_type or "image/jpeg")
                 self._media_bytes_cache.move_to_end(item.file_id)
-                while len(self._media_bytes_cache) > 8:
+                while len(self._media_bytes_cache) > 24 or sum(len(v[0]) for v in self._media_bytes_cache.values()) > 48 * 1024 * 1024:
+                    if len(self._media_bytes_cache) <= 1:
+                        break
                     self._media_bytes_cache.popitem(last=False)
 
     def fetch_media_bytes(
@@ -425,8 +429,18 @@ class handler(BaseHTTPRequestHandler):
                     return
 
                 if path_lower == "/api/feed":
-                    records = _RUNTIME.run(storage.list_public_publications(bot))
+                    sort_by = query.get("sort", ["popular"])[0]
+                    records = _RUNTIME.run(storage.list_public_publications(bot, sort=sort_by))
                     self._send_json(200, {"ok": True, "items": [_album_to_card(r) for r in records]})
+                    return
+
+                if path_lower == "/api/photos":
+                    sort_by = query.get("sort", ["popular"])[0]
+                    viewer = self._auth_user(required=False)
+                    items = _RUNTIME.run(
+                        storage.list_public_photos(bot, sort=sort_by, viewer_id=viewer.id if viewer else None)
+                    )
+                    self._send_json(200, {"ok": True, "items": items})
                     return
 
                 if path_lower == "/api/my-albums":
@@ -511,10 +525,18 @@ class handler(BaseHTTPRequestHandler):
                         except Exception:
                             pass
 
+                    etag = f'W/"{parts[0]}-{parts[1]}-{total_len}"'
+                    if not download and self.headers.get("If-None-Match", "").strip() == etag:
+                        self.send_response(304)
+                        self.send_header("ETag", etag)
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        return
                     self.send_response(200)
                     self.send_header("Content-Type", mime_type)
                     self.send_header("Accept-Ranges", "bytes")
                     self.send_header("Content-Length", str(total_len))
+                    self.send_header("ETag", etag)
                     self.send_header("Cache-Control", "public, max-age=86400")
                     self.send_header("Content-Disposition", disp)
                     self.end_headers()
@@ -618,6 +640,7 @@ class handler(BaseHTTPRequestHandler):
                         files=photo_files,
                         title=fields.get("title", ""),
                         description=fields.get("description", ""),
+                        game=fields.get("game", ""),
                         cover_index=cover_idx,
                         custom_cover=custom_cover,
                         allow_download=allow_dl,
@@ -653,6 +676,25 @@ class handler(BaseHTTPRequestHandler):
                 )
                 _RUNTIME.warm_media_cache(rec.items[-len(photo_files):], photo_files)
                 self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
+                return
+
+            if path.startswith("/api/albums/") and path.endswith("/move-photo"):
+                code = path.removeprefix("/api/albums/").removesuffix("/move-photo").strip("/")
+                body = self._read_json_body()
+                photo_idx = int(body.get("photo_index", -1))
+                target_code = str(body.get("target_code", "")).strip()
+                src_deleted, src_rec, dst_rec = _RUNTIME.run(
+                    storage.move_photo_between_publications(bot, user.id, code, photo_idx, target_code)
+                )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "source_deleted": src_deleted,
+                        "source_album": _album_to_detail(src_rec, user.id) if src_rec else None,
+                        "target_album": _album_to_detail(dst_rec, user.id),
+                    },
+                )
                 return
 
             if path.startswith("/api/albums/") and path.endswith("/save"):
@@ -752,6 +794,7 @@ class handler(BaseHTTPRequestHandler):
                         code,
                         title=body.get("title"),
                         description=body.get("description"),
+                        game=body.get("game"),
                         cover_index=body.get("cover_index"),
                         allow_download=body.get("allow_download"),
                         visibility=body.get("visibility"),
@@ -763,6 +806,7 @@ class handler(BaseHTTPRequestHandler):
                         "ok": True,
                         "title": rec.title,
                         "description": rec.description,
+                        "game": rec.game,
                         "allow_download": rec.allow_download,
                         "visibility": rec.visibility,
                     },

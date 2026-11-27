@@ -543,7 +543,8 @@ class TestIconSystemAndMiniAppV4(unittest.TestCase):
 
         html_doc = render_miniapp_html()
         self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" style="display:none"', html_doc)
-        self.assertIn("#ic-home", html_doc)
+        self.assertIn("#ic-gallery", html_doc)
+        self.assertIn("#ic-feed", html_doc)
         self.assertIn("#ic-search", html_doc)
         self.assertIn("#ic-settings", html_doc)
         # Убеждаемся, что старые эмодзи-иконки не остались в нижней панели и карточках
@@ -683,3 +684,79 @@ class TestV12VideoAndMusicUnlimited(unittest.IsolatedAsyncioTestCase):
         self.assertIn("upload-video-preview", html_doc)
         self.assertIn("xhr.upload.onprogress", html_doc)
         self.assertIn("albumAudioList", html_doc)
+
+
+class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
+    async def test_game_sorting_photos_feed_and_move_between_albums(self) -> None:
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = FakeChannelBot()
+        storage = TelegramChannelStorage(channel_id=-10012345, link_secret="sec_v17")
+        user = UserProfile(id=501, display_name="Gamer", username="gamer")
+
+        rec1 = await storage.publish_uploaded_files(
+            bot=bot,
+            profile=user,
+            files=[
+                ("shot1.jpg", b"\xff\xd8\xff" + b"a" * 30, "image/jpeg"),
+                ("shot2.jpg", b"\xff\xd8\xff" + b"b" * 30, "image/jpeg"),
+            ],
+            title="Пустошь",
+            game="Fallout",
+            description="Ночной скрин",
+        )
+        rec2 = await storage.publish_uploaded_files(
+            bot=bot,
+            profile=user,
+            files=[("city.jpg", b"\xff\xd8\xff" + b"c" * 30, "image/jpeg")],
+            title="Найт-Сити",
+            game="Cyberpunk 2077",
+        )
+        self.assertEqual(rec1.game, "Fallout")
+        self.assertEqual(rec2.game, "Cyberpunk 2077")
+
+        # Like rec2 so popular puts rec2 first, while most_photos puts rec1 first
+        await storage.toggle_reaction(bot, user.id, rec2.code, "👍", actor_name="Gamer")
+        pop = await storage.list_public_publications(bot, sort="popular")
+        most = await storage.list_public_publications(bot, sort="most_photos")
+        self.assertEqual(pop[0].code, rec2.code)
+        self.assertEqual(most[0].code, rec1.code)
+
+        # Flat public photos feed for Gallery & Vertical Reel
+        photos = await storage.list_public_photos(bot, sort="popular", viewer_id=user.id)
+        self.assertEqual(len(photos), 3)
+        self.assertEqual(photos[0]["game"], "Cyberpunk 2077")
+        self.assertEqual(photos[0]["my_reaction"], "👍")
+
+        # Move photo from rec1 to rec2 without duplicating Telegram messages
+        src_del, src_rec, dst_rec = await storage.move_photo_between_publications(
+            bot, user.id, rec1.code, 0, rec2.code
+        )
+        self.assertFalse(src_del)
+        assert src_rec is not None
+        self.assertEqual(src_rec.count, 1)
+        self.assertEqual(dst_rec.count, 2)
+
+        # Move last photo from rec1 -> source album deleted cleanly
+        src_del2, src_rec2, dst_rec2 = await storage.move_photo_between_publications(
+            bot, user.id, rec1.code, 0, rec2.code
+        )
+        self.assertTrue(src_del2)
+        self.assertIsNone(src_rec2)
+        self.assertEqual(dst_rec2.count, 3)
+
+        # Verify v17 HTML features
+        html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
+        for token in [
+            "viewGallery",
+            "viewReel",
+            "viewFeed",
+            "scroll-snap-type: y mandatory",
+            "reel-like-burst",
+            "movePhotoModal",
+            "preloadReelNeighbors",
+            "syncTelegramBackButton",
+            "Версия: v17",
+        ]:
+            self.assertIn(token, html_doc)

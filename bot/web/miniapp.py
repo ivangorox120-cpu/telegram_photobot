@@ -40,6 +40,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     ic_lock = icon_tag("lock", "ic ic-sm")
     ic_globe = icon_tag("globe", "ic ic-sm")
     ic_link = icon_tag("link", "ic ic-sm")
+    ic_feed = icon_tag("feed")
+    ic_gallery = icon_tag("gallery")
+    ic_gamepad = icon_tag("gamepad", "ic ic-sm")
+    ic_move = icon_tag("move", "ic ic-sm")
 
     return f"""<!DOCTYPE html>
 <html lang="ru">
@@ -766,7 +770,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       bottom: 0;
       z-index: 40;
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
       background: var(--overlay);
       backdrop-filter: blur(14px);
@@ -1090,6 +1094,315 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       align-items: center;
       gap: 10px;
     }}
+
+    /* === v17: 3-mode UX (Галерея / Вертикальная Лента TikTok / Альбомы) === */
+    .sort-bar {{
+      display: flex;
+      gap: 6px;
+      margin-bottom: 12px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }}
+    .sort-bar::-webkit-scrollbar {{ display: none; }}
+    .sort-chip {{
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }}
+    .sort-chip.active {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+    .gallery-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }}
+    @media (min-width: 680px) {{
+      .gallery-grid {{
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }}
+    }}
+    @media (min-width: 1024px) {{
+      .gallery-grid {{
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }}
+    }}
+    .gallery-tile {{
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }}
+    .gallery-tile img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.2s ease;
+    }}
+    .gallery-tile:active img {{ transform: scale(0.97); }}
+    .gallery-tile-game {{
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      max-width: calc(100% - 12px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(11, 11, 13, 0.72);
+      color: #fff;
+      backdrop-filter: blur(6px);
+    }}
+    .card-game-tag {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 8px;
+      margin-bottom: 5px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+    /* Полноэкранная вертикальная Лента скриншотов */
+    body.reel-active .header {{ display: none; }}
+    body.reel-active .container {{
+      padding: 0;
+      max-width: 100%;
+    }}
+    .reel-shell {{
+      position: fixed;
+      inset: 0;
+      bottom: calc(64px + env(safe-area-inset-bottom));
+      background: #000;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+    }}
+    .reel-track {{
+      flex: 1;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: smooth;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }}
+    .reel-track::-webkit-scrollbar {{ display: none; }}
+    .reel-slide {{
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }}
+    .reel-slide img,
+    .reel-slide video {{
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #000;
+    }}
+    .reel-topbar {{
+      position: absolute;
+      top: calc(10px + env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }}
+    .reel-topbar > * {{ pointer-events: auto; }}
+    .reel-counter {{
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(11, 11, 13, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+    }}
+    .reel-actions {{
+      position: absolute;
+      right: 10px;
+      bottom: 84px;
+      z-index: 12;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      transition: opacity 0.2s ease;
+    }}
+    .reel-act-btn {{
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: none;
+      border: none;
+      color: #fff;
+      cursor: pointer;
+      padding: 0;
+      font-size: 11px;
+      font-weight: 600;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+    }}
+    .reel-act-circle {{
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: rgba(14, 14, 18, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(8px);
+      transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }}
+    .reel-act-btn.active .reel-act-circle {{
+      background: #ffffff;
+      color: #0b0b0d;
+      border-color: #ffffff;
+    }}
+    .reel-act-btn:active .reel-act-circle {{ transform: scale(0.9); }}
+    .reel-meta {{
+      position: absolute;
+      left: 0;
+      right: 68px;
+      bottom: 0;
+      z-index: 11;
+      padding: 28px 14px 14px;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.78) 100%);
+      color: #fff;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }}
+    .reel-meta-game {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(8px);
+      margin-bottom: 6px;
+    }}
+    .reel-meta-title {{
+      font-size: 14.5px;
+      font-weight: 600;
+      margin: 0 0 2px;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    }}
+    .reel-meta-sub {{
+      font-size: 12.5px;
+      color: rgba(255, 255, 255, 0.82);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+    }}
+    .reel-shell.hud-hidden .reel-topbar,
+    .reel-shell.hud-hidden .reel-actions,
+    .reel-shell.hud-hidden .reel-meta {{
+      opacity: 0;
+      pointer-events: none;
+    }}
+    .reel-like-burst {{
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(0.4);
+      z-index: 15;
+      width: 76px;
+      height: 76px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      color: #0b0b0d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      animation: reelBurst 0.65s ease forwards;
+    }}
+    @keyframes reelBurst {{
+      0% {{ opacity: 0; transform: translate(-50%, -50%) scale(0.4); }}
+      25% {{ opacity: 1; transform: translate(-50%, -50%) scale(1.1); }}
+      65% {{ opacity: 1; transform: translate(-50%, -50%) scale(1); }}
+      100% {{ opacity: 0; transform: translate(-50%, -50%) scale(1.25); }}
+    }}
+    .move-photo-btn {{
+      position: absolute;
+      left: 4px;
+      bottom: 4px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(11, 11, 13, 0.78);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }}
+    .move-album-opt {{
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: 13.5px;
+    }}
+    .move-album-opt:hover {{ border-color: var(--border-strong); }}
   </style>
 </head>
 <body>
@@ -1114,15 +1427,50 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
   <main class="container">
     <!-- 1. Главная галерея + поиск -->
-    <section id="viewFeed" class="view active">
+    <section id="viewGallery" class="view active">
       <div class="search-box">
         <span class="search-ic">{ic_search}</span>
-        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск по названию или автору…" />
+        <input id="gallerySearchInput" class="search-input" type="search" placeholder="Поиск скриншотов по игре, названию или автору…" />
+      </div>
+      <div class="sort-bar" id="gallerySortBar">
+        <button type="button" class="sort-chip active" data-sort="popular">Популярные</button>
+        <button type="button" class="sort-chip" data-sort="newest">Новые</button>
+      </div>
+      <div id="galleryGrid" class="gallery-grid"></div>
+      <div id="galleryEmpty" class="empty" style="display:none;">
+        {ic_empty}
+        <div>Пока нет скриншотов. Нажмите «Загрузить», чтобы добавить первый.</div>
+      </div>
+    </section>
+
+    <section id="viewReel" class="view">
+      <div id="reelShell" class="reel-shell">
+        <div class="reel-topbar">
+          <button id="reelBackBtn" class="icon-btn" type="button" aria-label="Назад" style="background:rgba(11,11,13,0.65);color:#fff;border-color:rgba(255,255,255,0.18);">{ic_arrow_left}</button>
+          <span id="reelCounter" class="reel-counter">0 / 0</span>
+        </div>
+        <div id="reelTrack" class="reel-track"></div>
+        <div id="reelEmpty" class="empty" style="display:none;color:#fff;margin:auto;">
+          {ic_empty}
+          <div>В ленте пока нет скриншотов.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="viewFeed" class="view">
+      <div class="search-box">
+        <span class="search-ic">{ic_search}</span>
+        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск альбомов по игре, названию или автору…" />
+      </div>
+      <div class="sort-bar" id="albumsSortBar">
+        <button type="button" class="sort-chip active" data-sort="popular">Популярные</button>
+        <button type="button" class="sort-chip" data-sort="newest">Новые</button>
+        <button type="button" class="sort-chip" data-sort="most_photos">Больше фото</button>
       </div>
       <div id="feedGrid" class="grid"></div>
       <div id="feedEmpty" class="empty" style="display:none;">
         {ic_empty}
-        <div>Пока нет публикаций. Загрузите первый альбом!</div>
+        <div>Пока нет альбомов. Загрузите первый альбом!</div>
       </div>
     </section>
 
@@ -1151,7 +1499,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
         <div>
           <label class="field-label" for="uploadTitle">Название публикации</label>
-          <input id="uploadTitle" class="input" type="text" maxlength="120" placeholder="Например: Скрины с прогулки" />
+          <input id="uploadTitle" class="input" type="text" maxlength="120" placeholder="Например: Ночной город в Cyberpunk" />
+        </div>
+        <div>
+          <label class="field-label" for="uploadGame">Игра или тема (необязательно)</label>
+          <input id="uploadGame" class="input" type="text" maxlength="80" placeholder="Например: Fallout, S.T.A.L.K.E.R., GTA…" />
         </div>
 
         <div>
@@ -1207,6 +1559,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
       <div class="album-info">
         <div class="album-info-head">
+          <div id="albumGameBadge" class="card-game-tag" style="display:none;"></div>
           <h2 id="albumTitle" class="album-name"></h2>
         </div>
         <p id="albumDesc" class="album-desc" style="display:none;"></p>
@@ -1269,17 +1622,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v16</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v17</div>
       </div>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button class="tab-btn active" data-tab="feed">{ic_home}<span>Галерея</span></button>
+    <button class="tab-btn active" data-tab="gallery">{ic_gallery}<span>Галерея</span></button>
+    <button class="tab-btn" data-tab="reel">{ic_feed}<span>Лента</span></button>
+    <button class="tab-btn" data-tab="feed">{ic_album}<span>Альбомы</span></button>
     <button class="tab-btn" data-tab="upload">{ic_plus}<span>Загрузить</span></button>
-    <button class="tab-btn" data-tab="mine">{ic_album}<span>Мои</span></button>
-    <button class="tab-btn" data-tab="profile">{ic_profile}<span>Профиль</span></button>
+    <button class="tab-btn" data-tab="mine">{ic_bookmark}<span>Мои</span></button>
   </nav>
+
+  <!-- Перемещение фото в другой альбом -->
+  <div id="movePhotoModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 style="margin:0;font-size:17px;">Переместить в альбом</h3>
+      <div id="movePhotoList" style="display:flex;flex-direction:column;gap:8px;max-height:50dvh;overflow-y:auto;"></div>
+      <div class="actions-row" style="justify-content:flex-end;margin-top:4px;">
+        <button id="movePhotoCancelBtn" class="btn" type="button">Отмена</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Подтверждение удаления -->
   <div id="confirmModal" class="modal-backdrop">
@@ -1303,6 +1668,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       <div>
         <label class="field-label" for="editTitleInput">Название</label>
         <input id="editTitleInput" class="input" type="text" maxlength="120" />
+        <label class="field-label" for="editGameInput">Игра или тема</label>
+        <input id="editGameInput" class="input" type="text" maxlength="80" placeholder="Например: Fallout, GTA…" />
       </div>
       <div>
         <label class="field-label" for="editDescInput">Описание</label>
@@ -1397,14 +1764,21 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         authToken: "",
         user: null,
         feed: [],
+        photos: [],
         mine: [],
         saved: [],
+        sortBy: "popular",
         mineSubTab: "own",
         uploadVisibility: "public",
         searchQuery: "",
         currentAlbum: null,
         currentPhotoIdx: 0,
-        previousTab: "feed",
+        previousTab: "gallery",
+        currentView: "gallery",
+        reelIdx: 0,
+        reelObserver: null,
+        albumCache: new Map(),
+        movePhotoIdx: -1,
         uploadFiles: [],
         coverIndex: 0,
         coverFile: null,
@@ -1526,21 +1900,41 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
       }}
 
+      function syncTelegramBackButton() {{
+        const tgApp = getTelegramWebApp();
+        if (!tgApp || !tgApp.BackButton) return;
+        const needBack = $("lightbox").classList.contains("open")
+          || state.currentView === "album"
+          || state.currentView === "profile";
+        try {{
+          if (needBack) tgApp.BackButton.show();
+          else tgApp.BackButton.hide();
+        }} catch (_) {{}}
+      }}
+
       function switchView(name, title) {{
+        state.currentView = name;
+        document.body.classList.toggle("reel-active", name === "reel");
         document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
         const map = {{
+          gallery: "viewGallery",
+          reel: "viewReel",
           feed: "viewFeed",
           mine: "viewMine",
           upload: "viewUpload",
           album: "viewAlbum",
           profile: "viewProfile",
         }};
-        $(map[name]).classList.add("active");
+        if ($(map[name])) $(map[name]).classList.add("active");
         $("headerTitle").textContent = title;
-        $("headerBackBtn").style.display = name === "album" ? "inline-flex" : "none";
+        $("headerBackBtn").style.display = (name === "album" || name === "profile") ? "inline-flex" : "none";
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
+        if (name !== "reel") {{
+          $("reelTrack").querySelectorAll("video").forEach((v) => v.pause());
+        }}
+        syncTelegramBackButton();
       }}
 
       function renderCards(container, emptyEl, items, allowDelete) {{
@@ -1560,11 +1954,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
                 ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-xl")}}<span>Музыка</span></div>`
                 : item.cover_type === "video"
                   ? `<div class="media-placeholder">${{iconSvg("video", "ic ic-xl")}}<span>Видео</span></div>`
-                  : `<img src="${{item.cover_url}}" loading="lazy" alt="" />`}}
+                  : `<img src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" />`}}
               ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
               ${{item.count > 1 ? `<span class="badge-count">${{item.count}} фото</span>` : ""}}
             </div>
             <div class="card-body">
+              ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
               <h3 class="card-title"></h3>
               <div class="card-sub">
                 <span class="card-author"></span>
@@ -1696,10 +2091,330 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         renderCards($("mineGrid"), $("mineEmpty"), isOwn ? state.mine : state.saved, isOwn);
       }}
 
+      function getFilteredPhotos() {{
+        const q = (state.searchQuery || "").trim().toLowerCase();
+        if (!q) return state.photos;
+        return state.photos.filter((p) =>
+          (p.album_title || "").toLowerCase().includes(q)
+          || (p.game || "").toLowerCase().includes(q)
+          || (p.description || "").toLowerCase().includes(q)
+          || (p.author_name || "").toLowerCase().includes(q)
+        );
+      }}
+
+      function buildDirectLink(albumCode, photoIdx) {{
+        const hasPhoto = Number.isInteger(photoIdx) && photoIdx >= 0;
+        if (BOT_USERNAME) {{
+          const param = hasPhoto ? `${{albumCode}}_p${{photoIdx}}` : albumCode;
+          return `https://t.me/${{BOT_USERNAME}}?startapp=${{encodeURIComponent(param)}}`;
+        }}
+        return hasPhoto
+          ? `${{window.location.origin}}/a/${{encodeURIComponent(albumCode)}}?photo=${{photoIdx}}`
+          : `${{window.location.origin}}/a/${{encodeURIComponent(albumCode)}}`;
+      }}
+
+      async function shareDirectLink(albumCode, photoIdx, title) {{
+        const link = buildDirectLink(albumCode, photoIdx);
+        const tgApp = getTelegramWebApp();
+        if (navigator.share) {{
+          try {{
+            await navigator.share({{ title: title || "FrankPhoto", url: link }});
+            return;
+          }} catch (_) {{}}
+        }}
+        if (navigator.clipboard && navigator.clipboard.writeText) {{
+          try {{
+            await navigator.clipboard.writeText(link);
+            showToast("Ссылка скопирована!");
+            return;
+          }} catch (_) {{}}
+        }}
+        if (tgApp && typeof tgApp.openTelegramLink === "function") {{
+          tgApp.openTelegramLink(`https://t.me/share/url?url=${{encodeURIComponent(link)}}`);
+          return;
+        }}
+        showToast(link);
+      }}
+
+      const _preloadedUrls = new Set();
+      function preloadReelNeighbors(items, idx) {{
+        [idx + 1, idx + 2, idx - 1].forEach((n) => {{
+          if (n >= 0 && n < items.length) {{
+            const it = items[n];
+            if (it && it.media_type === "photo" && !_preloadedUrls.has(it.url)) {{
+              _preloadedUrls.add(it.url);
+              const img = new Image();
+              img.decoding = "async";
+              img.src = it.url;
+            }}
+          }}
+        }});
+      }}
+
+      function renderGalleryGrid() {{
+        const grid = $("galleryGrid");
+        const empty = $("galleryEmpty");
+        const items = getFilteredPhotos();
+        grid.innerHTML = "";
+        if (!items.length) {{
+          empty.style.display = "flex";
+          return;
+        }}
+        empty.style.display = "none";
+        const frag = document.createDocumentFragment();
+        items.forEach((p, idx) => {{
+          const tile = document.createElement("div");
+          tile.className = "gallery-tile";
+          tile.innerHTML = `
+            ${{p.media_type === "video"
+              ? `<div class="media-placeholder" style="height:100%;">${{iconSvg("video", "ic ic-lg")}}</div>`
+              : `<img src="${{p.url}}" loading="lazy" decoding="async" alt="" />`}}
+            ${{p.game ? `<span class="gallery-tile-game">${{escapeHtml(p.game)}}</span>` : ""}}
+          `;
+          tile.addEventListener("click", () => openReelAt(idx, items));
+          frag.appendChild(tile);
+        }});
+        grid.appendChild(frag);
+      }}
+
+      function renderReelFeed(items, startIdx = 0) {{
+        const track = $("reelTrack");
+        const empty = $("reelEmpty");
+        const shell = $("reelShell");
+        shell.classList.remove("hud-hidden");
+        if (state.reelObserver) {{
+          state.reelObserver.disconnect();
+          state.reelObserver = null;
+        }}
+        track.innerHTML = "";
+        if (!items || !items.length) {{
+          empty.style.display = "flex";
+          $("reelCounter").textContent = "0 / 0";
+          return;
+        }}
+        empty.style.display = "none";
+        const safeStart = Math.max(0, Math.min(startIdx, items.length - 1));
+        state.reelIdx = safeStart;
+        $("reelCounter").textContent = `${{safeStart + 1}} / ${{items.length}}`;
+
+        const frag = document.createDocumentFragment();
+        items.forEach((p, idx) => {{
+          const slide = document.createElement("div");
+          slide.className = "reel-slide";
+          slide.dataset.reelIdx = String(idx);
+          const canDownload = p.allow_download !== false;
+          const shouldLoadNow = Math.abs(idx - safeStart) <= 2;
+
+          if (p.media_type === "video") {{
+            const v = document.createElement("video");
+            if (shouldLoadNow) v.src = p.url;
+            else v.dataset.src = p.url;
+            v.controls = true;
+            v.playsInline = true;
+            v.preload = "metadata";
+            v.setAttribute("controlsList", canDownload ? "nofullscreen" : "nodownload nofullscreen");
+            if (!canDownload) v.addEventListener("contextmenu", (e) => e.preventDefault());
+            slide.appendChild(v);
+          }} else {{
+            const im = document.createElement("img");
+            if (shouldLoadNow) im.src = p.url;
+            else im.dataset.src = p.url;
+            im.decoding = "async";
+            im.alt = p.album_title || "";
+            im.draggable = canDownload;
+            if (!canDownload) im.classList.add("protected-img");
+            slide.appendChild(im);
+            if (!canDownload) {{
+              const sh = document.createElement("div");
+              sh.className = "stage-shield active";
+              sh.style.cursor = "default";
+              sh.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
+              slide.appendChild(sh);
+            }}
+          }}
+
+          let lastTap = 0;
+          let singleTimer = null;
+          const triggerLike = async () => {{
+            try {{
+              const updated = await apiFetch(`/api/albums/${{encodeURIComponent(p.album_code)}}/react`, {{
+                method: "POST",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ emoji: "👍" }}),
+              }});
+              p.likes_count = (updated.reaction_counts && updated.reaction_counts["👍"]) || 0;
+              p.dislikes_count = (updated.reaction_counts && updated.reaction_counts["👎"]) || 0;
+              p.my_reaction = updated.my_reaction || "";
+              state.albumCache.delete(p.album_code);
+              likeBtn.classList.toggle("active", p.my_reaction === "👍");
+              likeCount.textContent = String(p.likes_count);
+              dislikeBtn.classList.toggle("active", p.my_reaction === "👎");
+              dislikeCount.textContent = String(p.dislikes_count);
+            }} catch (err) {{
+              showToast(err.message);
+            }}
+          }};
+
+          slide.addEventListener("click", (e) => {{
+            if (e.target.closest("button") || e.target.tagName === "VIDEO") return;
+            const now = Date.now();
+            if (now - lastTap < 280) {{
+              clearTimeout(singleTimer);
+              lastTap = 0;
+              const burst = document.createElement("div");
+              burst.className = "reel-like-burst";
+              burst.innerHTML = iconSvg("thumb-up", "ic ic-lg");
+              slide.appendChild(burst);
+              setTimeout(() => burst.remove(), 680);
+              if (p.my_reaction !== "👍") triggerLike();
+            }} else {{
+              lastTap = now;
+              singleTimer = setTimeout(() => {{
+                shell.classList.toggle("hud-hidden");
+              }}, 260);
+            }}
+          }});
+
+          const actions = document.createElement("div");
+          actions.className = "reel-actions";
+
+          const likeBtn = document.createElement("button");
+          likeBtn.type = "button";
+          likeBtn.className = `reel-act-btn ${{p.my_reaction === "👍" ? "active" : ""}}`;
+          likeBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("thumb-up", "ic")}}</span><span>${{p.likes_count || 0}}</span>`;
+          const likeCount = likeBtn.querySelector("span:last-child");
+          likeBtn.addEventListener("click", (e) => {{ e.stopPropagation(); triggerLike(); }});
+
+          const dislikeBtn = document.createElement("button");
+          dislikeBtn.type = "button";
+          dislikeBtn.className = `reel-act-btn ${{p.my_reaction === "👎" ? "active" : ""}}`;
+          dislikeBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("thumb-down", "ic")}}</span><span>${{p.dislikes_count || 0}}</span>`;
+          const dislikeCount = dislikeBtn.querySelector("span:last-child");
+          dislikeBtn.addEventListener("click", async (e) => {{
+            e.stopPropagation();
+            try {{
+              const updated = await apiFetch(`/api/albums/${{encodeURIComponent(p.album_code)}}/react`, {{
+                method: "POST",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ emoji: "👎" }}),
+              }});
+              p.likes_count = (updated.reaction_counts && updated.reaction_counts["👍"]) || 0;
+              p.dislikes_count = (updated.reaction_counts && updated.reaction_counts["👎"]) || 0;
+              p.my_reaction = updated.my_reaction || "";
+              state.albumCache.delete(p.album_code);
+              likeBtn.classList.toggle("active", p.my_reaction === "👍");
+              likeCount.textContent = String(p.likes_count);
+              dislikeBtn.classList.toggle("active", p.my_reaction === "👎");
+              dislikeCount.textContent = String(p.dislikes_count);
+            }} catch (err) {{ showToast(err.message); }}
+          }});
+
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = `reel-act-btn ${{p.is_saved ? "active" : ""}}`;
+          saveBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("bookmark", "ic")}}</span><span>${{p.saves_count || 0}}</span>`;
+          const saveCount = saveBtn.querySelector("span:last-child");
+          saveBtn.addEventListener("click", async (e) => {{
+            e.stopPropagation();
+            try {{
+              const res = await apiFetch(`/api/albums/${{encodeURIComponent(p.album_code)}}/save`, {{ method: "POST" }});
+              p.is_saved = res.is_saved;
+              p.saves_count = res.saves_count;
+              state.albumCache.delete(p.album_code);
+              saveBtn.classList.toggle("active", p.is_saved);
+              saveCount.textContent = String(p.saves_count);
+              showToast(p.is_saved ? "Добавлено в избранное" : "Удалено из избранного");
+            }} catch (err) {{ showToast(err.message); }}
+          }});
+
+          const shareBtn = document.createElement("button");
+          shareBtn.type = "button";
+          shareBtn.className = "reel-act-btn";
+          shareBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("share", "ic")}}</span><span>Ссылка</span>`;
+          shareBtn.addEventListener("click", (e) => {{
+            e.stopPropagation();
+            shareDirectLink(p.album_code, p.photo_index, p.album_title);
+          }});
+
+          const albumBtn = document.createElement("button");
+          albumBtn.type = "button";
+          albumBtn.className = "reel-act-btn";
+          albumBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("album", "ic")}}</span><span>Альбом</span>`;
+          albumBtn.addEventListener("click", (e) => {{
+            e.stopPropagation();
+            openAlbum(p.album_code, p.photo_index);
+          }});
+
+          actions.append(likeBtn, dislikeBtn, saveBtn, shareBtn, albumBtn);
+          slide.appendChild(actions);
+
+          const meta = document.createElement("div");
+          meta.className = "reel-meta";
+          meta.innerHTML = `
+            ${{p.game ? `<div class="reel-meta-game">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(p.game)}}</div>` : ""}}
+            <div class="reel-meta-title">${{escapeHtml(p.album_title || "Скриншот")}}</div>
+            <div class="reel-meta-sub">${{escapeHtml(p.author_name || "Автор")}}${{p.description ? " · " + escapeHtml(p.description) : ""}}</div>
+          `;
+          slide.appendChild(meta);
+          frag.appendChild(slide);
+        }});
+        track.appendChild(frag);
+
+        const obs = new IntersectionObserver((entries) => {{
+          entries.forEach((entry) => {{
+            const s = entry.target;
+            const i = Number(s.dataset.reelIdx || "0");
+            const vid = s.querySelector("video");
+            if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {{
+              state.reelIdx = i;
+              $("reelCounter").textContent = `${{i + 1}} / ${{items.length}}`;
+              for (let k = Math.max(0, i - 1); k <= Math.min(items.length - 1, i + 2); k++) {{
+                const targetSlide = track.children[k];
+                if (!targetSlide) continue;
+                const mediaEl = targetSlide.querySelector("img[data-src], video[data-src]");
+                if (mediaEl && mediaEl.dataset.src) {{
+                  mediaEl.src = mediaEl.dataset.src;
+                  delete mediaEl.dataset.src;
+                }}
+              }}
+              preloadReelNeighbors(items, i);
+            }} else if (vid) {{
+              vid.pause();
+            }}
+          }});
+        }}, {{ root: track, threshold: [0.2, 0.65] }});
+
+        Array.from(track.children).forEach((s) => obs.observe(s));
+        state.reelObserver = obs;
+
+        setTimeout(() => {{
+          if (track.clientHeight) {{
+            track.scrollTo({{ top: safeStart * track.clientHeight, behavior: "instant" }});
+          }}
+          preloadReelNeighbors(items, safeStart);
+        }}, 20);
+      }}
+
+      function openReelAt(idx, customItems) {{
+        state.previousTab = state.currentView === "reel" ? state.previousTab : state.currentView;
+        switchView("reel", "Лента");
+        renderReelFeed(customItems || getFilteredPhotos(), idx);
+      }}
+
       async function refreshLists() {{
-        const data = await apiFetch("/api/feed");
-        state.feed = data.items || [];
+        const sortParam = encodeURIComponent(state.sortBy || "popular");
+        const [feedData, photosData] = await Promise.all([
+          apiFetch(`/api/feed?sort=${{sortParam}}`),
+          apiFetch(`/api/photos?sort=${{sortParam}}`),
+        ]);
+        state.feed = feedData.items || [];
+        state.photos = photosData.items || [];
+        state.albumCache.clear();
         renderFilteredFeed();
+        renderGalleryGrid();
+        if (state.currentView === "reel") {{
+          renderReelFeed(getFilteredPhotos(), state.reelIdx);
+        }}
         if (state.user) {{
           try {{
             const myData = await apiFetch("/api/my-albums");
@@ -1713,17 +2428,21 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }} else {{
           state.mine = [];
           state.saved = [];
-          $("profileStats").textContent = "Откройте приложение внутри Telegram для управления публикациями.";
+          $("profileStats").textContent = "Просмотр доступен всем. Войдите через Telegram для загрузки и редактирования.";
         }}
         renderMineView();
       }}
 
-      async function openAlbum(code) {{
-        const activeTab = document.querySelector(".tab-btn.active");
-        if (activeTab) state.previousTab = activeTab.dataset.tab || "feed";
-        const data = await apiFetch(`/api/album/${{encodeURIComponent(code)}}`);
+      async function openAlbum(code, photoIdx = 0) {{
+        if (state.currentView !== "album") state.previousTab = state.currentView || "gallery";
+        let data = state.albumCache.get(code);
+        if (!data) {{
+          data = await apiFetch(`/api/album/${{encodeURIComponent(code)}}`);
+          state.albumCache.set(code, data);
+        }}
         state.currentAlbum = data;
-        state.currentPhotoIdx = 0;
+        const maxIdx = Math.max(0, (data.photos || []).filter((p) => p.media_type !== "audio").length - 1);
+        state.currentPhotoIdx = Math.max(0, Math.min(Number(photoIdx) || 0, maxIdx));
         state.replyToId = "";
         $("replyBanner").classList.remove("open");
         switchView("album", data.title || "Альбом");
@@ -1898,6 +2617,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }});
         const photos = visuals;
 
+        if (album.game) {{
+          $("albumGameBadge").style.display = "inline-flex";
+          $("albumGameBadge").innerHTML = `${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(album.game)}}`;
+        }} else {{
+          $("albumGameBadge").style.display = "none";
+        }}
         $("albumTitle").textContent = album.title || (photos.length > 1 ? "Альбом" : "Фотография");
         if (album.description) {{
           $("albumDesc").style.display = "block";
@@ -2125,6 +2850,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           sv.pause();
         }}
         $("lightbox").classList.add("open");
+        syncTelegramBackButton();
         document.body.classList.add("lightbox-open");
         setTimeout(() => {{
           if (lt.clientWidth) lt.scrollTo({{ left: state.currentPhotoIdx * lt.clientWidth, behavior: "instant" }});
@@ -2154,6 +2880,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
         lt.querySelectorAll("video").forEach((v) => v.pause());
         $("lightbox").classList.remove("open");
+        syncTelegramBackButton();
         document.body.classList.remove("lightbox-open");
         const tgApp = getTelegramWebApp();
         if (tgApp) {{
@@ -2195,27 +2922,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         else if (e.key === "ArrowRight") nextPhoto();
         else if (e.key === "Escape") closeLightbox();
       }});
-      $("albumStage").addEventListener("touchend", (e) => {{
-        if (e.changedTouches.length !== 1 || !state.currentAlbum) return;
-        const dx = e.changedTouches[0].clientX - touchX;
-        if (dx < -40 && state.currentPhotoIdx < state.currentAlbum.photos.length - 1) {{
-          state.currentPhotoIdx++; renderAlbumPage();
-        }} else if (dx > 40 && state.currentPhotoIdx > 0) {{
-          state.currentPhotoIdx--; renderAlbumPage();
-        }}
-      }}, {{ passive: true }});
+
 
 
 
       $("shareAlbumBtn").addEventListener("click", async () => {{
         if (!state.currentAlbum) return;
-        const shareUrl = `${{window.location.origin}}/app?startapp=${{state.currentAlbum.code}}`;
-        try {{
-          await navigator.clipboard.writeText(shareUrl);
-          showToast("Ссылка на альбом скопирована");
-        }} catch (_) {{
-          showToast(shareUrl);
-        }}
+        await shareDirectLink(state.currentAlbum.code, state.currentPhotoIdx, state.currentAlbum.title);
       }});
 
 
@@ -2300,7 +3013,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           tile.innerHTML = `
             ${{tileMedia}}
             <button type="button" class="card-delete-x" style="width:24px;height:24px;top:4px;right:4px;" title="Удалить">${{iconSvg("close", "ic ic-sm")}}</button>
+            <button type="button" class="move-photo-btn" title="Переместить в другой альбом">${{iconSvg("move", "ic ic-sm")}}</button>
           `;
+          tile.querySelector(".move-photo-btn").addEventListener("click", () => {{
+            openMovePhotoModal(idx);
+          }});
           tile.querySelector(".card-delete-x").addEventListener("click", () => {{
             const msg = album.photos.length === 1
               ? "Это последнее фото — будет удалён весь пост."
@@ -2330,6 +3047,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       $("editAlbumBtn").addEventListener("click", () => {{
         if (!state.currentAlbum) return;
         $("editTitleInput").value = state.currentAlbum.title || "";
+        $("editGameInput").value = state.currentAlbum.game || "";
         $("editDescInput").value = state.currentAlbum.description || "";
         $("editVisibilitySelect").value = state.currentAlbum.visibility || "public";
         $("editAllowDownload").checked = state.currentAlbum.allow_download !== false;
@@ -2389,13 +3107,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             headers: {{ "Content-Type": "application/json" }},
             body: JSON.stringify({{
               title: $("editTitleInput").value,
+              game: $("editGameInput").value,
               description: $("editDescInput").value,
               visibility: $("editVisibilitySelect").value,
               allow_download: $("editAllowDownload").checked,
             }}),
           }});
           state.currentAlbum.title = updated.title;
+          state.currentAlbum.game = updated.game || "";
           state.currentAlbum.description = updated.description;
+          state.albumCache.delete(state.currentAlbum.code);
           state.currentAlbum.visibility = updated.visibility;
           state.currentAlbum.allow_download = updated.allow_download;
           $("editModal").classList.remove("open");
@@ -2513,6 +3234,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         state.coverFile = null;
         state.coverPreviewUrl = "";
         $("uploadTitle").value = "";
+        $("uploadGame").value = "";
         $("uploadDesc").value = "";
         $("coverFileInput").value = "";
         renderCoverPreview();
@@ -2521,7 +3243,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
       $("cancelUploadBtn").addEventListener("click", () => {{
         resetUploadForm();
-        switchView("feed", "Галерея");
+        switchView("gallery", "Галерея");
       }});
 
       $("publishBtn").addEventListener("click", async () => {{
@@ -2539,6 +3261,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
           const fd = new FormData();
           fd.append("title", $("uploadTitle").value.trim());
+          fd.append("game", $("uploadGame").value.trim());
           fd.append("description", $("uploadDesc").value.trim());
           fd.append("cover_index", "0");
           fd.append("visibility", state.uploadVisibility);
@@ -2613,33 +3336,164 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
       }});
 
+      function openMovePhotoModal(photoIdx) {{
+        if (!state.currentAlbum) return;
+        const others = (state.mine || []).filter((a) => a.code !== state.currentAlbum.code);
+        const list = $("movePhotoList");
+        list.innerHTML = "";
+        if (!others.length) {{
+          list.innerHTML = `<div style="font-size:13.5px;color:var(--muted);padding:8px 0;">У вас пока нет других альбомов. Создайте второй альбом, чтобы перемещать фото.</div>`;
+        }} else {{
+          others.forEach((a) => {{
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "move-album-opt";
+            b.innerHTML = `<span>${{escapeHtml(a.title || "Альбом")}}</span><span style="color:var(--muted);font-size:12px;">${{a.count}} фото</span>`;
+            b.addEventListener("click", async () => {{
+              try {{
+                const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/move-photo`, {{
+                  method: "POST",
+                  headers: {{ "Content-Type": "application/json" }},
+                  body: JSON.stringify({{ photo_index: photoIdx, target_code: a.code }}),
+                }});
+                $("movePhotoModal").classList.remove("open");
+                state.albumCache.clear();
+                showToast(`Перемещено в «${{a.title || "Альбом"}}»`);
+                await refreshLists();
+                if (res.source_deleted) {{
+                  $("editModal").classList.remove("open");
+                  await openAlbum(a.code, 0);
+                }} else {{
+                  state.currentAlbum = res.source_album;
+                  state.currentPhotoIdx = Math.min(state.currentPhotoIdx, Math.max(0, (res.source_album.photos || []).length - 1));
+                  renderEditPhotosGrid();
+                  renderAlbumPage();
+                }}
+              }} catch (err) {{
+                showToast(err.message);
+              }}
+            }});
+            list.appendChild(b);
+          }});
+        }}
+        $("movePhotoModal").classList.add("open");
+      }}
+      $("movePhotoCancelBtn").addEventListener("click", () => $("movePhotoModal").classList.remove("open"));
+
+      $("gallerySearchInput").addEventListener("input", (e) => {{
+        state.searchQuery = e.target.value || "";
+        $("feedSearch").value = state.searchQuery;
+        renderGalleryGrid();
+        renderFilteredFeed();
+      }});
+      $("feedSearch").addEventListener("input", (e) => {{
+        state.searchQuery = e.target.value || "";
+        $("gallerySearchInput").value = state.searchQuery;
+        renderGalleryGrid();
+      }});
+
+      document.querySelectorAll(".sort-chip").forEach((chip) => {{
+        chip.addEventListener("click", async () => {{
+          const s = chip.dataset.sort || "popular";
+          state.sortBy = s;
+          document.querySelectorAll(".sort-chip").forEach((c) => c.classList.toggle("active", c.dataset.sort === s));
+          await refreshLists();
+        }});
+      }});
+
+      function handleBackNavigation() {{
+        if ($("lightbox").classList.contains("open")) {{
+          closeLightbox();
+          syncTelegramBackButton();
+          return;
+        }}
+        const titles = {{
+          gallery: "Галерея",
+          reel: "Лента",
+          feed: "Альбомы",
+          upload: "Новый альбом",
+          mine: "Мои публикации",
+        }};
+        const back = titles[state.previousTab] ? state.previousTab : "gallery";
+        switchView(back, titles[back] || "Галерея");
+      }}
+
+      $("reelBackBtn").addEventListener("click", () => switchView("gallery", "Галерея"));
+      $("headerBackBtn").addEventListener("click", handleBackNavigation);
+
       document.querySelectorAll(".tab-btn").forEach((btn) => {{
         btn.addEventListener("click", () => {{
           const tab = btn.dataset.tab;
           const titles = {{
-            feed: "Галерея",
+            gallery: "Галерея",
+            reel: "Лента",
+            feed: "Альбомы",
             upload: "Новый альбом",
             mine: "Мои публикации",
-            profile: "Профиль",
           }};
+          if (tab === "reel") {{
+            openReelAt(state.reelIdx || 0, getFilteredPhotos());
+            return;
+          }}
           switchView(tab, titles[tab] || "Галерея");
         }});
       }});
-      $("userChip").addEventListener("click", () => switchView("profile", "Профиль"));
-      $("headerBackBtn").addEventListener("click", () => {{
-        const back = state.previousTab === "mine" ? "mine" : "feed";
-        switchView(back, back === "mine" ? "Мои публикации" : "Галерея");
+      $("userChip").addEventListener("click", () => {{
+        if (state.currentView !== "profile") state.previousTab = state.currentView;
+        switchView("profile", "Профиль");
       }});
 
       async function boot() {{
-        await loadAuthAndFeed();
         const tgApp = getTelegramWebApp();
+        if (tgApp && tgApp.BackButton && typeof tgApp.BackButton.onClick === "function") {{
+          try {{ tgApp.BackButton.onClick(handleBackNavigation); }} catch (_) {{}}
+        }}
+        await loadAuthAndFeed();
         const urlParams = new URLSearchParams(window.location.search);
-        const startParam = (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.start_param)
+        const rawStart = (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.start_param)
           || urlParams.get("startapp")
+          || urlParams.get("album")
           || INITIAL_CODE;
-        if (startParam) {{
-          try {{ await openAlbum(startParam); }} catch (_) {{}}
+        const urlPhoto = urlParams.get("photo");
+        if (rawStart) {{
+          let targetCode = rawStart;
+          let targetPhoto = urlPhoto !== null ? parseInt(urlPhoto, 10) : -1;
+          const pMatch = /^(.+)_p(\d+)$/.exec(rawStart);
+          if (pMatch) {{
+            targetCode = pMatch[1];
+            targetPhoto = parseInt(pMatch[2], 10);
+          }}
+          try {{
+            if (targetPhoto >= 0) {{
+              const album = await apiFetch(`/api/album/${{encodeURIComponent(targetCode)}}`);
+              state.albumCache.set(targetCode, album);
+              const visuals = (album.photos || [])
+                .map((p, i) => ({{
+                  id: `${{album.code}}:${{i}}`,
+                  album_code: album.code,
+                  photo_index: i,
+                  album_title: album.title,
+                  game: album.game || "",
+                  description: album.description || "",
+                  author_name: album.author_name || "Автор",
+                  url: p.url,
+                  original_url: p.original_url,
+                  media_type: p.media_type,
+                  allow_download: album.allow_download,
+                  likes_count: (album.reaction_counts && album.reaction_counts["👍"]) || 0,
+                  dislikes_count: (album.reaction_counts && album.reaction_counts["👎"]) || 0,
+                  saves_count: album.saves_count || 0,
+                  my_reaction: album.my_reaction || "",
+                  is_saved: Boolean(album.is_saved),
+                }}))
+                .filter((p) => p.media_type !== "audio");
+              if (visuals.length) {{
+                openReelAt(Math.min(targetPhoto, visuals.length - 1), visuals);
+                return;
+              }}
+            }}
+            await openAlbum(targetCode, Math.max(0, targetPhoto));
+          }} catch (_) {{}}
         }}
       }}
 

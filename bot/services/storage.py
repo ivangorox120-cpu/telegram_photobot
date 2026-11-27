@@ -227,6 +227,7 @@ class PublicationRecord:
     items: list[MediaItem] = field(default_factory=list)
     title: str = ""
     description: str = ""
+    game: str = ""
     author_name: str = ""
     cover_index: int = 0
     cover_item: MediaItem | None = None
@@ -263,6 +264,7 @@ class PublicationRecord:
             "caption": self.caption,
             "title": self.title,
             "description": self.description,
+            "game": self.game,
             "author_name": self.author_name,
             "cover_index": self.cover_index,
             "cover_item": self.cover_item.to_dict() if self.cover_item else None,
@@ -301,6 +303,7 @@ class PublicationRecord:
             caption=str(data.get("caption", "")),
             title=str(data.get("title", data.get("caption", ""))),
             description=str(data.get("description", "")),
+            game=str(data.get("game", "")),
             author_name=str(data.get("author_name", "")),
             cover_index=int(data.get("cover_index", 0)),
             cover_item=cover_item,
@@ -675,6 +678,7 @@ class TelegramChannelStorage:
         *,
         title: str = "",
         description: str = "",
+        game: str = "",
         cover_index: int = 0,
         custom_cover: tuple[str, bytes, str] | None = None,
         allow_download: bool = True,
@@ -780,6 +784,7 @@ class TelegramChannelStorage:
             caption=clean_title,
             title=clean_title,
             description=description.strip()[:900],
+            game=game.strip()[:80],
             author_name=profile.display_name,
             cover_index=max(0, min(cover_index, len(saved_items) - 1)),
             cover_item=cover_item,
@@ -858,13 +863,60 @@ class TelegramChannelStorage:
             await self._persist_index_unlocked(bot)
             return rec
 
-    async def list_public_publications(self, bot: Bot) -> list[PublicationRecord]:
-        """Возвращает только публичные альбомы, отсортированные по популярности (лайки/сохранения/комментарии)."""
+    async def list_public_publications(self, bot: Bot, *, sort: str = "popular") -> list[PublicationRecord]:
+        """Возвращает публичные альбомы с сортировкой (popular | newest | most_photos)."""
         await self.ensure_loaded(bot)
         async with self._lock:
             records = [r for r in self._by_code.values() if r.visibility == "public"]
-        records.sort(key=lambda r: (r.popularity_score(), r.created_at), reverse=True)
+        if sort == "newest":
+            records.sort(key=lambda r: r.created_at, reverse=True)
+        elif sort == "most_photos":
+            records.sort(key=lambda r: (len(r.items), r.created_at), reverse=True)
+        else:
+            records.sort(key=lambda r: (r.popularity_score(), r.created_at), reverse=True)
         return records
+
+    async def list_public_photos(
+        self, bot: Bot, *, sort: str = "popular", viewer_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Возвращает плоскую ленту визуальных скриншотов/видео для режимов Галерея и вертикальной Ленты."""
+        records = await self.list_public_publications(bot, sort=sort)
+        flat: list[dict[str, Any]] = []
+        for rec in records:
+            counts = rec.reaction_counts()
+            my_reaction = rec.reactions.get(str(viewer_id), "") if viewer_id else ""
+            is_saved = bool(viewer_id and viewer_id in rec.saves)
+            visual_total = sum(1 for it in rec.items if it.media_type in {"photo", "video"})
+            for idx, item in enumerate(rec.items):
+                if item.media_type not in {"photo", "video"}:
+                    continue
+                flat.append(
+                    {
+                        "id": f"{rec.code}:{idx}",
+                        "album_code": rec.code,
+                        "photo_index": idx,
+                        "album_title": rec.effective_title(),
+                        "game": rec.game,
+                        "description": rec.description,
+                        "author_name": rec.author_name or "Автор",
+                        "owner_id": rec.owner_id,
+                        "created_at": rec.created_at,
+                        "url": f"/media/{rec.code}/{idx}",
+                        "original_url": f"/media/{rec.code}/{idx}?download=1" if rec.allow_download else "",
+                        "media_type": item.media_type,
+                        "mime_type": item.mime_type,
+                        "allow_download": rec.allow_download,
+                        "album_count": visual_total or len(rec.items),
+                        "likes_count": counts.get("👍", 0),
+                        "dislikes_count": counts.get("👎", 0),
+                        "saves_count": len(rec.saves),
+                        "comments_count": len(rec.comments),
+                        "my_reaction": my_reaction,
+                        "is_saved": is_saved,
+                        "score": rec.popularity_score(),
+                    }
+                )
+        return flat
 
     async def list_all_publications(self, bot: Bot) -> list[PublicationRecord]:
         return await self.list_public_publications(bot)
@@ -907,6 +959,7 @@ class TelegramChannelStorage:
         *,
         title: str | None = None,
         description: str | None = None,
+        game: str | None = None,
         cover_index: int | None = None,
         allow_download: bool | None = None,
         visibility: str | None = None,
@@ -924,6 +977,8 @@ class TelegramChannelStorage:
                 rec.caption = rec.title
             if description is not None:
                 rec.description = description.strip()[:900]
+            if game is not None:
+                rec.game = game.strip()[:80]
             if cover_index is not None and rec.items:
                 rec.cover_index = max(0, min(cover_index, len(rec.items) - 1))
                 rec.cover_item = None
@@ -976,6 +1031,55 @@ class TelegramChannelStorage:
                 rec.cover_index = 0
             await self._persist_index_unlocked(bot)
             return False, rec
+
+    async def move_photo_between_publications(
+        self,
+        bot: Bot,
+        user_id: int,
+        source_code: str,
+        photo_index: int,
+        target_code: str,
+    ) -> tuple[bool, PublicationRecord | None, PublicationRecord]:
+        """Перемещает фото/видео из одного альбома пользователя в другой без дублирования сообщений в Telegram."""
+        if source_code == target_code:
+            raise ValidationError("Выберите другой альбом для перемещения.")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            src = self._by_code.get(source_code)
+            dst = self._by_code.get(target_code)
+            if src is None or dst is None:
+                raise StorageError("Альбом не найден.")
+            if src.owner_id != user_id or dst.owner_id != user_id:
+                raise PermissionDeniedError("Можно перемещать фотографии только между своими альбомами.")
+            if photo_index < 0 or photo_index >= len(src.items):
+                raise ValidationError("Некорректный индекс фотографии.")
+
+            moved_item = src.items.pop(photo_index)
+            moved_mid = moved_item.msg_id or (src.msg_ids[photo_index] if photo_index < len(src.msg_ids) else 0)
+            if moved_mid and moved_mid in src.msg_ids:
+                src.msg_ids.remove(moved_mid)
+
+            dst.items.append(moved_item)
+            if moved_mid and moved_mid not in dst.msg_ids:
+                dst.msg_ids.append(moved_mid)
+            dst.count = len(dst.items)
+            dst.kind = "album" if dst.count > 1 else "photo"
+
+            source_deleted = False
+            if not src.items:
+                self._users[str(user_id)] = [r for r in self._users.get(str(user_id), []) if r.code != source_code]
+                self._by_code.pop(source_code, None)
+                source_deleted = True
+                src_out: PublicationRecord | None = None
+            else:
+                src.count = len(src.items)
+                src.kind = "album" if src.count > 1 else "photo"
+                if src.cover_index >= src.count:
+                    src.cover_index = 0
+                src_out = src
+
+            await self._persist_index_unlocked(bot)
+            return source_deleted, src_out, dst
 
     async def delete_user_publication(self, bot: Bot, user_id: int, code: str) -> bool:
         await self.ensure_loaded(bot)
