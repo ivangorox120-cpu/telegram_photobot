@@ -1239,7 +1239,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     }}
     .reel-topbar {{
       position: absolute;
-      top: calc(10px + env(safe-area-inset-top));
+      top: calc(12px + env(safe-area-inset-top) + var(--tg-content-safe-area-inset-top, 0px));
       left: 12px;
       right: 12px;
       z-index: 12;
@@ -1549,9 +1549,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     <section id="viewAlbum" class="view">
       <div id="albumStage" class="album-stage">
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
-        <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;" aria-label="Назад">{ic_arrow_left}</button>
+        <button id="stagePrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
-        <button id="stageNext" class="stage-nav stage-next" style="z-index:10;" aria-label="Вперёд">{ic_arrow_right}</button>
+        <button id="stageNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
       <div id="stageDots" class="dots-bar"></div>
       <div id="albumThumbs" class="thumbs-row"></div>
@@ -1622,7 +1622,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v17</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v19</div>
       </div>
     </section>
   </main>
@@ -1636,7 +1636,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
   </nav>
 
   <!-- Перемещение фото в другой альбом -->
-  <div id="movePhotoModal" class="modal-backdrop">
+  <div id="movePhotoModal" class="modal-backdrop" style="z-index:140;">
     <div class="modal-card">
       <h3 style="margin:0;font-size:17px;">Переместить в альбом</h3>
       <div id="movePhotoList" style="display:flex;flex-direction:column;gap:8px;max-height:50dvh;overflow-y:auto;"></div>
@@ -1647,7 +1647,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
   </div>
 
   <!-- Подтверждение удаления -->
-  <div id="confirmModal" class="modal-backdrop">
+  <div id="confirmModal" class="modal-backdrop" style="z-index:160;">
     <div class="modal-card">
       <h3 id="confirmTitle" style="margin:0;font-size:17px;">Удалить?</h3>
       <div id="confirmText" style="font-size:14px;color:var(--muted);"></div>
@@ -1708,9 +1708,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
   <div id="lightbox" class="lightbox">
     <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
     <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;z-index:130;" aria-label="Закрыть">{ic_close}</button>
-    <button id="lightboxPrev" class="stage-nav stage-prev" style="z-index:130;" aria-label="Назад">{ic_arrow_left}</button>
+    <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
     <div id="lightboxTrack" class="carousel-track"></div>
-    <button id="lightboxNext" class="stage-nav stage-next" style="z-index:130;" aria-label="Вперёд">{ic_arrow_right}</button>
+    <button id="lightboxNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
   </div>
 
     <!-- Модальное окно уведомлений -->
@@ -2246,10 +2246,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
               p.dislikes_count = (updated.reaction_counts && updated.reaction_counts["👎"]) || 0;
               p.my_reaction = updated.my_reaction || "";
               state.albumCache.delete(p.album_code);
-              likeBtn.classList.toggle("active", p.my_reaction === "👍");
-              likeCount.textContent = String(p.likes_count);
-              dislikeBtn.classList.toggle("active", p.my_reaction === "👎");
-              dislikeCount.textContent = String(p.dislikes_count);
+
             }} catch (err) {{
               showToast(err.message);
             }}
@@ -2278,64 +2275,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           const actions = document.createElement("div");
           actions.className = "reel-actions";
 
-          const likeBtn = document.createElement("button");
-          likeBtn.type = "button";
-          likeBtn.className = `reel-act-btn ${{p.my_reaction === "👍" ? "active" : ""}}`;
-          likeBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("thumb-up", "ic")}}</span><span>${{p.likes_count || 0}}</span>`;
-          const likeCount = likeBtn.querySelector("span:last-child");
-          likeBtn.addEventListener("click", (e) => {{ e.stopPropagation(); triggerLike(); }});
-
-          const dislikeBtn = document.createElement("button");
-          dislikeBtn.type = "button";
-          dislikeBtn.className = `reel-act-btn ${{p.my_reaction === "👎" ? "active" : ""}}`;
-          dislikeBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("thumb-down", "ic")}}</span><span>${{p.dislikes_count || 0}}</span>`;
-          const dislikeCount = dislikeBtn.querySelector("span:last-child");
-          dislikeBtn.addEventListener("click", async (e) => {{
-            e.stopPropagation();
-            try {{
-              const updated = await apiFetch(`/api/albums/${{encodeURIComponent(p.album_code)}}/react`, {{
-                method: "POST",
-                headers: {{ "Content-Type": "application/json" }},
-                body: JSON.stringify({{ emoji: "👎" }}),
-              }});
-              p.likes_count = (updated.reaction_counts && updated.reaction_counts["👍"]) || 0;
-              p.dislikes_count = (updated.reaction_counts && updated.reaction_counts["👎"]) || 0;
-              p.my_reaction = updated.my_reaction || "";
-              state.albumCache.delete(p.album_code);
-              likeBtn.classList.toggle("active", p.my_reaction === "👍");
-              likeCount.textContent = String(p.likes_count);
-              dislikeBtn.classList.toggle("active", p.my_reaction === "👎");
-              dislikeCount.textContent = String(p.dislikes_count);
-            }} catch (err) {{ showToast(err.message); }}
-          }});
-
-          const saveBtn = document.createElement("button");
-          saveBtn.type = "button";
-          saveBtn.className = `reel-act-btn ${{p.is_saved ? "active" : ""}}`;
-          saveBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("bookmark", "ic")}}</span><span>${{p.saves_count || 0}}</span>`;
-          const saveCount = saveBtn.querySelector("span:last-child");
-          saveBtn.addEventListener("click", async (e) => {{
-            e.stopPropagation();
-            try {{
-              const res = await apiFetch(`/api/albums/${{encodeURIComponent(p.album_code)}}/save`, {{ method: "POST" }});
-              p.is_saved = res.is_saved;
-              p.saves_count = res.saves_count;
-              state.albumCache.delete(p.album_code);
-              saveBtn.classList.toggle("active", p.is_saved);
-              saveCount.textContent = String(p.saves_count);
-              showToast(p.is_saved ? "Добавлено в избранное" : "Удалено из избранного");
-            }} catch (err) {{ showToast(err.message); }}
-          }});
-
-          const shareBtn = document.createElement("button");
-          shareBtn.type = "button";
-          shareBtn.className = "reel-act-btn";
-          shareBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("share", "ic")}}</span><span>Ссылка</span>`;
-          shareBtn.addEventListener("click", (e) => {{
-            e.stopPropagation();
-            shareDirectLink(p.album_code, p.photo_index, p.album_title);
-          }});
-
           const albumBtn = document.createElement("button");
           albumBtn.type = "button";
           albumBtn.className = "reel-act-btn";
@@ -2345,7 +2284,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             openAlbum(p.album_code, p.photo_index);
           }});
 
-          actions.append(likeBtn, dislikeBtn, saveBtn, shareBtn, albumBtn);
+          actions.append(albumBtn);
           slide.appendChild(actions);
 
           const meta = document.createElement("div");
@@ -2399,6 +2338,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         state.previousTab = state.currentView === "reel" ? state.previousTab : state.currentView;
         switchView("reel", "Лента");
         renderReelFeed(customItems || getFilteredPhotos(), idx);
+        const tgApp = getTelegramWebApp();
+        if (tgApp && window.innerWidth > window.innerHeight) {{
+          try {{ tgApp.expand(); }} catch (_) {{}}
+          try {{
+            if (typeof tgApp.requestFullscreen === "function" && !tgApp.isFullscreen) {{
+              tgApp.requestFullscreen();
+            }}
+          }} catch (_) {{}}
+        }}
       }}
 
       async function refreshLists() {{
@@ -2583,10 +2531,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           $("openOriginalBtn").style.display = canDownload ? "inline-flex" : "none";
           $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
           const navDisp = visuals.length > 1 ? "inline-flex" : "none";
-          $("stagePrev").style.display = navDisp;
-          $("stageNext").style.display = navDisp;
-          $("lightboxPrev").style.display = navDisp;
-          $("lightboxNext").style.display = navDisp;
+          $("stagePrev").style.display = "none";
+          $("stageNext").style.display = "none";
+          $("lightboxPrev").style.display = "none";
+          $("lightboxNext").style.display = "none";
 
           updateActiveSlideUI(state.currentPhotoIdx);
           stageTrack.scrollTo({{ left: state.currentPhotoIdx * stageTrack.clientWidth, behavior: "instant" }});
@@ -2838,36 +2786,30 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
       function openLightbox() {{
         if (!state.currentAlbum || !state.currentAlbum.photos.length) return;
-        const st = $("stageTrack");
-        const lt = $("lightboxTrack");
-        const sv = st.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-        const lv = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-        let wasPlaying = false;
-        let savedTime = 0;
-        if (sv) {{
-          wasPlaying = !sv.paused;
-          savedTime = sv.currentTime || 0;
-          sv.pause();
-        }}
-        $("lightbox").classList.add("open");
-        syncTelegramBackButton();
-        document.body.classList.add("lightbox-open");
-        setTimeout(() => {{
-          if (lt.clientWidth) lt.scrollTo({{ left: state.currentPhotoIdx * lt.clientWidth, behavior: "instant" }});
-          if (lv) {{
-            try {{ if (savedTime > 0) lv.currentTime = savedTime; }} catch (_) {{}}
-            if (wasPlaying) lv.play().catch(() => {{}});
-          }}
-        }}, 25);
-        const tgApp = getTelegramWebApp();
-        if (tgApp) {{
-          try {{ tgApp.expand(); }} catch (_) {{}}
-          try {{
-            if (typeof tgApp.requestFullscreen === "function" && !tgApp.isFullscreen) {{
-              tgApp.requestFullscreen();
-            }}
-          }} catch (_) {{}}
-        }}
+        const album = state.currentAlbum;
+        $("stageTrack").querySelectorAll("video").forEach((v) => v.pause());
+        const visuals = (album.photos || [])
+          .map((p, i) => ({{
+            id: `${{album.code}}:${{i}}`,
+            album_code: album.code,
+            photo_index: i,
+            album_title: album.title || "",
+            game: album.game || "",
+            description: album.description || "",
+            author_name: album.author_name || "Автор",
+            url: p.url,
+            original_url: p.original_url,
+            media_type: p.media_type,
+            allow_download: album.allow_download,
+            likes_count: (album.reaction_counts && album.reaction_counts["👍"]) || 0,
+            dislikes_count: (album.reaction_counts && album.reaction_counts["👎"]) || 0,
+            saves_count: album.saves_count || 0,
+            my_reaction: album.my_reaction || "",
+            is_saved: Boolean(album.is_saved),
+          }}))
+          .filter((p) => p.media_type !== "audio");
+        if (!visuals.length) return;
+        openReelAt(Math.max(0, Math.min(state.currentPhotoIdx, visuals.length - 1)), visuals);
       }}
 
       function closeLightbox() {{
@@ -3329,10 +3271,22 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       }});
       $("confirmOkBtn").addEventListener("click", async () => {{
         const fn = state.confirmAction;
-        $("confirmModal").classList.remove("open");
+        const okBtn = $("confirmOkBtn");
         state.confirmAction = null;
         if (fn) {{
-          try {{ await fn(); }} catch (err) {{ showToast(err.message); }}
+          okBtn.disabled = true;
+          okBtn.textContent = "Удаление…";
+          try {{
+            await fn();
+          }} catch (err) {{
+            showToast(err.message);
+          }} finally {{
+            okBtn.disabled = false;
+            okBtn.textContent = "Удалить";
+            $("confirmModal").classList.remove("open");
+          }}
+        }} else {{
+          $("confirmModal").classList.remove("open");
         }}
       }});
 

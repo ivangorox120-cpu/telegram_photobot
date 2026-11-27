@@ -691,8 +691,8 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
         from bot.services.storage import TelegramChannelStorage, UserProfile
         from bot.web.miniapp import render_miniapp_html
 
-        bot = FakeChannelBot()
-        storage = TelegramChannelStorage(channel_id=-10012345, link_secret="sec_v17")
+        bot = _FakeBot(-10012345)
+        storage = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec_v17")
         user = UserProfile(id=501, display_name="Gamer", username="gamer")
 
         rec1 = await storage.publish_uploaded_files(
@@ -757,6 +757,6 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v17",
+            "Версия: v19",
         ]:
             self.assertIn(token, html_doc)
