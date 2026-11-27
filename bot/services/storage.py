@@ -68,21 +68,22 @@ class UserProfile:
         )
 
 
-def _extract_sent_file_ids(sent_msg: Any) -> tuple[str, str]:
-    """Извлекает (file_id, file_unique_id) независимо от того, во что Telegram
-    автоматически преобразовал файл (document, video, audio, animation, voice, photo)."""
-    for attr in ("document", "video", "audio", "animation", "voice"):
-        media = getattr(sent_msg, attr, None)
-        if media is not None and getattr(media, "file_id", None):
-            fid = str(media.file_id)
-            fuid = str(getattr(media, "file_unique_id", fid) or fid)
-            return fid, fuid
-    photos = getattr(sent_msg, "photo", None)
+def _extract_sent_file_ids(sent: Any) -> tuple[str, str]:
+    """Извлекает (file_id, file_unique_id) из любого типа ответа Telegram (document/video/audio/sticker/animation/voice/photo)."""
+    for attr in ("document", "video", "audio", "animation", "sticker", "voice", "video_note"):
+        obj = getattr(sent, attr, None)
+        if obj is not None:
+            fid = getattr(obj, "file_id", "") or ""
+            fuid = getattr(obj, "file_unique_id", "") or ""
+            if fid:
+                return fid, fuid
+    photos = getattr(sent, "photo", None)
     if photos:
         best = photos[-1]
-        fid = str(best.file_id)
-        fuid = str(getattr(best, "file_unique_id", fid) or fid)
-        return fid, fuid
+        fid = getattr(best, "file_id", "") or ""
+        fuid = getattr(best, "file_unique_id", "") or ""
+        if fid:
+            return fid, fuid
     return "", ""
 
 
