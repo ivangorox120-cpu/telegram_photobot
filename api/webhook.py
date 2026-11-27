@@ -243,6 +243,15 @@ class _AsyncRuntime:
 
         asyncio.run_coroutine_threadsafe(_send(), loop)
 
+    def warm_media_cache(self, items: list[Any], files: list[tuple[str, bytes, str]]) -> None:
+        """Сразу кладёт только что загруженные файлы в LRU-кэш, чтобы не качать их обратно из Telegram."""
+        for item, (_, raw_bytes, mime_type) in zip(items, files):
+            if item.file_id and len(raw_bytes) <= 20 * 1024 * 1024:
+                self._media_bytes_cache[item.file_id] = (raw_bytes, mime_type or item.mime_type or "image/jpeg")
+                self._media_bytes_cache.move_to_end(item.file_id)
+                while len(self._media_bytes_cache) > 8:
+                    self._media_bytes_cache.popitem(last=False)
+
     def fetch_media_bytes(
         self, code: str, key: str, *, download: bool = False, viewer_id: int | None = None
     ) -> tuple[bytes, str] | None:
@@ -347,7 +356,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
         self.end_headers()
         self.wfile.write(body)
 
@@ -367,10 +378,12 @@ class handler(BaseHTTPRequestHandler):
         elif isinstance(exc, (ValidationError, PublicationLimitError)):
             self._send_json(400, {"ok": False, "error": str(exc)})
         elif isinstance(exc, StorageError):
-            self._send_json(404, {"ok": False, "error": str(exc)})
+            self._send_json(400, {"ok": False, "error": str(exc)})
+        elif isinstance(exc, TimeoutError):
+            self._send_json(504, {"ok": False, "error": "Telegram долго отвечает. Попробуйте загрузить меньше файлов за раз."})
         else:
             logger.exception("API error: %s", exc)
-            self._send_json(500, {"ok": False, "error": "Внутренняя ошибка сервера."})
+            self._send_json(500, {"ok": False, "error": f"Ошибка сервера ({type(exc).__name__}). Попробуйте ещё раз."})
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
@@ -583,6 +596,10 @@ class handler(BaseHTTPRequestHandler):
                 photo_files: list[tuple[str, bytes, str]] = []
                 custom_cover: tuple[str, bytes, str] | None = None
                 for field_name, fname, data, mime in files:
+                    ext = Path(fname).suffix.lower()
+                    if mime.lower() in ("", "application/octet-stream"):
+                        ext_map = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".m4v": "video/mp4", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+                        mime = ext_map.get(ext, mime)
                     if not (mime.lower() in ALLOWED_UPLOAD_MIMES or mime.lower().startswith(("image/", "video/", "audio/"))):
                         raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
                     if field_name == "cover":
@@ -606,8 +623,9 @@ class handler(BaseHTTPRequestHandler):
                         allow_download=allow_dl,
                         visibility=vis,
                     ),
-                    timeout=60.0,
+                    timeout=180.0,
                 )
+                _RUNTIME.warm_media_cache(rec.items, photo_files)
                 self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
@@ -621,14 +639,19 @@ class handler(BaseHTTPRequestHandler):
                 _, files = _parse_multipart(content_type, raw_body)
                 photo_files: list[tuple[str, bytes, str]] = []
                 for field_name, fname, data, mime in files:
+                    ext = Path(fname).suffix.lower()
+                    if mime.lower() in ("", "application/octet-stream"):
+                        ext_map = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mkv": "video/x-matroska", ".m4v": "video/mp4", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".flac": "audio/flac", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+                        mime = ext_map.get(ext, mime)
                     if not (mime.lower() in ALLOWED_UPLOAD_MIMES or mime.lower().startswith(("image/", "video/", "audio/"))):
                         raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
                     if field_name == "photos":
                         photo_files.append((fname, data, mime))
                 rec = _RUNTIME.run(
                     storage.append_uploaded_files(bot, user.id, code, photo_files),
-                    timeout=60.0,
+                    timeout=180.0,
                 )
+                _RUNTIME.warm_media_cache(rec.items[-len(photo_files):], photo_files)
                 self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 

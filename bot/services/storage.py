@@ -695,32 +695,59 @@ class TelegramChannelStorage:
         msg_ids: list[int] = []
         clean_title = title.strip()[:120]
 
-        try:
-            for idx, (filename, raw_bytes, mime_type) in enumerate(files):
-                if len(raw_bytes) > 20 * 1024 * 1024:
-                    raise ValidationError(f"Файл {filename} превышает лимит 20 МБ.")
-                sent = await bot.send_document(
-                    chat_id=self.channel_id,
-                    document=BufferedInputFile(raw_bytes, filename=filename or f"photo_{idx + 1}.jpg"),
-                    caption=clean_title if idx == 0 and clean_title else None,
-                    disable_notification=True,
-                )
+        for filename, raw_bytes, _ in files:
+            if len(raw_bytes) > 20 * 1024 * 1024:
+                raise ValidationError(f"Файл {filename} превышает лимит 20 МБ.")
+
+        sem = asyncio.Semaphore(3)
+
+        async def _send_one(idx: int, filename: str, raw_bytes: bytes, mime_type: str) -> tuple[int, MediaItem]:
+            async with sem:
+                last_exc: Exception | None = None
+                for attempt in range(2):
+                    try:
+                        sent = await bot.send_document(
+                            chat_id=self.channel_id,
+                            document=BufferedInputFile(raw_bytes, filename=filename or f"media_{idx + 1}.jpg"),
+                            caption=clean_title if idx == 0 and clean_title else None,
+                            disable_notification=True,
+                        )
+                        break
+                    except (TelegramBadRequest, TelegramForbiddenError):
+                        raise
+                    except Exception as exc:
+                        last_exc = exc
+                        retry_after = getattr(exc, "retry_after", None)
+                        if attempt == 0 and retry_after is not None:
+                            await asyncio.sleep(min(float(retry_after) + 0.5, 10.0))
+                            continue
+                        if attempt == 0:
+                            await asyncio.sleep(0.8)
+                            continue
+                        raise StorageError(f"Ошибка Telegram при загрузке {filename}: {exc}") from exc
+                else:
+                    raise StorageError(f"Ошибка Telegram при загрузке {filename}: {last_exc}")
                 fid, fuid = _extract_sent_file_ids(sent)
                 if not fid:
                     raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
-                msg_ids.append(sent.message_id)
                 safe_mime = mime_type or "image/jpeg"
-                saved_items.append(
-                    MediaItem(
-                        file_id=fid,
-                        file_unique_id=fuid,
-                        is_document=True,
-                        mime_type=safe_mime,
-                        msg_id=sent.message_id,
-                        media_type=infer_media_type(safe_mime),
-                        filename=filename or f"media_{idx + 1}",
-                    )
+                return sent.message_id, MediaItem(
+                    file_id=fid,
+                    file_unique_id=fuid,
+                    is_document=True,
+                    mime_type=safe_mime,
+                    msg_id=sent.message_id,
+                    media_type=infer_media_type(safe_mime),
+                    filename=filename or f"media_{idx + 1}",
                 )
+
+        try:
+            results = await asyncio.gather(
+                *[_send_one(idx, fn, rb, mt) for idx, (fn, rb, mt) in enumerate(files)]
+            )
+            for mid, item in results:
+                msg_ids.append(mid)
+                saved_items.append(item)
 
             cover_item: MediaItem | None = None
             if custom_cover is not None:
@@ -815,10 +842,10 @@ class TelegramChannelStorage:
                         filename=filename or f"media_{idx + 1}",
                     )
                 )
-        except ValidationError:
+        except (ValidationError, StorageError):
             raise
-        except (TelegramBadRequest, TelegramForbiddenError) as exc:
-            raise StorageError("Не удалось загрузить часть фотографий в Telegram.") from exc
+        except Exception as exc:
+            raise StorageError(f"Не удалось загрузить часть файлов в Telegram: {exc}") from exc
 
         async with self._lock:
             rec = self._by_code.get(code)

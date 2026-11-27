@@ -678,5 +678,8 @@ class TestV12VideoAndMusicUnlimited(unittest.IsolatedAsyncioTestCase):
 
         html_doc = render_miniapp_html()
         self.assertIn('accept="image/*,video/*,audio/*"', html_doc)
-        self.assertIn("stageVideo", html_doc)
+        self.assertIn("stageTrack", html_doc)
+        self.assertIn("scroll-snap-type: x mandatory", html_doc)
+        self.assertIn("upload-video-preview", html_doc)
+        self.assertIn("xhr.upload.onprogress", html_doc)
         self.assertIn("albumAudioList", html_doc)
