@@ -8,6 +8,7 @@ import html
 import io
 import json
 import logging
+from pathlib import Path
 import threading
 import time
 from email.policy import default as email_policy
