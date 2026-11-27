@@ -770,7 +770,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
       bottom: 0;
       z-index: 40;
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
       background: var(--overlay);
       backdrop-filter: blur(14px);
@@ -1195,9 +1195,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     .reel-shell {{
       position: fixed;
       inset: 0;
-      bottom: calc(64px + env(safe-area-inset-bottom));
+      bottom: 0;
       background: #000;
-      z-index: 25;
+      z-index: 60;
       display: flex;
       flex-direction: column;
     }}
@@ -1622,14 +1622,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v19</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v20</div>
       </div>
     </section>
   </main>
 
   <nav class="tabbar">
     <button class="tab-btn active" data-tab="gallery">{ic_gallery}<span>Галерея</span></button>
-    <button class="tab-btn" data-tab="reel">{ic_feed}<span>Лента</span></button>
     <button class="tab-btn" data-tab="feed">{ic_album}<span>Альбомы</span></button>
     <button class="tab-btn" data-tab="upload">{ic_plus}<span>Загрузить</span></button>
     <button class="tab-btn" data-tab="mine">{ic_bookmark}<span>Мои</span></button>
@@ -1904,6 +1903,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         const tgApp = getTelegramWebApp();
         if (!tgApp || !tgApp.BackButton) return;
         const needBack = $("lightbox").classList.contains("open")
+          || state.currentView === "reel"
           || state.currentView === "album"
           || state.currentView === "profile";
         try {{
@@ -2252,6 +2252,72 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             }}
           }};
 
+          // 2-finger pinch-to-zoom + pan for photos
+          const zoomImg = slide.querySelector("img");
+          if (zoomImg) {{
+            let scale = 1, tx = 0, ty = 0;
+            let startDist = 0, startScale = 1, startTx = 0, startTy = 0;
+            let panStartX = 0, panStartY = 0, isPinching = false, isPanning = false;
+            const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+            const applyZoom = (animate) => {{
+              zoomImg.style.transition = animate ? "transform 0.18s ease-out" : "none";
+              zoomImg.style.transform = `translate3d(${{tx}}px, ${{ty}}px, 0) scale(${{scale}})`;
+              track.style.overflowY = scale > 1.02 ? "hidden" : "auto";
+            }};
+            slide._resetZoom = () => {{
+              scale = 1; tx = 0; ty = 0;
+              applyZoom(false);
+            }};
+            const dist2 = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
+            slide.addEventListener("touchstart", (e) => {{
+              if (e.touches.length === 2) {{
+                isPinching = true;
+                isPanning = false;
+                startDist = dist2(e.touches[0], e.touches[1]) || 1;
+                startScale = scale;
+                startTx = tx;
+                startTy = ty;
+                track.style.overflowY = "hidden";
+              }} else if (e.touches.length === 1 && scale > 1.02) {{
+                isPanning = true;
+                panStartX = e.touches[0].clientX - tx;
+                panStartY = e.touches[0].clientY - ty;
+              }}
+            }}, {{ passive: true }});
+
+            slide.addEventListener("touchmove", (e) => {{
+              if (isPinching && e.touches.length === 2) {{
+                e.preventDefault();
+                const d = dist2(e.touches[0], e.touches[1]);
+                scale = clamp(startScale * (d / startDist), 1, 4);
+                const maxX = ((scale - 1) * slide.clientWidth) / 2;
+                const maxY = ((scale - 1) * slide.clientHeight) / 2;
+                tx = clamp(startTx, -maxX, maxX);
+                ty = clamp(startTy, -maxY, maxY);
+                applyZoom(false);
+              }} else if (isPanning && e.touches.length === 1 && scale > 1.02) {{
+                e.preventDefault();
+                const maxX = ((scale - 1) * slide.clientWidth) / 2;
+                const maxY = ((scale - 1) * slide.clientHeight) / 2;
+                tx = clamp(e.touches[0].clientX - panStartX, -maxX, maxX);
+                ty = clamp(e.touches[0].clientY - panStartY, -maxY, maxY);
+                applyZoom(false);
+              }}
+            }}, {{ passive: false }});
+
+            slide.addEventListener("touchend", (e) => {{
+              if (e.touches.length < 2) isPinching = false;
+              if (e.touches.length === 0) {{
+                isPanning = false;
+                if (scale <= 1.06) {{
+                  scale = 1; tx = 0; ty = 0;
+                  applyZoom(true);
+                }}
+              }}
+            }}, {{ passive: true }});
+          }}
+
           slide.addEventListener("click", (e) => {{
             if (e.target.closest("button") || e.target.tagName === "VIDEO") return;
             const now = Date.now();
@@ -2317,8 +2383,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
                 }}
               }}
               preloadReelNeighbors(items, i);
-            }} else if (vid) {{
-              vid.pause();
+            }} else {{
+              if (vid) vid.pause();
+              if (typeof s._resetZoom === "function") s._resetZoom();
             }}
           }});
         }}, {{ root: track, threshold: [0.2, 0.65] }});
@@ -3361,9 +3428,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           syncTelegramBackButton();
           return;
         }}
+        if (state.currentView === "reel" && state.previousTab === "album" && state.currentAlbum) {{
+          switchView("album", state.currentAlbum.title || "Альбом");
+          return;
+        }}
         const titles = {{
           gallery: "Галерея",
-          reel: "Лента",
           feed: "Альбомы",
           upload: "Новый альбом",
           mine: "Мои публикации",
@@ -3372,7 +3442,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         switchView(back, titles[back] || "Галерея");
       }}
 
-      $("reelBackBtn").addEventListener("click", () => switchView("gallery", "Галерея"));
+      $("reelBackBtn").addEventListener("click", handleBackNavigation);
       $("headerBackBtn").addEventListener("click", handleBackNavigation);
 
       document.querySelectorAll(".tab-btn").forEach((btn) => {{

@@ -544,7 +544,7 @@ class TestIconSystemAndMiniAppV4(unittest.TestCase):
         html_doc = render_miniapp_html()
         self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" style="display:none"', html_doc)
         self.assertIn("#ic-gallery", html_doc)
-        self.assertIn("#ic-feed", html_doc)
+        self.assertIn("isPinching", html_doc)
         self.assertIn("#ic-search", html_doc)
         self.assertIn("#ic-settings", html_doc)
         # Убеждаемся, что старые эмодзи-иконки не остались в нижней панели и карточках
@@ -757,6 +757,6 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v19",
+            "Версия: v20",
         ]:
             self.assertIn(token, html_doc)
