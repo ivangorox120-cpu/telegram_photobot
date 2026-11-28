@@ -24,7 +24,7 @@ def render_album_page_html(code: str) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0c" />
   <title>Альбом — Photo Viewer</title>
-  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {{
       --bg: #0b0b0c;
@@ -390,10 +390,31 @@ def render_album_page_html(code: str) -> str:
   <script>
     (function () {{
       if (window.Telegram && window.Telegram.WebApp) {{
+        const tg = window.Telegram.WebApp;
+        let galFsUnsupported = false;
+        if (typeof tg.onEvent === "function") {{
+          try {{
+            tg.onEvent("fullscreenChanged", () => {{
+              console.info("[FrankPhoto Gallery] fullscreenChanged:", {{ isFullscreen: Boolean(tg.isFullscreen) }});
+            }});
+            tg.onEvent("fullscreenFailed", (ev) => {{
+              const errCode = ev && ev.error ? String(ev.error) : "UNKNOWN";
+              if (errCode === "UNSUPPORTED") galFsUnsupported = true;
+              console.warn("[FrankPhoto Gallery] fullscreenFailed:", errCode);
+            }});
+          }} catch (_) {{}}
+        }}
         try {{
-          window.Telegram.WebApp.ready();
-          window.Telegram.WebApp.expand();
-        }} catch (_) {{}}
+          tg.ready();
+          if (typeof tg.expand === "function") tg.expand();
+          if (typeof tg.requestFullscreen === "function" && !tg.isFullscreen && !galFsUnsupported) {{
+            tg.requestFullscreen();
+          }} else if (typeof tg.requestFullscreen !== "function") {{
+            console.warn("[FrankPhoto Gallery] requestFullscreen не поддерживается SDK; используется expand().");
+          }}
+        }} catch (err) {{
+          console.warn("[FrankPhoto Gallery] Fullscreen init error:", err);
+        }}
       }}
 
       const ALBUM_CODE = "{safe_code}";

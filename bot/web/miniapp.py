@@ -2796,8 +2796,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       z-index: 260 !important;
     }}
     body.landscape-video-fs #lightboxTrack.carousel-track {{
-      overflow-y: hidden !important;
-      touch-action: none !important;
+      overflow-y: auto !important;
+      touch-action: pan-y !important;
     }}
     body.landscape-video-fs #lightbox .lightbox-counter {{
       display: none !important;
@@ -3693,7 +3693,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v47</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v49</div>
       </div>
     </section>
 
@@ -3870,22 +3870,36 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         function requestTelegramFullscreen(fromGesture = false) {{
           const app = tg();
-          if (!app || fsUnsupported) return false;
+          if (!app) {{
+            console.info("[FrankPhoto Fullscreen] Telegram.WebApp SDK не обнаружен (обычный браузер).");
+            return false;
+          }}
+          if (fsUnsupported) return false;
           if (app.isFullscreen) {{
             document.body.classList.add("tg-fullscreen");
             return true;
           }}
           if (fsAttempted && !fromGesture) return false;
-          if (!hasApiVersion("8.0") || typeof app.requestFullscreen !== "function") {{
+          if (typeof app.requestFullscreen !== "function") {{
             fsUnsupported = true;
+            console.warn("[FrankPhoto Fullscreen] Метод requestFullscreen не поддерживается текущей версией Telegram SDK; используется expand().", {{
+              version: app.version || "unknown",
+              platform: app.platform || "unknown",
+            }});
             return false;
           }}
           fsAttempted = true;
           try {{
             app.requestFullscreen();
+            console.info("[FrankPhoto Fullscreen] Запрошен полноэкранный режим Telegram Mini App.", {{
+              version: app.version || "unknown",
+              platform: app.platform || "unknown",
+              fromGesture,
+            }});
             return true;
-          }} catch (_) {{
+          }} catch (err) {{
             fsUnsupported = true;
+            console.warn("[FrankPhoto Fullscreen] Исключение при вызове requestFullscreen(); используется expand():", err);
             return false;
           }}
         }}
@@ -3963,35 +3977,53 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         function initApp() {{
           const app = tg();
           if (app) {{
-            try {{ app.ready(); }} catch (_) {{}}
-            try {{ if (typeof app.expand === "function") app.expand(); }} catch (_) {{}}
-            syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
-            // Официальный полноэкранный режим Telegram Mini Apps (Bot API 8.0+) — один запрос при старте
-            requestTelegramFullscreen(false);
-            // Скрываем лишние системные кнопки Telegram, если они были активны
-            try {{ if (app.MainButton && typeof app.MainButton.hide === "function") app.MainButton.hide(); }} catch (_) {{}}
-            try {{ if (app.SecondaryButton && typeof app.SecondaryButton.hide === "function") app.SecondaryButton.hide(); }} catch (_) {{}}
-            try {{ if (app.SettingsButton && typeof app.SettingsButton.hide === "function") app.SettingsButton.hide(); }} catch (_) {{}}
-            try {{ if (typeof app.disableClosingConfirmation === "function") app.disableClosingConfirmation(); }} catch (_) {{}}
+            // 1. Сначала подписываемся на события fullscreenChanged / fullscreenFailed и safe-area, чтобы не пропустить мгновенный ответ SDK
             if (typeof app.onEvent === "function") {{
               ["viewportChanged", "safeAreaChanged", "contentSafeAreaChanged"].forEach((ev) => {{
                 try {{ app.onEvent(ev, syncViewportVars); }} catch (_) {{}}
               }});
               try {{
                 app.onEvent("fullscreenChanged", () => {{
-                  document.body.classList.toggle("tg-fullscreen", Boolean(app.isFullscreen));
+                  const isFs = Boolean(app.isFullscreen);
+                  document.body.classList.toggle("tg-fullscreen", isFs);
+                  console.info("[FrankPhoto Fullscreen] fullscreenChanged:", {{ isFullscreen: isFs, version: app.version, platform: app.platform }});
                   syncViewportVars();
                 }});
               }} catch (_) {{}}
               try {{
                 app.onEvent("fullscreenFailed", (ev) => {{
-                  const errCode = ev && ev.error ? String(ev.error) : "";
-                  if (errCode === "UNSUPPORTED") fsUnsupported = true;
+                  const errCode = ev && ev.error ? String(ev.error) : "UNKNOWN";
+                  if (errCode === "UNSUPPORTED" || errCode === "ALREADY_FULLSCREEN") {{
+                    if (errCode === "UNSUPPORTED") fsUnsupported = true;
+                  }}
+                  console.warn("[FrankPhoto Fullscreen] Telegram отклонил requestFullscreen (fullscreenFailed):", {{
+                    error: errCode,
+                    version: app.version || "unknown",
+                    platform: app.platform || "unknown",
+                  }});
                   syncViewportVars();
                 }});
               }} catch (_) {{}}
             }}
-            // Однократная попытка войти в fullscreen по первому касанию, только если старт не перевёл окно в fullscreen и API поддерживается
+            // 2. Прямая инициализация Telegram WebApp: ready() -> expand() -> requestFullscreen()
+            try {{ app.ready(); }} catch (err) {{ console.warn("[FrankPhoto Fullscreen] ready() error:", err); }}
+            try {{ if (typeof app.expand === "function") app.expand(); }} catch (err) {{ console.warn("[FrankPhoto Fullscreen] expand() error:", err); }}
+            syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
+            if (app.requestFullscreen) {{
+              requestTelegramFullscreen(false);
+            }} else {{
+              fsUnsupported = true;
+              console.warn("[FrankPhoto Fullscreen] app.requestFullscreen недоступен в Telegram SDK; активен fallback expand().", {{
+                version: app.version || "unknown",
+                platform: app.platform || "unknown",
+              }});
+            }}
+            // Скрываем лишние системные кнопки Telegram, если они были активны
+            try {{ if (app.MainButton && typeof app.MainButton.hide === "function") app.MainButton.hide(); }} catch (_) {{}}
+            try {{ if (app.SecondaryButton && typeof app.SecondaryButton.hide === "function") app.SecondaryButton.hide(); }} catch (_) {{}}
+            try {{ if (app.SettingsButton && typeof app.SettingsButton.hide === "function") app.SettingsButton.hide(); }} catch (_) {{}}
+            try {{ if (typeof app.disableClosingConfirmation === "function") app.disableClosingConfirmation(); }} catch (_) {{}}
+            // Однократная попытка войти в fullscreen по первому касанию, если Telegram требует user gesture
             if (!fsRetryBound && !fsUnsupported) {{
               fsRetryBound = true;
               const retryFsOnce = () => {{
@@ -4003,6 +4035,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }};
               window.addEventListener("pointerdown", retryFsOnce, {{ once: true, passive: true }});
             }}
+          }} else {{
+            console.info("[FrankPhoto Fullscreen] Запуск вне Telegram Mini App.");
           }}
           syncViewportVars();
           window.addEventListener("resize", syncViewportVars);
@@ -4118,7 +4152,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         uploadVisibility: "public",
         searchQuery: "",
         currentAlbum: null,
+        currentAlbumCode: "",
         currentPhotoIdx: 0,
+        currentMediaId: "",
+        suppressTrackScrollUntil: 0,
+        isProgrammaticScroll: false,
         isSwipingPost: false,
         previousTab: "feed",
         currentView: "feed",
@@ -7065,8 +7103,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("albumLoading").style.display = "none";
         $("albumContentWrap").style.display = "block";
         state.currentAlbum = data;
-        const maxIdx = Math.max(0, (data.photos || []).filter((p) => p.media_type !== "audio").length - 1);
+        state.currentAlbumCode = data.code || code;
+        const initVis = (data.photos || []).filter((p) => p.media_type !== "audio");
+        const maxIdx = Math.max(0, initVis.length - 1);
         state.currentPhotoIdx = Math.max(0, Math.min(Number(photoIdx) || 0, maxIdx));
+        state.currentMediaId = initVis[state.currentPhotoIdx] ? getMediaStableId(initVis[state.currentPhotoIdx], state.currentPhotoIdx) : "";
         state.replyToId = "";
         $("replyBanner").classList.remove("open");
         syncUrlForAlbum(code, state.currentPhotoIdx);
@@ -7108,6 +7149,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (!visuals.length) return;
           state.currentPhotoIdx = Math.max(0, Math.min(idx, visuals.length - 1));
           const cur = visuals[state.currentPhotoIdx];
+          state.currentMediaId = cur ? getMediaStableId(cur, state.currentPhotoIdx) : "";
           const counterText = `${{state.currentPhotoIdx + 1}} / ${{visuals.length}}`;
           $("stageCounter").textContent = counterText;
           $("lightboxCounter").textContent = counterText;
@@ -7425,6 +7467,51 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return state.currentAlbum.photos.filter((m) => m.media_type !== "audio");
       }}
 
+      function getMediaStableId(item, idx = 0) {{
+        if (!item) return "";
+        const raw = item.file_id || item.file_unique_id || item.url || item.original_url || "";
+        return raw ? String(raw) : `idx_${{Number.isFinite(Number(item.index)) ? Number(item.index) : idx}}`;
+      }}
+
+      function resolveActiveSlideIndex(vis = null) {{
+        const visuals = vis || getCurrentAlbumVisuals();
+        if (!visuals.length) return 0;
+        if (state.currentMediaId) {{
+          const byId = visuals.findIndex((item, i) => getMediaStableId(item, i) === state.currentMediaId);
+          if (byId >= 0) {{
+            state.currentPhotoIdx = byId;
+            return byId;
+          }}
+        }}
+        const clamped = Math.max(0, Math.min(Number(state.currentPhotoIdx) || 0, visuals.length - 1));
+        state.currentPhotoIdx = clamped;
+        state.currentMediaId = getMediaStableId(visuals[clamped], clamped);
+        return clamped;
+      }}
+
+      function suppressTrackScroll(ms = 450) {{
+        state.suppressTrackScrollUntil = Math.max(state.suppressTrackScrollUntil || 0, performance.now() + ms);
+      }}
+
+      function alignLightboxScrollInstant(targetIdx = null) {{
+        const lt = $("lightboxTrack");
+        const vis = getCurrentAlbumVisuals();
+        if (!lt || !vis.length) return;
+        const idx = targetIdx !== null ? Math.max(0, Math.min(targetIdx, vis.length - 1)) : resolveActiveSlideIndex(vis);
+        const h = lt.clientHeight || window.innerHeight || 0;
+        if (!h) return;
+        suppressTrackScroll(450);
+        state.isProgrammaticScroll = true;
+        const prevSnap = lt.style.scrollSnapType;
+        lt.style.scrollSnapType = "none";
+        lt.scrollTop = idx * h;
+        requestAnimationFrame(() => {{
+          if (lt.clientHeight) lt.scrollTop = idx * lt.clientHeight;
+          lt.style.scrollSnapType = prevSnap || "";
+          setTimeout(() => {{ state.isProgrammaticScroll = false; }}, 120);
+        }});
+      }}
+
       function attachVideoPlayersTo(targetMode) {{
         const st = $("stageTrack");
         const lt = $("lightboxTrack");
@@ -7435,24 +7522,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         wraps.forEach((wrap) => {{
           const sIdx = wrap.dataset.slideIdx;
           const destSlide = toTrack.querySelector(`.carousel-slide[data-slide-idx="${{sIdx}}"]`);
-          if (!destSlide) return;
+          if (!destSlide || wrap.parentElement === destSlide) return;
           const v = wrap.querySelector("video");
           const wasPlaying = Boolean(v && !v.paused && !v.ended);
+          const wasPaused = Boolean(v && v.paused);
           const savedTime = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
           const savedMuted = v ? v.muted : getVideoMutedPref();
+          const savedVolume = v && Number.isFinite(v.volume) ? v.volume : 1.0;
           const savedRate = v ? v.playbackRate : getVideoSpeedPref();
           destSlide.appendChild(wrap);
           if (v) {{
             try {{
               v.muted = savedMuted;
+              v.volume = savedVolume;
               v.playbackRate = savedRate;
-              if (Math.abs((v.currentTime || 0) - savedTime) > 0.35 && Number.isFinite(v.duration)) {{
-                v.currentTime = savedTime;
+              if (Math.abs((v.currentTime || 0) - savedTime) > 0.25 && Number.isFinite(v.duration) && v.duration > 0) {{
+                v.currentTime = Math.min(savedTime, v.duration);
               }}
             }} catch (_) {{}}
             if (wasPlaying && v.paused) {{
               const pr = v.play();
               if (pr && typeof pr.catch === "function") pr.catch(() => {{}});
+            }} else if (wasPaused && !v.paused) {{
+              try {{ v.pause(); }} catch (_) {{}}
             }}
           }}
         }});
@@ -7469,13 +7561,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             sl.style.transform = "translate3d(0, 0, 0)";
           }} else {{
             sl.classList.remove("is-active");
-            sl.style.transform = i < idx ? "translate3d(-100%, 0, 0)" : "translate3d(100%, 0, 0)";
+            sl.style.transform = i < idx ? "translate3d(0, -100%, 0)" : "translate3d(0, 100%, 0)";
           }}
         }});
       }}
 
       let stageAnimTimer = null;
-      function animateStageSlide(prevIdx, nextIdx, direction) {{
+      function animateStageSlide(prevIdx, nextIdx, direction, axis = "x") {{
         const st = $("stageTrack");
         if (!st) return;
         const slides = Array.from(st.querySelectorAll(".carousel-slide"));
@@ -7489,11 +7581,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           stageAnimTimer = null;
         }}
         const dir = direction >= 0 ? 1 : -1;
+        const tPos = (sign) => axis === "y"
+          ? `translate3d(0, ${{sign > 0 ? "100%" : "-100%"}}, 0)`
+          : `translate3d(${{sign > 0 ? "100%" : "-100%"}}, 0, 0)`;
         slides.forEach((sl, i) => {{
           sl.classList.remove("is-animating", "is-leaving");
           if (i !== prevIdx && i !== nextIdx) {{
             sl.classList.remove("is-active");
-            sl.style.transform = i < nextIdx ? "translate3d(-100%, 0, 0)" : "translate3d(100%, 0, 0)";
+            sl.style.transform = i < nextIdx ? tPos(-1) : tPos(1);
           }}
         }});
         const outSlide = slides[prevIdx];
@@ -7503,12 +7598,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         outSlide.style.transform = "translate3d(0, 0, 0)";
 
         inSlide.classList.add("is-active");
-        inSlide.style.transform = dir > 0 ? "translate3d(100%, 0, 0)" : "translate3d(-100%, 0, 0)";
+        inSlide.style.transform = dir > 0 ? tPos(1) : tPos(-1);
         void inSlide.offsetWidth;
 
         outSlide.classList.add("is-animating");
         inSlide.classList.add("is-animating");
-        outSlide.style.transform = dir > 0 ? "translate3d(-100%, 0, 0)" : "translate3d(100%, 0, 0)";
+        outSlide.style.transform = dir > 0 ? tPos(-1) : tPos(1);
         inSlide.style.transform = "translate3d(0, 0, 0)";
 
         stageAnimTimer = setTimeout(() => {{
@@ -7522,12 +7617,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const vis = getCurrentAlbumVisuals();
         const visLen = vis.length;
         if (idx < 0 || idx >= visLen) return;
+        const prevIdx = state.currentPhotoIdx;
         state.currentPhotoIdx = idx;
+        const cur = vis[idx];
+        state.currentMediaId = cur ? getMediaStableId(cur, idx) : "";
         if (state.currentAlbum) {{
-          sendSignal("flip_photo", {{ album_code: state.currentAlbum.code }});
+          state.currentAlbumCode = state.currentAlbum.code || state.currentAlbumCode;
+          if (prevIdx !== idx) sendSignal("flip_photo", {{ album_code: state.currentAlbum.code }});
           syncUrlForAlbum(state.currentAlbum.code, idx);
         }}
-        const cur = vis[idx];
         const canDownload = state.currentAlbum && state.currentAlbum.allow_download !== false;
         if (cur) $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
         const counterText = `${{idx + 1}} / ${{visLen}}`;
@@ -7549,52 +7647,63 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }}
 
-      function scrollToSlide(idx, instant = false) {{
+      function scrollToSlide(idx, instant = false, opts = {{}}) {{
         const vis = getCurrentAlbumVisuals();
         if (idx < 0 || idx >= vis.length) return;
-        const prevIdx = state.currentPhotoIdx;
+        const prevIdx = resolveActiveSlideIndex(vis);
+        if (prevIdx === idx && !instant) return;
         const inLb = $("lightbox").classList.contains("open");
+        const axis = (opts && opts.axis) || "x";
+        const autoPlay = (opts && typeof opts.autoPlay === "boolean") ? opts.autoPlay : inLb;
         if (inLb) {{
-          syncSlideState(idx, true);
+          suppressTrackScroll(instant ? 400 : 520);
+          syncSlideState(idx, autoPlay);
           const lt = $("lightboxTrack");
           if (lt && lt.clientHeight) {{
-            const behavior = instant ? "auto" : "smooth";
-            try {{ lt.scrollTo({{ top: idx * lt.clientHeight, behavior }}); }}
-            catch (_) {{ lt.scrollTop = idx * lt.clientHeight; }}
+            if (instant) {{
+              alignLightboxScrollInstant(idx);
+            }} else {{
+              state.isProgrammaticScroll = true;
+              try {{ lt.scrollTo({{ top: idx * lt.clientHeight, behavior: "smooth" }}); }}
+              catch (_) {{ lt.scrollTop = idx * lt.clientHeight; }}
+              setTimeout(() => {{ state.isProgrammaticScroll = false; }}, 380);
+            }}
           }}
         }} else {{
           const direction = idx >= prevIdx ? 1 : -1;
-          syncSlideState(idx, false);
+          syncSlideState(idx, autoPlay);
           if (instant) syncStageSlidesInstant(idx);
-          else animateStageSlide(prevIdx, idx, direction);
+          else animateStageSlide(prevIdx, idx, direction, axis);
         }}
       }}
 
-      function prevPhoto() {{
-        if (state.currentPhotoIdx > 0) scrollToSlide(state.currentPhotoIdx - 1);
+      function prevPhoto(opts = {{}}) {{
+        const idx = resolveActiveSlideIndex();
+        if (idx > 0) scrollToSlide(idx - 1, false, opts);
       }}
-      function nextPhoto() {{
+      function nextPhoto(opts = {{}}) {{
         const vis = getCurrentAlbumVisuals();
-        if (state.currentPhotoIdx < vis.length - 1) scrollToSlide(state.currentPhotoIdx + 1);
+        const idx = resolveActiveSlideIndex(vis);
+        if (idx < vis.length - 1) scrollToSlide(idx + 1, false, opts);
       }}
 
-      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
-      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
-      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
-      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
+      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "x" }}); }});
+      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "x" }}); }});
+      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "y", autoPlay: true }}); }});
+      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "y", autoPlay: true }}); }});
 
-      // Вертикальный свайп работает ТОЛЬКО в полноэкранном режиме альбома (#lightboxTrack).
-      // В обычном режиме альбома (#stageTrack) свайпы полностью отключены.
+      // Синхронизация нативного скролла #lightboxTrack (игнорирует события при повороте экрана / ресайзе)
       function bindVerticalTrackScroll(trackEl) {{
         if (!trackEl) return;
         let rafId = 0;
         let settleTimer = null;
         trackEl.addEventListener("scroll", () => {{
           if (!$("lightbox").classList.contains("open")) return;
-          if (document.body.classList.contains("landscape-video-fs")) return;
+          if (state.isProgrammaticScroll || performance.now() < (state.suppressTrackScrollUntil || 0)) return;
           if (rafId) return;
           rafId = requestAnimationFrame(() => {{
             rafId = 0;
+            if (state.isProgrammaticScroll || performance.now() < (state.suppressTrackScrollUntil || 0)) return;
             const h = trackEl.clientHeight;
             if (!h || !state.currentAlbum) return;
             const vis = getCurrentAlbumVisuals();
@@ -7604,17 +7713,95 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               syncSlideState(idx, false);
               if (settleTimer) clearTimeout(settleTimer);
               settleTimer = setTimeout(() => {{
+                if (performance.now() < (state.suppressTrackScrollUntil || 0)) return;
                 const activeVid = trackEl.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
                 if (activeVid && typeof activeVid._fpAutoStart === "function") {{
                   activeVid._fpAutoStart();
                 }}
-              }}, 140);
+              }}, 150);
             }}
           }});
         }}, {{ passive: true }});
       }}
 
+      // Надёжные вертикальные свайпы (вверх -> следующее, вниз -> предыдущее) в обоих режимах и обеих ориентациях
+      function bindVerticalSwipeGesture(containerEl, mode) {{
+        if (!containerEl) return;
+        let tracking = false;
+        let startX = 0;
+        let startY = 0;
+        let startTime = 0;
+        let handled = false;
+        let swipeResetTimer = null;
+
+        const isInteractiveTarget = (target) => {{
+          if (!target || typeof target.closest !== "function") return false;
+          return Boolean(target.closest(".fp-video-bar, .fp-scrub, .yt-sheet-card, button, input, select, textarea, a"));
+        }};
+
+        containerEl.addEventListener("touchstart", (e) => {{
+          if (!e.touches || e.touches.length !== 1) {{ tracking = false; return; }}
+          if (isInteractiveTarget(e.target)) {{ tracking = false; return; }}
+          const vis = getCurrentAlbumVisuals();
+          if (vis.length <= 1) {{ tracking = false; return; }}
+          if (mode === "lightbox" && !$("lightbox").classList.contains("open")) {{ tracking = false; return; }}
+          if (mode === "stage" && $("lightbox").classList.contains("open")) {{ tracking = false; return; }}
+          tracking = true;
+          handled = false;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          startTime = performance.now();
+        }}, {{ passive: true }});
+
+        containerEl.addEventListener("touchmove", (e) => {{
+          if (!tracking || handled || !e.touches || e.touches.length !== 1) return;
+          const dx = e.touches[0].clientX - startX;
+          const dy = e.touches[0].clientY - startY;
+          // Если жест явно вертикальный внутри сцены альбома с несколькими файлами — перехватываем, чтобы не путать с прокруткой страницы
+          if (mode === "stage" && Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx) * 1.25) {{
+            if (e.cancelable) e.preventDefault();
+          }}
+        }}, {{ passive: false }});
+
+        const finishTouch = (clientX, clientY) => {{
+          if (!tracking || handled) {{ tracking = false; return; }}
+          tracking = false;
+          const dx = clientX - startX;
+          const dy = clientY - startY;
+          const dt = Math.max(1, performance.now() - startTime);
+          // Исключаем случайные тапы и горизонтальные жесты
+          if (Math.abs(dy) < 46) return;
+          if (Math.abs(dy) < Math.abs(dx) * 1.35) return;
+          if (dt > 1200) return;
+
+          const vis = getCurrentAlbumVisuals();
+          const curIdx = resolveActiveSlideIndex(vis);
+          let nextIdx = curIdx;
+          if (dy < 0 && curIdx < vis.length - 1) nextIdx = curIdx + 1;
+          else if (dy > 0 && curIdx > 0) nextIdx = curIdx - 1;
+          if (nextIdx === curIdx) return;
+
+          handled = true;
+          state.isSwipingPost = true;
+          if (swipeResetTimer) clearTimeout(swipeResetTimer);
+          swipeResetTimer = setTimeout(() => {{ state.isSwipingPost = false; }}, 240);
+
+          const curIsVid = Boolean(vis[nextIdx] && vis[nextIdx].media_type === "video");
+          scrollToSlide(nextIdx, false, {{ axis: "y", autoPlay: curIsVid }});
+        }};
+
+        containerEl.addEventListener("touchend", (e) => {{
+          const t = (e.changedTouches && e.changedTouches[0]) || null;
+          if (!t) {{ tracking = false; return; }}
+          finishTouch(t.clientX, t.clientY);
+        }}, {{ passive: true }});
+
+        containerEl.addEventListener("touchcancel", () => {{ tracking = false; }}, {{ passive: true }});
+      }}
+
       bindVerticalTrackScroll($("lightboxTrack"));
+      bindVerticalSwipeGesture($("stageTrack"), "stage");
+      bindVerticalSwipeGesture($("lightboxTrack"), "lightbox");
 
       function isLandscapeViewport() {{
         const ae = document.activeElement;
@@ -7630,15 +7817,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function isCurrentSlideVideo() {{
         if (!$("viewAlbum").classList.contains("active")) return false;
         const vis = getCurrentAlbumVisuals();
-        const cur = vis[state.currentPhotoIdx];
+        const idx = resolveActiveSlideIndex(vis);
+        const cur = vis[idx];
         return Boolean(cur && cur.media_type === "video");
       }}
 
       function openLightbox(opts = {{}}) {{
         const visuals = getCurrentAlbumVisuals();
         if (!visuals.length) return;
+        const targetIdx = resolveActiveSlideIndex(visuals);
         const autoLandscape = Boolean(opts && opts.autoLandscape);
         const alreadyOpen = $("lightbox").classList.contains("open");
+        suppressTrackScroll(550);
         if (autoLandscape) {{
           state.autoLandscapeFs = true;
         }} else {{
@@ -7654,10 +7844,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (autoLandscape || (isLandscapeViewport() && isCurrentSlideVideo())) {{
           document.body.classList.add("landscape-video-fs");
         }}
-        const lt = $("lightboxTrack");
-        requestAnimationFrame(() => {{
-          if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
-        }});
+        alignLightboxScrollInstant(targetIdx);
         syncTelegramBackButton();
         PlatformBridge.syncVerticalSwipes(true);
         PlatformBridge.applyChromeColors("#000000");
@@ -7671,6 +7858,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function closeLightbox(opts = {{}}) {{
         const fromOrientation = Boolean(opts && opts.fromOrientation);
         if (!$("lightbox").classList.contains("open")) return;
+        const targetIdx = resolveActiveSlideIndex();
+        suppressTrackScroll(500);
         attachVideoPlayersTo("stage");
         $("lightbox").classList.remove("open");
         document.body.classList.remove("lightbox-open", "landscape-video-fs", "yt-controls-hidden");
@@ -7682,8 +7871,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         PlatformBridge.syncViewportVars();
         state.autoLandscapeFs = false;
         if (!fromOrientation) state.manualLightbox = false;
-        syncStageSlidesInstant(state.currentPhotoIdx);
-        syncSlideState(state.currentPhotoIdx, false);
+        syncStageSlidesInstant(targetIdx);
+        syncSlideState(targetIdx, false);
         syncTelegramBackButton();
         if (screen.orientation && typeof screen.orientation.unlock === "function") {{
           try {{ screen.orientation.unlock(); }} catch (_) {{}}
@@ -7695,29 +7884,46 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         else openLightbox({{ autoLandscape: false }});
       }}
 
+      let _orientSettleTimer = null;
       function handleOrientationChange() {{
         const inAlbum = $("viewAlbum").classList.contains("active");
+        if (!inAlbum || !state.currentAlbum) return;
+        suppressTrackScroll(550);
+        const vis = getCurrentAlbumVisuals();
+        const pinnedIdx = resolveActiveSlideIndex(vis);
         const landscape = isLandscapeViewport();
-        const onVideo = isCurrentSlideVideo();
+        const onVideo = Boolean(vis[pinnedIdx] && vis[pinnedIdx].media_type === "video");
         const lbOpen = $("lightbox").classList.contains("open");
 
-        if (inAlbum && landscape && onVideo) {{
+        if (landscape && onVideo) {{
           if (!lbOpen) {{
             openLightbox({{ autoLandscape: true }});
           }} else {{
             document.body.classList.add("landscape-video-fs");
-            const lt = $("lightboxTrack");
-            if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
+            alignLightboxScrollInstant(pinnedIdx);
           }}
         }} else {{
           document.body.classList.remove("landscape-video-fs");
           if (lbOpen && state.autoLandscapeFs && !state.manualLightbox) {{
             closeLightbox({{ fromOrientation: true }});
           }} else if (lbOpen) {{
-            const lt = $("lightboxTrack");
-            if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
+            alignLightboxScrollInstant(pinnedIdx);
+          }} else {{
+            syncStageSlidesInstant(pinnedIdx);
           }}
         }}
+
+        if (_orientSettleTimer) clearTimeout(_orientSettleTimer);
+        _orientSettleTimer = setTimeout(() => {{
+          _orientSettleTimer = null;
+          if (!$("viewAlbum").classList.contains("active")) return;
+          const settledIdx = resolveActiveSlideIndex();
+          if ($("lightbox").classList.contains("open")) {{
+            alignLightboxScrollInstant(settledIdx);
+          }} else {{
+            syncStageSlidesInstant(settledIdx);
+          }}
+        }}, 140);
       }}
 
       $("stageFsToggleBtn").addEventListener("click", (e) => {{
@@ -7729,21 +7935,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         toggleFullscreenMode();
       }});
 
-      window.addEventListener("orientationchange", () => setTimeout(handleOrientationChange, 60));
+      const onViewportRotate = () => {{
+        suppressTrackScroll(550);
+        setTimeout(handleOrientationChange, 40);
+      }};
+      window.addEventListener("orientationchange", onViewportRotate);
       if (screen.orientation && typeof screen.orientation.addEventListener === "function") {{
-        screen.orientation.addEventListener("change", () => setTimeout(handleOrientationChange, 60));
+        screen.orientation.addEventListener("change", onViewportRotate);
       }}
       if (window.matchMedia) {{
         const mqLandscape = window.matchMedia("(orientation: landscape)");
         if (typeof mqLandscape.addEventListener === "function") {{
-          mqLandscape.addEventListener("change", () => setTimeout(handleOrientationChange, 60));
+          mqLandscape.addEventListener("change", onViewportRotate);
         }}
       }}
       window.addEventListener("resize", () => {{
+        suppressTrackScroll(500);
         handleOrientationChange();
         if ($("lightbox").classList.contains("open")) {{
-          const lt = $("lightboxTrack");
-          if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
+          const pinnedIdx = resolveActiveSlideIndex();
+          alignLightboxScrollInstant(pinnedIdx);
           const tgApp = getTelegramWebApp();
           if (tgApp) {{ try {{ tgApp.expand(); }} catch (_) {{}} }}
         }}
