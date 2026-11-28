@@ -757,6 +757,6 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v22",
+            "Версия: v23",
         ]:
             self.assertIn(token, html_doc)

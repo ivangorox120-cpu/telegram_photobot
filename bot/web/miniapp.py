@@ -52,7 +52,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0d" />
   <title>FrankPhoto Mini App</title>
-  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {{
       --bg: #0b0b0d;
@@ -1622,7 +1622,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v22</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v23</div>
       </div>
     </section>
   </main>
@@ -2937,7 +2937,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
       $("shareAlbumBtn").addEventListener("click", async () => {{
         if (!state.currentAlbum) return;
-        await shareDirectLink(state.currentAlbum.code, state.currentPhotoIdx, state.currentAlbum.title);
+        await shareDirectLink(state.currentAlbum.code, state.currentPhotoIdx > 0 ? state.currentPhotoIdx : -1, state.currentAlbum.title);
       }});
 
 
@@ -3467,6 +3467,31 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         switchView("profile", "Профиль");
       }});
 
+      function extractStartParam() {{
+        const tgApp = getTelegramWebApp();
+        if (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.start_param) {{
+          return String(tgApp.initDataUnsafe.start_param).trim();
+        }}
+        const urlParams = new URLSearchParams(window.location.search);
+        const fromQuery = urlParams.get("tgWebAppStartParam")
+          || urlParams.get("startapp")
+          || urlParams.get("album");
+        if (fromQuery) return String(fromQuery).trim();
+        try {{
+          const hash = (window.location.hash || "").replace(/^#/, "");
+          if (hash) {{
+            const hp = new URLSearchParams(hash);
+            if (hp.get("tgWebAppStartParam")) return String(hp.get("tgWebAppStartParam")).trim();
+            const rawTgData = hp.get("tgWebAppData");
+            if (rawTgData) {{
+              const inner = new URLSearchParams(rawTgData);
+              if (inner.get("start_param")) return String(inner.get("start_param")).trim();
+            }}
+          }}
+        }} catch (_) {{}}
+        return (INITIAL_CODE || "").trim();
+      }}
+
       async function boot() {{
         const tgApp = getTelegramWebApp();
         if (tgApp && tgApp.BackButton && typeof tgApp.BackButton.onClick === "function") {{
@@ -3474,10 +3499,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         }}
         await loadAuthAndFeed();
         const urlParams = new URLSearchParams(window.location.search);
-        const rawStart = (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.start_param)
-          || urlParams.get("startapp")
-          || urlParams.get("album")
-          || INITIAL_CODE;
+        const rawStart = extractStartParam();
         const urlPhoto = urlParams.get("photo");
         if (rawStart) {{
           let targetCode = rawStart;
@@ -3488,36 +3510,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             targetPhoto = parseInt(pMatch[2], 10);
           }}
           try {{
-            if (targetPhoto >= 0) {{
-              const album = await apiFetch(`/api/album/${{encodeURIComponent(targetCode)}}`);
-              state.albumCache.set(targetCode, album);
-              const visuals = (album.photos || [])
-                .map((p, i) => ({{
-                  id: `${{album.code}}:${{i}}`,
-                  album_code: album.code,
-                  photo_index: i,
-                  album_title: album.title,
-                  game: album.game || "",
-                  description: album.description || "",
-                  author_name: album.author_name || "Автор",
-                  url: p.url,
-                  original_url: p.original_url,
-                  media_type: p.media_type,
-                  allow_download: album.allow_download,
-                  likes_count: (album.reaction_counts && album.reaction_counts["👍"]) || 0,
-                  dislikes_count: (album.reaction_counts && album.reaction_counts["👎"]) || 0,
-                  saves_count: album.saves_count || 0,
-                  my_reaction: album.my_reaction || "",
-                  is_saved: Boolean(album.is_saved),
-                }}))
-                .filter((p) => p.media_type !== "audio");
-              if (visuals.length) {{
-                openReelAt(Math.min(targetPhoto, visuals.length - 1), visuals);
-                return;
-              }}
-            }}
             await openAlbum(targetCode, Math.max(0, targetPhoto));
-          }} catch (_) {{}}
+          }} catch (err) {{
+            showToast(err.message || "Публикация не найдена");
+          }}
         }}
       }}
 
