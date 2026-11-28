@@ -3746,6 +3746,87 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       color: var(--muted);
     }}
     .pe-range-row input[type="range"] {{ flex: 1; }}
+
+    /* ===== v52: Единая система премиальных анимаций, улучшенные субтитры и режим reduced-motion ===== */
+    :root {{
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --dur-fast: 150ms;
+      --dur-med: 240ms;
+    }}
+    .btn, .icon-btn, .sort-chip, .tag-pill, .tab-btn, .react-pill, .mini-btn, .prof-link-card, .tiktok-tile {{
+      transition: transform var(--dur-fast) var(--ease-spring), background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+    }}
+    .btn:active, .icon-btn:active, .sort-chip:active, .tag-pill:active, .tab-btn:active, .mini-btn:active {{
+      transform: scale(0.95);
+    }}
+    .tiktok-tile:active {{
+      transform: scale(0.975);
+    }}
+    @keyframes fpPop {{
+      0% {{ transform: scale(1); }}
+      45% {{ transform: scale(1.14); }}
+      100% {{ transform: scale(1); }}
+    }}
+    .react-pill.active, #saveAlbumBtn.primary {{
+      animation: fpPop 260ms var(--ease-spring);
+    }}
+    @keyframes fpViewIn {{
+      from {{ opacity: 0; transform: translateY(6px); }}
+      to {{ opacity: 1; transform: translateY(0); }}
+    }}
+    .view.active {{
+      animation: fpViewIn var(--dur-med) var(--ease-spring);
+    }}
+    @keyframes fpSheetUp {{
+      from {{ opacity: 0; transform: translateY(18px) scale(0.98); }}
+      to {{ opacity: 1; transform: translateY(0) scale(1); }}
+    }}
+    .yt-sheet-backdrop.open .yt-sheet-card {{
+      animation: fpSheetUp var(--dur-med) var(--ease-spring);
+    }}
+    /* Премиальные анимированные субтитры */
+    .fp-sub-cue {{
+      display: inline-block !important;
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+      pointer-events: none;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      letter-spacing: 0.01em;
+      font-size: clamp(13px, 3.6vw, 19px);
+      transition: opacity 180ms var(--ease-spring), transform 180ms var(--ease-spring);
+    }}
+    .fp-sub-cue.visible {{
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }}
+    /* Плавный double-tap зум фотографий */
+    .carousel-slide img.fp-zoomable {{
+      transition: transform var(--dur-med) var(--ease-spring);
+      transform-origin: center center;
+    }}
+    .carousel-slide img.fp-zoomed {{
+      transform: scale(2.05);
+      cursor: zoom-out;
+    }}
+    /* Режим пониженного движения (системный или ручной переключатель для слабых Android) */
+    body.reduced-motion *,
+    body.reduced-motion *::before,
+    body.reduced-motion *::after {{
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+      *, *::before, *::after {{
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }}
+    }}
   </style>
 </head>
 <body>
@@ -4074,6 +4155,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
+        <div class="setting-row">
+          <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
+            {ic_settings} Упрощённые анимации
+          </span>
+          <button id="reducedMotionBtn" class="btn" type="button">Выкл.</button>
+        </div>
         <button id="openAdminBtn" class="btn" type="button" style="display:none;justify-content:center;">{ic_lock} Админ-панель (жалобы и блокировки)</button>
 
         <div id="authorAnalyticsCard" style="display:none;margin-top:6px;padding-top:10px;border-top:1px solid var(--border);">
@@ -4084,7 +4171,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v51</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v52</div>
       </div>
     </section>
 
@@ -4730,6 +4817,23 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const cur = document.documentElement.getAttribute("data-theme") || "dark";
         applyTheme(cur === "dark" ? "light" : "dark");
       }});
+      function applyReducedMotion(on) {{
+        document.body.classList.toggle("reduced-motion", Boolean(on));
+        try {{ localStorage.setItem("fp_reduced_motion", on ? "1" : "0"); }} catch (_) {{}}
+        const rb = $("reducedMotionBtn");
+        if (rb) {{
+          rb.textContent = on ? "Вкл." : "Выкл.";
+          rb.classList.toggle("primary", Boolean(on));
+        }}
+      }}
+      let _savedRm = false;
+      try {{ _savedRm = localStorage.getItem("fp_reduced_motion") === "1"; }} catch (_) {{}}
+      applyReducedMotion(_savedRm);
+      if ($("reducedMotionBtn")) {{
+        $("reducedMotionBtn").addEventListener("click", () => {{
+          applyReducedMotion(!document.body.classList.contains("reduced-motion"));
+        }});
+      }}
 
       function escapeHtml(str) {{
         return String(str || "")
@@ -6686,7 +6790,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         const timeEl = document.createElement("span");
         timeEl.className = "fp-video-time";
-        timeEl.textContent = "0:00 / 0:00";
+        const serverDur = Number(item.duration_sec || 0);
+        const effDuration = () => (Number.isFinite(v.duration) && v.duration > 0 ? v.duration : serverDur);
+        timeEl.textContent = `0:00 / ${{formatVideoTime(serverDur)}}`;
 
         const soundBtn = document.createElement("button");
         soundBtn.type = "button";
@@ -6840,7 +6946,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             let hit = "";
             for (let i = 0; i < this.activeCues.length; i++) {{
               const c = this.activeCues[i];
-              if (t >= (c.start - 0.08) && t <= (c.end + 0.08)) {{
+              if (t >= (c.start - 0.04) && t <= (c.end + 0.03)) {{
                 hit = hit ? `${{hit}}\\n${{c.text}}` : c.text;
               }}
             }}
@@ -7299,7 +7405,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
         v.addEventListener("durationchange", () => {{
           if (Number.isFinite(v.duration) && v.duration > 0) {{
-            timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+            timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(effDuration())}}`;
           }}
         }});
         v.addEventListener("loadedmetadata", () => {{
@@ -7308,7 +7414,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (savedPos && savedPos > 0.5 && Number.isFinite(v.duration) && savedPos < v.duration - 0.5 && v.currentTime < 0.3) {{
             try {{ v.currentTime = savedPos; }} catch (_) {{}}
           }}
-          timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(effDuration())}}`;
           if (Number.isFinite(v.duration) && v.duration > 0) updateScrubVisual(v.currentTime / v.duration);
           if (v.audioTracks && typeof v.audioTracks.length === "number" && v.audioTracks.length === 0) {{
             detectedNoAudio = true;
@@ -7321,7 +7427,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (!seeking && Number.isFinite(v.duration) && v.duration > 0) {{
             updateScrubVisual(v.currentTime / v.duration);
           }}
-          timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(effDuration())}}`;
           if (v.dataset.mediaId && Number.isFinite(v.currentTime) && v.currentTime > 0.3) {{
             state.videoPositions.set(v.dataset.mediaId, v.currentTime);
           }}
@@ -7738,6 +7844,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 im.src = item.url;
                 im.alt = `Фото ${{idx + 1}}`;
                 im.draggable = canDownload;
+                im.classList.add("fp-zoomable");
+                let lastTapTs = 0;
+                im.addEventListener("click", (ev) => {{
+                  const nowTs = Date.now();
+                  if (nowTs - lastTapTs < 280) {{
+                    ev.stopPropagation();
+                    im.classList.toggle("fp-zoomed");
+                  }}
+                  lastTapTs = nowTs;
+                }});
                 if (!canDownload) im.classList.add("protected-img");
                 
                 slide.appendChild(im);
@@ -8228,6 +8344,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const inLb = $("lightbox").classList.contains("open");
         const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
         virtualizeAlbumVideos(idx);
+        // Предзагрузка соседних фото и сброс зума при переходе
+        document.querySelectorAll(".fp-zoomed").forEach((el) => el.classList.remove("fp-zoomed"));
+        [idx - 1, idx + 1].forEach((ni) => {{
+          if (ni >= 0 && ni < visLen && vis[ni] && vis[ni].media_type === "photo" && vis[ni].url) {{
+            if (!state._preloadedPhotos) state._preloadedPhotos = new Set();
+            if (!state._preloadedPhotos.has(vis[ni].url)) {{
+              state._preloadedPhotos.add(vis[ni].url);
+              const preImg = new Image();
+              preImg.decoding = "async";
+              preImg.src = vis[ni].url;
+            }}
+          }}
+        }});
         if (autoPlayVideo && activeTrack) {{
           const activeVid = activeTrack.querySelector(`video[data-slide-idx="${{idx}}"]`);
           if (activeVid && typeof activeVid._fpAutoStart === "function") {{

@@ -321,6 +321,14 @@ class MediaItem:
     chunk_size: int = 0
     chunk_file_ids: list[str] = field(default_factory=list)
     chunk_msg_ids: list[int] = field(default_factory=list)
+    # v52: серверные метаданные видео и статус фоновой обработки
+    duration_sec: float = 0.0
+    fps: float = 0.0
+    codec: str = ""
+    has_audio: bool = True
+    orientation: str = ""
+    processing_status: str = "ready"
+    processing_message: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -379,6 +387,13 @@ class MediaItem:
             chunk_size=int(data.get("chunk_size", 0) or 0),
             chunk_file_ids=[str(x) for x in (data.get("chunk_file_ids") or []) if x],
             chunk_msg_ids=[int(x) for x in (data.get("chunk_msg_ids") or []) if str(x).isdigit()],
+            duration_sec=float(data.get("duration_sec", 0.0) or 0.0),
+            fps=float(data.get("fps", 0.0) or 0.0),
+            codec=str(data.get("codec", "") or ""),
+            has_audio=bool(data.get("has_audio", True)),
+            orientation=str(data.get("orientation", "") or ""),
+            processing_status=str(data.get("processing_status", "ready") or "ready"),
+            processing_message=str(data.get("processing_message", "") or ""),
         )
 
 
@@ -1388,6 +1403,13 @@ class TelegramChannelStorage:
         safe_mime = mime_type or "image/jpeg"
         mtype = infer_media_type(safe_mime)
         base_name = filename or f"media_{idx + 1}.bin"
+        vid_meta: dict[str, Any] = {}
+        if mtype == "video":
+            try:
+                from bot.services.media_pipeline import probe_video_metadata
+                vid_meta = probe_video_metadata(payload)
+            except Exception:
+                vid_meta = {}
 
         # Сохраняем превью (если передано)
         thumb_fid = ""
@@ -1430,9 +1452,16 @@ class TelegramChannelStorage:
                 filename=base_name,
                 thumb_file_id=thumb_fid,
                 thumb_mime_type=thumb_mime,
-                width=w_px,
-                height=h_px,
+                width=int(vid_meta.get("width") or w_px or 0),
+                height=int(vid_meta.get("height") or h_px or 0),
                 file_size=total_size,
+                duration_sec=float(vid_meta.get("duration_sec", 0.0) or 0.0),
+                fps=float(vid_meta.get("fps", 0.0) or 0.0),
+                codec=str(vid_meta.get("codec", "") or ""),
+                has_audio=bool(vid_meta.get("has_audio", True)),
+                orientation=str(vid_meta.get("orientation", "") or ""),
+                processing_status="queued" if mtype == "video" else "ready",
+                processing_message="Ожидает обработки" if mtype == "video" else "",
             )
 
         # Крупный файл (> 18 МБ): побайтовая нарезка на части по 16 МБ без сжатия и потери качества
@@ -1495,6 +1524,13 @@ class TelegramChannelStorage:
             chunk_size=chunk_size,
             chunk_file_ids=chunk_fids,
             chunk_msg_ids=chunk_mids,
+            duration_sec=float(vid_meta.get("duration_sec", 0.0) or 0.0),
+            fps=float(vid_meta.get("fps", 0.0) or 0.0),
+            codec=str(vid_meta.get("codec", "") or ""),
+            has_audio=bool(vid_meta.get("has_audio", True)),
+            orientation=str(vid_meta.get("orientation", "") or ""),
+            processing_status="queued" if mtype == "video" else "ready",
+            processing_message="Ожидает обработки" if mtype == "video" else "",
         )
 
     async def publish_uploaded_files(
@@ -2565,3 +2601,57 @@ class TelegramChannelStorage:
             "top_hashtags": top_tags,
             "posts": posts_stats[:20],
         }
+
+    async def update_media_processing_state(
+        self,
+        bot: Bot,
+        code: str,
+        media_idx: int,
+        *,
+        status: str,
+        message: str = "",
+        meta: dict[str, Any] | None = None,
+        subtitles_add: list[dict[str, Any]] | None = None,
+    ) -> MediaItem | None:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None or media_idx < 0 or media_idx >= len(rec.items):
+                return None
+            item = rec.items[media_idx]
+            item.processing_status = status
+            item.processing_message = message
+            if meta:
+                if int(meta.get("width") or 0) > 0:
+                    item.width = int(meta["width"])
+                if int(meta.get("height") or 0) > 0:
+                    item.height = int(meta["height"])
+                if float(meta.get("duration_sec") or 0.0) > 0:
+                    item.duration_sec = float(meta["duration_sec"])
+                if float(meta.get("fps") or 0.0) > 0:
+                    item.fps = float(meta["fps"])
+                if meta.get("codec"):
+                    item.codec = str(meta["codec"])
+                if "has_audio" in meta:
+                    item.has_audio = bool(meta["has_audio"])
+                if meta.get("orientation"):
+                    item.orientation = str(meta["orientation"])
+            if subtitles_add:
+                existing_ids = {str(s.get("id", "")) for s in item.subtitles}
+                for tr in subtitles_add:
+                    tid = str(tr.get("id", ""))
+                    if tid and tr.get("vtt_text") and tid not in existing_ids:
+                        item.subtitles.append(tr)
+                        existing_ids.add(tid)
+            await self._persist_index_unlocked(bot)
+            return item
+
+    async def list_pending_processing_items(self, bot: Bot) -> list[tuple[str, int, str]]:
+        await self.ensure_loaded(bot)
+        pending: list[tuple[str, int, str]] = []
+        async with self._lock:
+            for rec in self._by_code.values():
+                for idx, it in enumerate(rec.items):
+                    if it.media_type == "video" and it.processing_status in {"queued", "analyzing", "subtitles", "translating"}:
+                        pending.append((rec.code, idx, it.file_unique_id or it.file_id))
+        return pending

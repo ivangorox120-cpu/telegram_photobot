@@ -26,6 +26,7 @@ from bot.app import create_bot, create_dispatcher
 from bot.config import Settings
 from bot.links import decode_publication_code
 from bot.services.subtitles import SubtitleService
+from bot.services.media_pipeline import MediaPipelineTask, MediaProcessingPipeline, probe_video_metadata
 from bot.services.storage import (
     PermissionDeniedError,
     PublicationLimitError,
@@ -288,6 +289,13 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
                 "filename": item.filename,
                 "width": int(getattr(item, "width", 0) or 0),
                 "height": int(getattr(item, "height", 0) or 0),
+                "duration_sec": float(getattr(item, "duration_sec", 0.0) or 0.0),
+                "fps": float(getattr(item, "fps", 0.0) or 0.0),
+                "codec": str(getattr(item, "codec", "") or ""),
+                "has_audio": bool(getattr(item, "has_audio", True)),
+                "orientation": str(getattr(item, "orientation", "") or ""),
+                "processing_status": str(getattr(item, "processing_status", "ready") or "ready"),
+                "processing_message": str(getattr(item, "processing_message", "") or ""),
                 "quality_variants": [
                     {
                         "label": str(qv["label"]),
@@ -337,6 +345,7 @@ class _AsyncRuntime:
         self._upload_dir.mkdir(parents=True, exist_ok=True)
         self.bot_username: str = ""
         self.subtitle_service: SubtitleService | None = None
+        self.media_pipeline = MediaProcessingPipeline(max_workers=1)
 
     def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, Settings, Bot, Dispatcher]:
         if not self._started:
@@ -453,32 +462,133 @@ class _AsyncRuntime:
                         break
                     self._media_bytes_cache.popitem(last=False)
 
-    def schedule_auto_subtitles_for_items(self, rec: Any, start_idx: int = 0) -> None:
-        """Автоматически запускает фоновую генерацию субтитров для каждого нового видео в альбоме."""
-        if not self.subtitle_service or not self.loop:
+    async def _run_media_pipeline_task(self, task: MediaPipelineTask) -> None:
+        """Фоновый воркер: метаданные -> распознавание речи -> автоперевод субтитров (ru, en) -> сохранение в индекс."""
+        if not self.bot or not self.dp or not self.subtitle_service:
             return
+        bot = self.bot
+        storage: TelegramChannelStorage = self.dp["storage"]
         sub_svc = self.subtitle_service
-        if not sub_svc.get_provider_status().get("asr_configured"):
+        rec = await storage.get_publication_by_code(bot, task.album_code)
+        if rec is None or task.media_idx < 0 or task.media_idx >= len(rec.items):
             return
-        for idx in range(max(0, start_idx), len(rec.items)):
-            item = rec.items[idx]
-            if getattr(item, "media_type", "") != "video":
-                continue
+        item = rec.items[task.media_idx]
+        if item.media_type != "video":
+            return
 
-            async def _kick(album_code: str = rec.code, media_idx: int = idx, media_item: Any = item) -> None:
-                async def _fetch_bytes() -> tuple[bytes, str] | None:
-                    return await asyncio.to_thread(
-                        self.fetch_media_bytes, album_code, str(media_idx), download=False, thumb=False
-                    )
-
-                sub_svc.ensure_auto_subtitles(
-                    album_code=album_code,
-                    media_idx=media_idx,
-                    media_item=media_item,
-                    fetch_media_coro_factory=_fetch_bytes,
+        meta_update: dict[str, Any] | None = None
+        if float(item.duration_sec or 0.0) <= 0.0:
+            await storage.update_media_processing_state(
+                bot, task.album_code, task.media_idx, status="analyzing", message="Анализ видео…"
+            )
+            media = await asyncio.to_thread(self.fetch_media_bytes, task.album_code, str(task.media_idx), download=False, thumb=False)
+            if media is not None:
+                meta_update = await asyncio.to_thread(probe_video_metadata, media[0])
+                await storage.update_media_processing_state(
+                    bot, task.album_code, task.media_idx, status="analyzing", message="Метаданные готовы", meta=meta_update
                 )
 
-            asyncio.run_coroutine_threadsafe(_kick(), self.loop)
+        prov = sub_svc.get_provider_status()
+        persisted_tracks: list[dict[str, Any]] = []
+        if prov.get("asr_configured") and not item.subtitles:
+            await storage.update_media_processing_state(
+                bot, task.album_code, task.media_idx, status="subtitles", message="Распознавание речи…"
+            )
+
+            async def _fetch_bytes() -> tuple[bytes, str] | None:
+                return await asyncio.to_thread(
+                    self.fetch_media_bytes, task.album_code, str(task.media_idx), download=False, thumb=False
+                )
+
+            orig_job = sub_svc.ensure_auto_subtitles(
+                album_code=task.album_code,
+                media_idx=task.media_idx,
+                media_item=item,
+                fetch_media_coro_factory=_fetch_bytes,
+            )
+            if orig_job is not None:
+                for _ in range(180):
+                    cur_j = sub_svc.get_job(orig_job.job_id)
+                    if cur_j is None or cur_j.status != "processing":
+                        break
+                    await asyncio.sleep(1.0)
+                cur_j = sub_svc.get_job(orig_job.job_id)
+                if cur_j and cur_j.status == "ready" and cur_j.track_id:
+                    orig_tr = sub_svc.get_track_vtt(task.album_code, task.media_idx, item, cur_j.track_id)
+                    if orig_tr:
+                        persisted_tracks.append({
+                            "id": orig_tr.id,
+                            "lang": orig_tr.lang,
+                            "label": orig_tr.label,
+                            "source": orig_tr.source,
+                            "source_lang": orig_tr.source_lang,
+                            "vtt_text": orig_tr.vtt_text,
+                        })
+                        if prov.get("translate_configured"):
+                            await storage.update_media_processing_state(
+                                bot, task.album_code, task.media_idx, status="translating", message="Перевод субтитров…", subtitles_add=persisted_tracks
+                            )
+                            for tgt_lang in self.media_pipeline.pretranslate_langs:
+                                if tgt_lang == (orig_tr.lang or "").lower():
+                                    continue
+                                try:
+                                    tr_job = sub_svc.start_generate_job(
+                                        album_code=task.album_code,
+                                        media_idx=task.media_idx,
+                                        media_item=item,
+                                        mode="translate",
+                                        source_lang=orig_tr.lang or "auto",
+                                        target_lang=tgt_lang,
+                                        fetch_media_coro_factory=_fetch_bytes,
+                                    )
+                                    for _ in range(60):
+                                        tj = sub_svc.get_job(tr_job.job_id)
+                                        if tj is None or tj.status != "processing":
+                                            break
+                                        await asyncio.sleep(0.5)
+                                    tj = sub_svc.get_job(tr_job.job_id)
+                                    if tj and tj.status == "ready" and tj.track_id:
+                                        tr_obj = sub_svc.get_track_vtt(task.album_code, task.media_idx, item, tj.track_id)
+                                        if tr_obj:
+                                            persisted_tracks.append({
+                                                "id": tr_obj.id,
+                                                "lang": tr_obj.lang,
+                                                "label": tr_obj.label,
+                                                "source": tr_obj.source,
+                                                "source_lang": tr_obj.source_lang,
+                                                "vtt_text": tr_obj.vtt_text,
+                                            })
+                                except Exception:
+                                    pass
+
+        await storage.update_media_processing_state(
+            bot,
+            task.album_code,
+            task.media_idx,
+            status="ready",
+            message="Готово",
+            meta=meta_update,
+            subtitles_add=persisted_tracks or None,
+        )
+
+    def schedule_auto_subtitles_for_items(self, rec: Any, start_idx: int = 0) -> None:
+        """Ставит новые видео публикации в асинхронную очередь фоновой обработки (метаданные + субтитры + переводы)."""
+        if not self.loop:
+            return
+
+        async def _enqueue_all() -> None:
+            self.media_pipeline.ensure_workers(process_coro=self._run_media_pipeline_task)
+            for idx in range(max(0, start_idx), len(rec.items)):
+                item = rec.items[idx]
+                if getattr(item, "media_type", "") != "video":
+                    continue
+                self.media_pipeline.enqueue(
+                    album_code=rec.code,
+                    media_idx=idx,
+                    file_unique_id=str(getattr(item, "file_unique_id", "") or getattr(item, "file_id", "")),
+                )
+
+        asyncio.run_coroutine_threadsafe(_enqueue_all(), self.loop)
 
     def fetch_media_bytes(
         self,
@@ -1144,6 +1254,35 @@ class handler(BaseHTTPRequestHandler):
                             "ok": True,
                             "mine": [_album_to_card(r) for r in mine],
                             "saved": [_album_to_card(r) for r in saved],
+                        },
+                    )
+                    return
+
+                if raw_path.startswith("/api/albums/") and raw_path.endswith("/processing"):
+                    code_p = raw_path.removeprefix("/api/albums/").removesuffix("/processing").strip("/")
+                    rec_p = _RUNTIME.run(storage.get_publication_by_code(bot, code_p))
+                    if rec_p is None:
+                        self._send_json(404, {"ok": False, "error": "album_not_found"})
+                        return
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "pipeline": _RUNTIME.media_pipeline.get_capabilities(),
+                            "items": [
+                                {
+                                    "index": idx,
+                                    "media_type": it.media_type,
+                                    "duration_sec": float(it.duration_sec or 0.0),
+                                    "width": int(it.width or 0),
+                                    "height": int(it.height or 0),
+                                    "orientation": it.orientation,
+                                    "processing_status": it.processing_status,
+                                    "processing_message": it.processing_message,
+                                    "subtitles_count": len(it.subtitles or []),
+                                }
+                                for idx, it in enumerate(rec_p.items)
+                            ],
                         },
                     )
                     return
