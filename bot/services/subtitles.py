@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import tempfile
 import time
 import urllib.error
@@ -1124,6 +1125,88 @@ class SubtitleService:
             out.extend(_flush(batch))
         return out
 
+    @staticmethod
+    def _decode_audio_to_float32_16k(media_path: Path) -> Any:
+        """Декодирует аудиодорожку из видео/аудио в mono 16kHz float32 numpy.ndarray.
+
+        Обходит баг несовместимости faster-whisper с PyAV (`open() got an unexpected keyword argument 'metadata_errors'`),
+        потому что открывает контейнер без `metadata_errors` и передаёт готовый массив в WhisperModel.transcribe().
+        """
+        import numpy as np  # type: ignore[import-not-found]
+
+        av_err: Exception | None = None
+        try:
+            import av  # type: ignore[import-not-found]
+
+            chunks: list[Any] = []
+            with av.open(str(media_path), mode="r") as container:
+                audio_streams = [s for s in container.streams if s.type == "audio"]
+                if not audio_streams:
+                    return np.zeros(0, dtype=np.float32)
+                stream = audio_streams[0]
+                resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
+                for frame in container.decode(stream):
+                    out_frames = resampler.resample(frame)
+                    if out_frames is None:
+                        continue
+                    if not isinstance(out_frames, list):
+                        out_frames = [out_frames]
+                    for of in out_frames:
+                        arr = of.to_ndarray()
+                        if arr.ndim > 1:
+                            arr = arr[0]
+                        chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))
+                # Сбрасываем буфер ресемплера
+                flushed = resampler.resample(None)
+                if flushed is not None:
+                    if not isinstance(flushed, list):
+                        flushed = [flushed]
+                    for of in flushed:
+                        arr = of.to_ndarray()
+                        if arr.ndim > 1:
+                            arr = arr[0]
+                        chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))
+            if not chunks:
+                return np.zeros(0, dtype=np.float32)
+            audio = np.concatenate(chunks)
+            return np.ascontiguousarray(audio, dtype=np.float32)
+        except Exception as exc:
+            av_err = exc
+            logger.debug("PyAV декодирование не удалось (%s), пробуем ffmpeg…", exc)
+
+        # Резерв: системный ffmpeg (если установлен в контейнере)
+        try:
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(media_path),
+                    "-f",
+                    "f32le",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    "-vn",
+                    "-",
+                ],
+                capture_output=True,
+                timeout=90,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                audio = np.frombuffer(proc.stdout, dtype=np.float32)
+                return np.ascontiguousarray(audio, dtype=np.float32)
+            ff_err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()[:180]
+            raise RuntimeError(f"ffmpeg rc={proc.returncode}: {ff_err}")
+        except Exception as ff_exc:
+            raise RuntimeError(
+                f"Не удалось извлечь аудиодорожку из видео (PyAV: {av_err}; ffmpeg: {ff_exc})"
+            ) from ff_exc
+
     def _transcribe_via_local_whisper(
         self,
         media_bytes: bytes,
@@ -1164,19 +1247,29 @@ class SubtitleService:
                         self._local_whisper_error = f"Не удалось загрузить модель Whisper ({self.local_whisper_model}): {exc}"
                         raise RuntimeError(self._local_whisper_error) from exc
 
+                # Декодируем аудио самостоятельно в 16kHz float32, чтобы полностью исключить баг PyAV metadata_errors
+                audio_input: Any = str(tmp_path)
+                try:
+                    decoded_audio = self._decode_audio_to_float32_16k(tmp_path)
+                    if getattr(decoded_audio, "size", 0) == 0:
+                        return "WEBVTT\n", ("" if source_lang == "auto" else source_lang)
+                    audio_input = decoded_audio
+                except Exception as dec_exc:
+                    logger.warning("Преддекодирование аудио не удалось (%s), передаём файл напрямую в Whisper…", dec_exc)
+
                 use_vad = importlib.util.find_spec("onnxruntime") is not None
                 kwargs: dict[str, Any] = {"vad_filter": use_vad, "beam_size": 1}
                 if source_lang and source_lang != "auto":
                     kwargs["language"] = source_lang
                 try:
-                    segments, info = self._whisper_model_instance.transcribe(str(tmp_path), **kwargs)
+                    segments, info = self._whisper_model_instance.transcribe(audio_input, **kwargs)
                     seg_list = list(segments)
                 except Exception as first_exc:
                     if use_vad:
                         logger.warning("faster-whisper с VAD завершился ошибкой (%s), повтор без VAD…", first_exc)
                         kwargs["vad_filter"] = False
                         try:
-                            segments, info = self._whisper_model_instance.transcribe(str(tmp_path), **kwargs)
+                            segments, info = self._whisper_model_instance.transcribe(audio_input, **kwargs)
                             seg_list = list(segments)
                         except Exception as second_exc:
                             raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {second_exc}") from second_exc

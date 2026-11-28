@@ -3230,6 +3230,133 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     body.tg-native-back #headerBackBtn {{
       display: none !important;
     }}
+
+    /* ===== v42: YouTube-плеер (автоскрытие контролов, плавная полоса перемотки, точный аспект GPU-канваса) ===== */
+    .fp-video-enhance-canvas {{
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      pointer-events: none;
+      z-index: 2;
+      display: none;
+      background: transparent;
+    }}
+    .fp-video-bar {{
+      transition: opacity 0.24s ease, transform 0.24s ease;
+    }}
+    .fp-enhance-badge {{
+      transition: opacity 0.24s ease;
+    }}
+    .fp-video-wrap.controls-hidden .fp-video-bar {{
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+    }}
+    .fp-video-wrap.controls-hidden .fp-video-center-btn {{
+      opacity: 0;
+      pointer-events: none;
+    }}
+    .fp-video-wrap.controls-hidden .fp-enhance-badge {{
+      opacity: 0;
+    }}
+    .fp-video-wrap.controls-hidden .fp-sub-overlay {{
+      bottom: 18px;
+    }}
+    .fp-sub-overlay {{
+      transition: bottom 0.24s ease;
+    }}
+    body.yt-controls-hidden #lightbox .fs-toggle-btn,
+    body.yt-controls-hidden #lightbox .lightbox-counter {{
+      opacity: 0;
+      pointer-events: none;
+    }}
+    #lightbox .fs-toggle-btn,
+    #lightbox .lightbox-counter {{
+      transition: opacity 0.24s ease;
+    }}
+
+    /* Плавная полоса перемотки в стиле YouTube */
+    .fp-scrub {{
+      position: relative;
+      flex: 1;
+      min-width: 64px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }}
+    .fp-scrub-track {{
+      position: relative;
+      width: 100%;
+      height: 3.5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+      overflow: hidden;
+      transition: height 0.14s ease;
+    }}
+    .fp-scrub.is-scrubbing .fp-scrub-track {{
+      height: 5.5px;
+    }}
+    .fp-scrub-buf,
+    .fp-scrub-fill {{
+      position: absolute;
+      inset: 0;
+      transform-origin: left center;
+      transform: scaleX(0);
+      will-change: transform;
+      border-radius: 999px;
+    }}
+    .fp-scrub-buf {{
+      background: rgba(255, 255, 255, 0.34);
+    }}
+    .fp-scrub-fill {{
+      background: #ff0033;
+    }}
+    .fp-scrub-thumb {{
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ff0033;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+      transform: translate(-50%, -50%) scale(0.82);
+      transition: transform 0.14s ease;
+      pointer-events: none;
+    }}
+    .fp-scrub.is-scrubbing .fp-scrub-thumb {{
+      transform: translate(-50%, -50%) scale(1.22);
+    }}
+    .fp-scrub-tooltip {{
+      position: absolute;
+      bottom: 28px;
+      left: 0%;
+      transform: translateX(-50%);
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(14, 14, 18, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }}
+    .fp-scrub.is-scrubbing .fp-scrub-tooltip {{
+      opacity: 1;
+    }}
   </style>
 </head>
 <body>
@@ -3494,7 +3621,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v41</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v42</div>
       </div>
     </section>
 
@@ -4525,10 +4652,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               "  vec3 mx = max(max(max(n, s), max(w, e)), c);",
               "  vec3 avg = (n + s + w + e) * 0.25;",
               "  float diff = abs(luma(c) - luma(avg));",
-              "  vec3 base = mix(c, avg, u_denoise * smoothstep(0.08, 0.01, diff));",
-              "  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);",
-              "  vec3 weight = -sqrt(amp) * mix(0.08, 0.24, u_sharp);",
-              "  vec3 outColor = (base + (n + s + w + e) * weight) / (1.0 + 4.0 * weight);",
+              "  // Мягкое сглаживание только на совсем плоских участках (без размытия контуров и текста)",
+              "  vec3 base = mix(c, avg, (u_denoise * 0.45) * smoothstep(0.022, 0.004, diff));",
+              "  // FidelityFX-подобное контрастно-адаптивное повышение резкости (CAS) с защитой от ореолов",
+              "  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.004)), 0.0, 1.0);",
+              "  vec3 weight = -sqrt(amp) * mix(0.10, 0.22, u_sharp);",
+              "  vec3 sharpColor = (base + (n + s + w + e) * weight) / (1.0 + 4.0 * weight);",
+              "  vec3 outColor = clamp(sharpColor, mn - vec3(0.035), mx + vec3(0.035));",
               "  gl_FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);",
               "}}"
             ].join(" ");
@@ -4695,19 +4825,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
 
           const srcLong = Math.max(sw, sh);
-          let desiredLong = maxLongSide;
-          if (stateObj.mode !== "max") {{
-            const mult = isMobile ? Math.max(2.0, 1.8 * Math.min(1.5, dpr)) : 2.5;
-            desiredLong = Math.min(maxLongSide, Math.max(srcLong, Math.round(srcLong * mult)));
-          }}
+          const wrapRect = videoEl.parentElement ? videoEl.parentElement.getBoundingClientRect() : null;
+          const screenPhysLong = wrapRect && wrapRect.width > 60 && wrapRect.height > 60
+            ? Math.round(Math.max(wrapRect.width, wrapRect.height) * Math.min(2.5, dpr))
+            : Math.round(Math.max(window.innerWidth || 390, window.innerHeight || 844) * Math.min(2.5, dpr));
+          // Разумный множитель апскейла: не растягиваем 480p в 4K-мыло и не рендерим лишнее сверх физического экрана
+          const maxSafeMult = stateObj.mode === "max"
+            ? (srcLong >= 1200 ? 3.0 : 2.2)
+            : (srcLong >= 1200 ? 2.2 : 1.8);
+          const displayBound = stateObj.mode === "max"
+            ? Math.max(screenPhysLong, srcLong >= 1200 ? 3840 : Math.round(screenPhysLong * 1.15))
+            : Math.round(screenPhysLong * 1.1);
+          const desiredLong = Math.min(
+            maxLongSide,
+            displayBound,
+            Math.max(srcLong, Math.round(srcLong * maxSafeMult))
+          );
           const scale = desiredLong / srcLong;
           const tw = Math.max(sw, Math.min(maxCap, Math.round(sw * scale)));
           const th = Math.max(sh, Math.min(maxCap, Math.round(sh * scale)));
           stateObj.targetW = tw;
           stateObj.targetH = th;
+          if (sw > 0 && sh > 0) {{
+            canvasEl.style.aspectRatio = `${{sw}} / ${{sh}}`;
+          }}
+          if (srcLong < 1200 && stateObj.mode === "max" && !limitReason) {{
+            limitReason = `исходник ${{sw}}×${{sh}} ограничен до ${{tw}}×${{th}}, чтобы избежать размытия`;
+          }}
 
           const longOut = Math.max(tw, th);
-          const badge = longOut >= 3200 ? "4K GPU" : (longOut >= 1900 ? "HD+ GPU" : "GPU");
+          // Честный значок: «4K GPU» показываем только при реальном 4K-выводе из HD/FHD (не на 480p!)
+          const badge = (longOut >= 3200 && srcLong >= 1200) ? "4K GPU" : (longOut >= 1600 ? "HD+ GPU" : "GPU");
           if (stateObj.framesRendered > 0) {{
             stateObj.statusText = limitReason
               ? `Активно (${{sw}}×${{sh}} → ${{tw}}×${{th}}): ${{limitReason}}.`
@@ -5060,9 +5208,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       let activeSettingsView = "main";
 
       function closeVideoSettingsSheet() {{
+        const prevCtrl = activeSettingsCtrl;
         $("videoSettingsSheet").classList.remove("open");
         activeSettingsCtrl = null;
         activeSettingsView = "main";
+        if (prevCtrl && typeof prevCtrl.onSettingsClosed === "function") prevCtrl.onSettingsClosed();
       }}
       $("videoSettingsSheet").addEventListener("click", (e) => {{
         if (e.target === $("videoSettingsSheet")) closeVideoSettingsSheet();
@@ -5071,6 +5221,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function openVideoSettingsSheet(ctrl, initialView = "main") {{
         activeSettingsCtrl = ctrl;
         activeSettingsView = initialView;
+        if (ctrl && typeof ctrl.onSettingsOpened === "function") ctrl.onSettingsOpened();
         $("videoSettingsSheet").classList.add("open");
         renderVideoSettingsSheet();
         if (ctrl && typeof ctrl.fetchSubtitlesMeta === "function") {{
@@ -5559,13 +5710,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         playBtn.setAttribute("aria-label", "Воспроизвести");
         playBtn.innerHTML = iconSvg("play", "ic");
 
-        const seek = document.createElement("input");
-        seek.type = "range";
-        seek.className = "fp-video-seek";
-        seek.min = "0";
-        seek.max = "1000";
-        seek.value = "0";
-        seek.step = "1";
+        const scrub = document.createElement("div");
+        scrub.className = "fp-scrub";
+        scrub.setAttribute("role", "slider");
+        scrub.setAttribute("aria-label", "Перемотка видео");
+        const scrubTrack = document.createElement("div");
+        scrubTrack.className = "fp-scrub-track";
+        const scrubBuf = document.createElement("div");
+        scrubBuf.className = "fp-scrub-buf";
+        const scrubFill = document.createElement("div");
+        scrubFill.className = "fp-scrub-fill";
+        scrubTrack.appendChild(scrubBuf);
+        scrubTrack.appendChild(scrubFill);
+        const scrubThumb = document.createElement("div");
+        scrubThumb.className = "fp-scrub-thumb";
+        const scrubTooltip = document.createElement("div");
+        scrubTooltip.className = "fp-scrub-tooltip";
+        scrubTooltip.textContent = "0:00";
+        scrub.appendChild(scrubTrack);
+        scrub.appendChild(scrubThumb);
+        scrub.appendChild(scrubTooltip);
 
         const timeEl = document.createElement("span");
         timeEl.className = "fp-video-time";
@@ -5585,7 +5749,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         settingsBtn.innerHTML = iconSvg("settings", "ic");
 
         bar.appendChild(playBtn);
-        bar.appendChild(seek);
+        bar.appendChild(scrub);
         bar.appendChild(timeEl);
         bar.appendChild(soundBtn);
         bar.appendChild(settingsBtn);
@@ -5815,22 +5979,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           setAiShowMode(mode) {{
             this.aiPrefs.showMode = mode === "original" ? "original" : "translated";
             setAiSubPrefs(this.aiPrefs);
+            // Сразу очищаем старые реплики, чтобы не мелькал текст от предыдущего режима
+            this.activeCues = [];
+            this.updateSubtitleOverlay();
             if (!this.aiPrefs.enabled) return;
-            if (this.aiPrefs.showMode === "original" && this.originalTrackId) {{
-              const tr = this.availableTracks.find((t) => t.id === this.originalTrackId);
+            if (this.aiPrefs.showMode === "original") {{
+              const tr = this.availableTracks.find((t) => t.id === this.originalTrackId)
+                || this.availableTracks.find((t) => t.source === "original" || t.source === "auto");
               if (tr) {{ this.selectSubtitleTrack(tr); return; }}
+              this.requestSubtitles("original");
+              return;
             }}
-            if (this.aiPrefs.showMode === "translated" && this.translatedTrackId) {{
-              const tr = this.availableTracks.find((t) => t.id === this.translatedTrackId);
-              if (tr) {{ this.selectSubtitleTrack(tr); return; }}
+            const tgt = this.aiPrefs.targetLang || "ru";
+            const tr = this.availableTracks.find((t) => t.source === "ai_translated" && t.lang === tgt);
+            if (tr) {{
+              this.translatedTrackId = tr.id;
+              this.selectSubtitleTrack(tr);
+              return;
             }}
-            this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+            this.requestSubtitles("translate");
           }},
           updateAiLangs(srcLang, tgtLang) {{
             this.aiPrefs.sourceLang = srcLang || "auto";
             this.aiPrefs.targetLang = tgtLang || "ru";
+            this.translatedTrackId = "";
             setAiSubPrefs(this.aiPrefs);
             if (this.aiPrefs.enabled) {{
+              this.activeCues = [];
+              this.updateSubtitleOverlay();
               this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
             }}
           }},
@@ -5862,7 +6038,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (activeSettingsCtrl === this) renderVideoSettingsSheet();
             }}
           }},
+          onSettingsOpened() {{ cancelHideControls(); showControls(false); }},
+          onSettingsClosed() {{ if (!v.paused && !v.ended) scheduleHideControls(); }},
           cleanup() {{
+            cancelHideControls();
+            stopScrubRaf();
             if (pollTimer) {{ clearTimeout(pollTimer); pollTimer = null; }}
             try {{ enhancer.destroy(); }} catch (_) {{}}
           }},
@@ -5979,20 +6159,132 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         v._fpAutoStart = () => startPlayback(false);
 
+        // ===== YouTube-стиль: автоскрытие контролов + плавный прогресс-бар на rAF =====
+        let hideControlsTimer = null;
+        let scrubRafId = 0;
+        let controlsVisible = true;
+
+        function cancelHideControls() {{
+          if (hideControlsTimer) {{ clearTimeout(hideControlsTimer); hideControlsTimer = null; }}
+        }}
+        function setControlsVisibility(visible) {{
+          controlsVisible = Boolean(visible);
+          wrap.classList.toggle("controls-hidden", !controlsVisible);
+          if ($("lightbox").classList.contains("open") && wrap.closest("#lightbox")) {{
+            document.body.classList.toggle("yt-controls-hidden", !controlsVisible);
+          }}
+        }}
+        function scheduleHideControls(delayMs = 2800) {{
+          cancelHideControls();
+          if (v.paused || v.ended || seeking || activeSettingsCtrl === ctrl) return;
+          hideControlsTimer = setTimeout(() => {{
+            hideControlsTimer = null;
+            if (!v.paused && !v.ended && !seeking && activeSettingsCtrl !== ctrl) {{
+              setControlsVisibility(false);
+            }}
+          }}, delayMs);
+        }}
+        function showControls(autoHide = true) {{
+          setControlsVisibility(true);
+          if (autoHide && !v.paused && !v.ended) scheduleHideControls();
+          else cancelHideControls();
+        }}
+
+        function updateScrubVisual(ratio) {{
+          const r = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+          scrubFill.style.transform = `scaleX(${{r}})`;
+          scrubThumb.style.left = `${{(r * 100).toFixed(3)}}%`;
+          if (Number.isFinite(v.duration) && v.duration > 0 && v.buffered && v.buffered.length) {{
+            try {{
+              const bEnd = v.buffered.end(v.buffered.length - 1);
+              const br = Math.max(0, Math.min(1, bEnd / v.duration));
+              scrubBuf.style.transform = `scaleX(${{br}})`;
+            }} catch (_) {{}}
+          }}
+        }}
+        function stopScrubRaf() {{
+          if (scrubRafId) {{ cancelAnimationFrame(scrubRafId); scrubRafId = 0; }}
+        }}
+        function tickScrubRaf() {{
+          scrubRafId = 0;
+          if (v.paused || v.ended) return;
+          if (!seeking && Number.isFinite(v.duration) && v.duration > 0) {{
+            updateScrubVisual(v.currentTime / v.duration);
+          }}
+          scrubRafId = requestAnimationFrame(tickScrubRaf);
+        }}
+        function startScrubRaf() {{
+          if (scrubRafId || v.paused || v.ended) return;
+          scrubRafId = requestAnimationFrame(tickScrubRaf);
+        }}
+
+        function ratioFromClientX(clientX) {{
+          const rect = scrub.getBoundingClientRect();
+          if (!rect || rect.width <= 0) return 0;
+          return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        }}
+        function applyScrubPreview(ratio) {{
+          updateScrubVisual(ratio);
+          scrubTooltip.style.left = `${{(ratio * 100).toFixed(2)}}%`;
+          if (Number.isFinite(v.duration) && v.duration > 0) {{
+            const t = ratio * v.duration;
+            scrubTooltip.textContent = formatVideoTime(t);
+            timeEl.textContent = `${{formatVideoTime(t)}} / ${{formatVideoTime(v.duration)}}`;
+          }}
+        }}
+
+        scrub.addEventListener("pointerdown", (e) => {{
+          e.stopPropagation();
+          seeking = true;
+          cancelHideControls();
+          scrub.classList.add("is-scrubbing");
+          try {{ scrub.setPointerCapture(e.pointerId); }} catch (_) {{}}
+          const r = ratioFromClientX(e.clientX);
+          applyScrubPreview(r);
+        }});
+        scrub.addEventListener("pointermove", (e) => {{
+          if (!seeking) return;
+          e.stopPropagation();
+          const r = ratioFromClientX(e.clientX);
+          applyScrubPreview(r);
+        }});
+        const finishScrub = (e) => {{
+          if (!seeking) return;
+          e.stopPropagation();
+          const r = ratioFromClientX(e.clientX);
+          scrub.classList.remove("is-scrubbing");
+          try {{ scrub.releasePointerCapture(e.pointerId); }} catch (_) {{}}
+          if (Number.isFinite(v.duration) && v.duration > 0) {{
+            try {{ v.currentTime = r * v.duration; }} catch (_) {{}}
+            updateScrubVisual(r);
+            ctrl.updateSubtitleOverlay();
+          }}
+          seeking = false;
+          if (!v.paused && !v.ended) scheduleHideControls();
+        }};
+        scrub.addEventListener("pointerup", finishScrub);
+        scrub.addEventListener("pointercancel", finishScrub);
+
         v.addEventListener("click", (e) => {{
           if (state.isSwipingPost) return;
           e.stopPropagation();
+          if (!controlsVisible) {{
+            showControls(true);
+            return;
+          }}
           togglePlay();
         }});
-        centerBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
-        playBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
+        centerBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); showControls(true); }});
+        playBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); showControls(true); }});
         settingsBtn.addEventListener("click", (e) => {{
           e.stopPropagation();
+          cancelHideControls();
           openVideoSettingsSheet(ctrl, "main");
         }});
 
         soundBtn.addEventListener("click", (e) => {{
           e.stopPropagation();
+          showControls(true);
           if (detectedNoAudio) {{
             showToast("В этом видеофайле нет звуковой дорожки");
             return;
@@ -6011,6 +6303,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         v.addEventListener("loadedmetadata", () => {{
           v.playbackRate = getVideoSpeedPref();
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          if (Number.isFinite(v.duration) && v.duration > 0) updateScrubVisual(v.currentTime / v.duration);
           if (v.audioTracks && typeof v.audioTracks.length === "number" && v.audioTracks.length === 0) {{
             detectedNoAudio = true;
             syncSoundIcon();
@@ -6020,7 +6313,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
         v.addEventListener("timeupdate", () => {{
           if (!seeking && Number.isFinite(v.duration) && v.duration > 0) {{
-            seek.value = String(Math.round((v.currentTime / v.duration) * 1000));
+            updateScrubVisual(v.currentTime / v.duration);
           }}
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
           ctrl.updateSubtitleOverlay();
@@ -6033,31 +6326,33 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             }}
           }}
         }});
-        v.addEventListener("seeked", () => ctrl.updateSubtitleOverlay());
+        v.addEventListener("seeked", () => {{
+          if (Number.isFinite(v.duration) && v.duration > 0) updateScrubVisual(v.currentTime / v.duration);
+          ctrl.updateSubtitleOverlay();
+        }});
         v.addEventListener("ratechange", () => ctrl.updateSubtitleOverlay());
         v.addEventListener("play", () => {{
           pauseAllVideos(v);
           syncPlayUI();
+          startScrubRaf();
+          scheduleHideControls(2800);
           ctrl.updateSubtitleOverlay();
         }});
-        v.addEventListener("pause", syncPlayUI);
-        v.addEventListener("ended", syncPlayUI);
+        v.addEventListener("playing", () => {{
+          startScrubRaf();
+          scheduleHideControls(2800);
+        }});
+        v.addEventListener("pause", () => {{
+          syncPlayUI();
+          stopScrubRaf();
+          showControls(false);
+        }});
+        v.addEventListener("ended", () => {{
+          syncPlayUI();
+          stopScrubRaf();
+          showControls(false);
+        }});
         v.addEventListener("volumechange", syncSoundIcon);
-
-        seek.addEventListener("input", () => {{
-          seeking = true;
-          if (Number.isFinite(v.duration) && v.duration > 0) {{
-            const t = (Number(seek.value) / 1000) * v.duration;
-            timeEl.textContent = `${{formatVideoTime(t)}} / ${{formatVideoTime(v.duration)}}`;
-          }}
-        }});
-        seek.addEventListener("change", () => {{
-          if (Number.isFinite(v.duration) && v.duration > 0) {{
-            try {{ v.currentTime = (Number(seek.value) / 1000) * v.duration; }} catch (_) {{}}
-            ctrl.updateSubtitleOverlay();
-          }}
-          seeking = false;
-        }});
 
         return wrap;
       }}
@@ -6967,6 +7262,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               tgApp.requestFullscreen();
             }}
           }} catch (_) {{}}
+          try {{ if (typeof tgApp.setHeaderColor === "function") tgApp.setHeaderColor("#000000"); }} catch (_) {{}}
+          try {{ if (typeof tgApp.setBackgroundColor === "function") tgApp.setBackgroundColor("#000000"); }} catch (_) {{}}
+          try {{ if (typeof tgApp.setBottomBarColor === "function") tgApp.setBottomBarColor("#000000"); }} catch (_) {{}}
+        }}
+        if (!autoLandscape && document.documentElement && typeof document.documentElement.requestFullscreen === "function" && !document.fullscreenElement) {{
+          try {{ document.documentElement.requestFullscreen().catch(() => {{}}); }} catch (_) {{}}
         }}
       }}
 
@@ -6975,8 +7276,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (!$("lightbox").classList.contains("open")) return;
         attachVideoPlayersTo("stage");
         $("lightbox").classList.remove("open");
-        document.body.classList.remove("lightbox-open");
-        document.body.classList.remove("landscape-video-fs");
+        document.body.classList.remove("lightbox-open", "landscape-video-fs", "yt-controls-hidden");
+        if (document.fullscreenElement && typeof document.exitFullscreen === "function") {{
+          try {{ document.exitFullscreen().catch(() => {{}}); }} catch (_) {{}}
+        }}
+        PlatformBridge.syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
         state.autoLandscapeFs = false;
         if (!fromOrientation) state.manualLightbox = false;
         syncStageSlidesInstant(state.currentPhotoIdx);
