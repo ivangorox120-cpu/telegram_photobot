@@ -412,6 +412,46 @@ class handler(BaseHTTPRequestHandler):
             logger.exception("API error: %s", exc)
             self._send_json(500, {"ok": False, "error": f"Ошибка сервера ({type(exc).__name__}). Попробуйте ещё раз."})
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        parsed = urlsplit(self.path)
+        raw_path = parsed.path.rstrip("/") or "/"
+        path_lower = raw_path.lower()
+        query = parse_qs(parsed.query)
+        if path_lower in {"/health", "/api/health"}:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if raw_path.startswith("/media/"):
+            parts = raw_path.removeprefix("/media/").split("/")
+            if len(parts) == 2:
+                try:
+                    download = query.get("download", ["0"])[0] == "1"
+                    thumb = query.get("thumb", ["0"])[0] == "1"
+                    viewer = self._auth_user(required=False)
+                    media = _RUNTIME.fetch_media_bytes(
+                        parts[0], parts[1], download=download, thumb=thumb, viewer_id=viewer.id if viewer else None
+                    )
+                    if media is not None:
+                        data, mime_type = media
+                        self.send_response(200)
+                        self.send_header("Content-Type", mime_type)
+                        self.send_header("Accept-Ranges", "bytes")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        return
+                except Exception:
+                    pass
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         raw_path = parsed.path.rstrip("/") or "/"

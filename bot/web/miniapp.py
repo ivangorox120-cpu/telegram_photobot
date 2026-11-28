@@ -520,6 +520,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       accent-color: #ffffff;
       cursor: pointer;
     }}
+    .fp-video-btn.no-audio {{
+      opacity: 0.42;
+    }}
+    .album-stage {{
+      touch-action: none;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      will-change: transform, opacity;
+    }}
+    .album-stage.swiping {{
+      transition: none;
+    }}
+    .swipe-hint-pill {{
+      position: absolute;
+      left: 50%;
+      top: 10px;
+      transform: translateX(-50%);
+      z-index: 9;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(11, 11, 14, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 11px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }}
+    .swipe-hint-pill.show {{ opacity: 1; }}
     .card-cover video.card-video-thumb {{
       width: 100%;
       height: 100%;
@@ -2800,6 +2828,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div id="albumContentWrap">
       <div id="albumStage" class="album-stage">
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
+        <span id="swipeHintPill" class="swipe-hint-pill"></span>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
         <button id="stageNext" class="stage-nav stage-next" style="z-index:10;display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
@@ -2896,7 +2925,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v31</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v32</div>
       </div>
     </section>
 
@@ -3089,6 +3118,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         searchQuery: "",
         currentAlbum: null,
         currentPhotoIdx: 0,
+        browseList: [],
+        browseIdx: -1,
+        isSwipingPost: false,
         previousTab: "feed",
         currentView: "feed",
         albumCache: new Map(),
@@ -3390,7 +3422,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               try {{ if (cardVid.currentTime < 0.05) cardVid.currentTime = Math.min(0.15, cardVid.duration || 0.15); }} catch (_) {{}}
             }}, {{ once: true }});
           }}
-          card.addEventListener("click", () => openAlbum(item.code));
+          card.addEventListener("click", () => {{
+            state.browseList = items.map((x) => x.code);
+            state.browseIdx = items.findIndex((x) => x.code === item.code);
+            openAlbum(item.code);
+          }});
           container.appendChild(card);
         }});
       }}
@@ -3562,10 +3598,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (item.thumb_url) v.poster = item.thumb_url;
         v.controls = false;
         v.removeAttribute("controls");
+        v.removeAttribute("muted");
+        v.defaultMuted = false;
         v.playsInline = true;
         v.setAttribute("playsinline", "");
         v.setAttribute("webkit-playsinline", "");
-        v.preload = "metadata";
+        v.preload = "auto";
         v.muted = getVideoMutedPref();
         v.volume = 1.0;
         v.dataset.slideIdx = String(idx);
@@ -3584,6 +3622,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const bar = document.createElement("div");
         bar.className = "fp-video-bar";
         bar.addEventListener("click", (e) => e.stopPropagation());
+        bar.addEventListener("touchstart", (e) => e.stopPropagation(), {{ passive: true }});
 
         const playBtn = document.createElement("button");
         playBtn.type = "button";
@@ -3617,7 +3656,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         wrap.appendChild(bar);
 
         let seeking = false;
+        let detectedNoAudio = false;
         let checkedNoAudio = false;
+
         const syncPlayUI = () => {{
           const playing = !v.paused && !v.ended;
           wrap.classList.toggle("is-playing", playing);
@@ -3625,70 +3666,94 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           playBtn.setAttribute("aria-label", playing ? "Пауза" : "Воспроизвести");
         }};
         const syncSoundIcon = () => {{
-          const m = v.muted || v.volume === 0;
+          const m = detectedNoAudio || v.muted || v.volume === 0;
+          soundBtn.classList.toggle("no-audio", detectedNoAudio);
           soundBtn.innerHTML = iconSvg(m ? "volume-off" : "volume-on", "ic");
-          soundBtn.setAttribute("aria-label", m ? "Включить звук" : "Выключить звук");
+          soundBtn.setAttribute("aria-label", detectedNoAudio ? "В видео нет звука" : (m ? "Включить звук" : "Выключить звук"));
         }};
         const hasAudioTrack = () => {{
           if (typeof v.mozHasAudio === "boolean") return v.mozHasAudio;
           if (v.audioTracks && typeof v.audioTracks.length === "number") return v.audioTracks.length > 0;
-          if (typeof v.webkitAudioDecodedByteCount === "number" && v.currentTime > 0.4) {{
+          if (typeof v.webkitAudioDecodedByteCount === "number" && v.currentTime > 0.45) {{
             return v.webkitAudioDecodedByteCount > 0;
           }}
           return true;
         }};
-        const togglePlay = () => {{
-          if (v.paused || v.ended) {{
-            pauseAllVideos(v);
-            const wantMuted = getVideoMutedPref();
-            v.muted = wantMuted;
-            v.volume = 1.0;
-            syncSoundIcon();
-            const pr = v.play();
-            if (pr && typeof pr.catch === "function") {{
-              pr.catch(() => {{
+        const startPlayback = (fromUserGesture = false) => {{
+          pauseAllVideos(v);
+          const wantMuted = getVideoMutedPref();
+          v.defaultMuted = false;
+          v.muted = wantMuted;
+          v.volume = 1.0;
+          syncSoundIcon();
+          const pr = v.play();
+          if (pr && typeof pr.catch === "function") {{
+            pr.catch(() => {{
+              if (!fromUserGesture && !v.muted) {{
+                // Автозапуск со звуком запрещён WebView — запускаем без звука, НЕ меняя настройку пользователя
                 v.muted = true;
                 syncSoundIcon();
                 const pr2 = v.play();
                 if (pr2 && typeof pr2.catch === "function") pr2.catch(() => {{}});
-              }});
-            }}
+              }}
+            }});
+          }}
+        }};
+        const togglePlay = () => {{
+          if (v.paused || v.ended) {{
+            startPlayback(true);
           }} else {{
             v.pause();
           }}
         }};
 
-        v.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
+        v._fpAutoStart = () => startPlayback(false);
+
+        v.addEventListener("click", (e) => {{
+          if (state.isSwipingPost) return;
+          e.stopPropagation();
+          togglePlay();
+        }});
         centerBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
         playBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
 
         soundBtn.addEventListener("click", (e) => {{
           e.stopPropagation();
+          if (detectedNoAudio) {{
+            showToast("В этом видеофайле нет звуковой дорожки");
+            return;
+          }}
           const nextMuted = !v.muted;
           v.muted = nextMuted;
-          if (!nextMuted) v.volume = 1.0;
+          if (!nextMuted) {{
+            v.defaultMuted = false;
+            v.volume = 1.0;
+          }}
           setVideoMutedPref(nextMuted);
           syncSoundIcon();
-          if (!nextMuted && !hasAudioTrack()) {{
-            showToast("В этом видеофайле нет звуковой дорожки");
-          }}
           if (!nextMuted && v.paused) {{
-            togglePlay();
+            startPlayback(true);
           }}
         }});
 
         v.addEventListener("loadedmetadata", () => {{
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          if (v.audioTracks && typeof v.audioTracks.length === "number" && v.audioTracks.length === 0) {{
+            detectedNoAudio = true;
+            syncSoundIcon();
+          }}
         }});
         v.addEventListener("timeupdate", () => {{
           if (!seeking && Number.isFinite(v.duration) && v.duration > 0) {{
             seek.value = String(Math.round((v.currentTime / v.duration) * 1000));
           }}
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
-          if (!checkedNoAudio && !v.muted && v.currentTime > 0.6) {{
+          if (!checkedNoAudio && !v.muted && v.currentTime > 0.55) {{
             checkedNoAudio = true;
             if (!hasAudioTrack()) {{
-              showToast("В этом видеофайле нет звуковой дорожки");
+              detectedNoAudio = true;
+              syncSoundIcon();
+              showToast("В этом видео нет звуковой дорожки");
             }}
           }}
         }});
@@ -3698,9 +3763,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
         v.addEventListener("pause", syncPlayUI);
         v.addEventListener("ended", syncPlayUI);
-        v.addEventListener("volumechange", () => {{
-          syncSoundIcon();
-        }});
+        v.addEventListener("volumechange", syncSoundIcon);
 
         seek.addEventListener("input", () => {{
           seeking = true;
@@ -3997,8 +4060,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }} catch (_) {{}}
       }}
 
-      async function openAlbum(code, photoIdx = 0) {{
+      function preloadAdjacentAlbums() {{
+        if (!state.browseList || !state.browseList.length || state.browseIdx < 0) return;
+        [state.browseIdx + 1, state.browseIdx - 1].forEach((ni) => {{
+          if (ni >= 0 && ni < state.browseList.length) {{
+            const ncode = state.browseList[ni];
+            if (ncode && !state.albumCache.has(ncode)) {{
+              apiFetch(`/api/album/${{encodeURIComponent(ncode)}}`)
+                .then((d) => {{ if (d && d.code) state.albumCache.set(ncode, d); }})
+                .catch(() => {{}});
+            }}
+          }}
+        }});
+      }}
+
+      async function openAlbum(code, photoIdx = 0, opts = {{}}) {{
         if (state.currentView !== "album") state.previousTab = state.currentView || "feed";
+        if (!state.browseList.length && state.feed.length) {{
+          state.browseList = state.feed.map((x) => x.code);
+        }}
+        const foundIdx = state.browseList.indexOf(code);
+        if (foundIdx >= 0) state.browseIdx = foundIdx;
+        pauseAllVideos();
+        releaseAlbumVideos();
         $("albumErrorBox").style.display = "none";
         let data = state.albumCache.get(code);
         if (!data) {{
@@ -4030,6 +4114,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         scheduleViewCount(code);
         sendSignal("open_album", {{ album_code: code }});
         loadSimilarPosts(code);
+        preloadAdjacentAlbums();
+        if (opts && opts.fromSwipe) {{
+          window.scrollTo(0, 0);
+          requestAnimationFrame(() => {{
+            const activeVid = $("stageTrack").querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+            if (activeVid && typeof activeVid._fpAutoStart === "function") {{
+              activeVid._fpAutoStart();
+            }}
+          }});
+        }}
       }}
 
       function renderAlbumPage() {{
@@ -4490,10 +4584,126 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (e.target === $("lightbox")) closeLightbox();
       }});
 
+      async function swipeToPublication(direction) {{
+        if (!state.browseList.length && state.feed.length) {{
+          state.browseList = state.feed.map((x) => x.code);
+          if (state.currentAlbum) state.browseIdx = state.browseList.indexOf(state.currentAlbum.code);
+        }}
+        if (!state.browseList.length || state.browseIdx < 0) return false;
+        const nextIdx = state.browseIdx + direction;
+        if (nextIdx < 0 || nextIdx >= state.browseList.length) {{
+          showToast(direction > 0 ? "Это последняя публикация в списке" : "Это первая публикация в списке");
+          return false;
+        }}
+        const targetCode = state.browseList[nextIdx];
+        if (!targetCode) return false;
+        const stage = $("albumStage");
+        stage.classList.remove("swiping");
+        stage.style.transform = `translate3d(0, ${{direction > 0 ? "-36px" : "36px"}}, 0)`;
+        stage.style.opacity = "0.25";
+        await new Promise((r) => setTimeout(r, 120));
+        state.browseIdx = nextIdx;
+        await openAlbum(targetCode, 0, {{ fromSwipe: true }});
+        stage.classList.add("swiping");
+        stage.style.transform = `translate3d(0, ${{direction > 0 ? "28px" : "-28px"}}, 0)`;
+        stage.style.opacity = "0.4";
+        requestAnimationFrame(() => {{
+          stage.classList.remove("swiping");
+          stage.style.transform = "";
+          stage.style.opacity = "";
+        }});
+        return true;
+      }}
+
+      function bindVerticalPublicationSwipe(targetEl) {{
+        if (!targetEl) return;
+        let startX = 0;
+        let startY = 0;
+        let startTime = 0;
+        let lastDy = 0;
+        let tracking = false;
+        let lockedVertical = false;
+        const interactiveSel = ".fp-video-bar, input, button, a, .stage-nav, .dots-bar";
+
+        targetEl.addEventListener("touchstart", (e) => {{
+          if (e.touches.length !== 1) return;
+          if (e.target && e.target.closest && e.target.closest(interactiveSel)) return;
+          tracking = true;
+          lockedVertical = false;
+          lastDy = 0;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          startTime = Date.now();
+        }}, {{ passive: true }});
+
+        targetEl.addEventListener("touchmove", (e) => {{
+          if (!tracking || e.touches.length !== 1) return;
+          const dx = e.touches[0].clientX - startX;
+          const dy = e.touches[0].clientY - startY;
+          if (!lockedVertical) {{
+            if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.35) {{
+              lockedVertical = true;
+              state.isSwipingPost = true;
+              if (targetEl === $("albumStage")) targetEl.classList.add("swiping");
+            }} else if (Math.abs(dx) > 18) {{
+              tracking = false;
+              return;
+            }}
+          }}
+          if (lockedVertical) {{
+            lastDy = dy;
+            if (e.cancelable) e.preventDefault();
+            if (targetEl === $("albumStage")) {{
+              const clamped = Math.max(-130, Math.min(130, dy * 0.42));
+              targetEl.style.transform = `translate3d(0, ${{clamped}}px, 0)`;
+              targetEl.style.opacity = String(Math.max(0.55, 1 - Math.abs(clamped) / 260));
+            }}
+            const hint = $("swipeHintPill");
+            if (hint && Math.abs(dy) > 28) {{
+              hint.textContent = dy < 0 ? "Следующая публикация ↑" : "Предыдущая публикация ↓";
+              hint.classList.add("show");
+            }}
+          }}
+        }}, {{ passive: false }});
+
+        const finishSwipe = () => {{
+          if (!tracking) return;
+          tracking = false;
+          const hint = $("swipeHintPill");
+          if (hint) hint.classList.remove("show");
+          if (!lockedVertical) return;
+          lockedVertical = false;
+          const elapsed = Math.max(1, Date.now() - startTime);
+          const velocity = Math.abs(lastDy) / elapsed;
+          const triggered = Math.abs(lastDy) > 54 || (Math.abs(lastDy) > 28 && velocity > 0.35);
+          if (triggered) {{
+            const dir = lastDy < 0 ? 1 : -1;
+            swipeToPublication(dir).finally(() => {{
+              setTimeout(() => {{ state.isSwipingPost = false; }}, 120);
+            }});
+          }} else {{
+            if (targetEl === $("albumStage")) {{
+              targetEl.classList.remove("swiping");
+              targetEl.style.transform = "";
+              targetEl.style.opacity = "";
+            }}
+            setTimeout(() => {{ state.isSwipingPost = false; }}, 60);
+          }}
+        }};
+
+        targetEl.addEventListener("touchend", finishSwipe, {{ passive: true }});
+        targetEl.addEventListener("touchcancel", finishSwipe, {{ passive: true }});
+      }}
+
+      bindVerticalPublicationSwipe($("albumStage"));
+      bindVerticalPublicationSwipe($("lightbox"));
+
       document.addEventListener("keydown", (e) => {{
         if (!$("viewAlbum").classList.contains("active")) return;
         if (e.key === "ArrowLeft") prevPhoto();
         else if (e.key === "ArrowRight") nextPhoto();
+        else if (e.key === "ArrowUp") {{ e.preventDefault(); swipeToPublication(-1); }}
+        else if (e.key === "ArrowDown") {{ e.preventDefault(); swipeToPublication(1); }}
         else if (e.key === "Escape") closeLightbox();
       }});
 

@@ -751,7 +751,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v31",
+            "Версия: v32",
         ]:
             self.assertIn(token, html_doc)
 
@@ -788,7 +788,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v31", html_doc)
+        self.assertIn("Версия: v32", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -839,7 +839,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "translate3d",
             "overscroll-behavior-y: contain;",
             "translate3d(-${idx * 100}%, 0, 0)",
-            "Версия: v31",
+            "Версия: v32",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -923,7 +923,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v31"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v32"]:
             self.assertIn(marker, html_doc)
 
 
@@ -972,7 +972,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v31", html_doc)
+        self.assertIn("Версия: v32", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1039,9 +1039,12 @@ class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("viewReel", html)
         self.assertNotIn("video-fs-btn", html)
         self.assertIn("fp-video-bar", html)
+        self.assertIn("bindVerticalPublicationSwipe", html)
+        self.assertIn("swipeToPublication", html)
+        self.assertIn("def do_HEAD(", wh_text)
         self.assertIn("video-sound-btn-inline", html)
         self.assertNotIn("v.controls = true", html)
         self.assertIn("albumDownloads", html)
         self.assertIn("albumShares", html)
         self.assertIn("uploadVideoModal", html)
-        self.assertIn("Версия: v31", html)
+        self.assertIn("Версия: v32", html)
