@@ -175,6 +175,47 @@ def parse_vtt(vtt_text: str) -> list[SubtitleCue]:
     return cues
 
 
+def split_long_cue(cue: SubtitleCue, max_chars: int = 84) -> list[SubtitleCue]:
+    """Разбивает длинную реплику на читаемые фрагменты по границам предложений/слов без обрезки текста."""
+    clean = re.sub(r"\s+", " ", (cue.text or "").strip())
+    if not clean:
+        return []
+    if len(clean) <= max_chars:
+        return [SubtitleCue(start=cue.start, end=max(cue.end, cue.start + 0.2), text=clean)]
+
+    words = clean.split(" ")
+    parts: list[str] = []
+    buf: list[str] = []
+    cur_len = 0
+    for w in words:
+        add_len = len(w) + (1 if buf else 0)
+        if buf and cur_len + add_len > max_chars:
+            parts.append(" ".join(buf))
+            buf = [w]
+            cur_len = len(w)
+        else:
+            buf.append(w)
+            cur_len += add_len
+            if cur_len >= int(max_chars * 0.6) and re.search(r"[.!?…]$", w):
+                parts.append(" ".join(buf))
+                buf = []
+                cur_len = 0
+    if buf:
+        parts.append(" ".join(buf))
+
+    total_chars = sum(len(x) for x in parts) or 1
+    total_dur = max(0.4, float(cue.end) - float(cue.start))
+    out: list[SubtitleCue] = []
+    cursor = float(cue.start)
+    for i, part in enumerate(parts):
+        frac = len(part) / total_chars
+        seg_dur = max(0.25, total_dur * frac)
+        end_t = float(cue.end) if i == len(parts) - 1 else min(float(cue.end), cursor + seg_dur)
+        out.append(SubtitleCue(start=cursor, end=max(end_t, cursor + 0.2), text=part))
+        cursor = end_t
+    return out
+
+
 def format_vtt(cues: list[SubtitleCue]) -> str:
     """Форматирует список реплик в валидный WebVTT."""
     out = ["WEBVTT", ""]
@@ -1258,33 +1299,105 @@ class SubtitleService:
                     logger.warning("Преддекодирование аудио не удалось (%s), передаём файл напрямую в Whisper…", dec_exc)
 
                 use_vad = importlib.util.find_spec("onnxruntime") is not None
-                kwargs: dict[str, Any] = {"vad_filter": use_vad, "beam_size": 1}
-                if source_lang and source_lang != "auto":
-                    kwargs["language"] = source_lang
-                try:
-                    segments, info = self._whisper_model_instance.transcribe(audio_input, **kwargs)
-                    seg_list = list(segments)
-                except Exception as first_exc:
+                gentle_vad = {
+                    "threshold": 0.35,
+                    "min_speech_duration_ms": 150,
+                    "min_silence_duration_ms": 500,
+                    "speech_pad_ms": 300,
+                }
+
+                def _run_chunk(chunk_in: Any, offset_sec: float, chunk_dur_sec: float, forced_lang: str) -> tuple[list[SubtitleCue], str]:
+                    beam = 2 if chunk_dur_sec <= 320.0 else 1
+                    kw: dict[str, Any] = {
+                        "vad_filter": use_vad,
+                        "beam_size": beam,
+                        "condition_on_previous_text": True,
+                        "no_speech_threshold": 0.6,
+                    }
                     if use_vad:
-                        logger.warning("faster-whisper с VAD завершился ошибкой (%s), повтор без VAD…", first_exc)
-                        kwargs["vad_filter"] = False
+                        kw["vad_parameters"] = gentle_vad
+                    if forced_lang and forced_lang != "auto":
+                        kw["language"] = forced_lang
+
+                    def _exec(run_kw: dict[str, Any]) -> tuple[list[Any], Any]:
+                        segs, inf = self._whisper_model_instance.transcribe(chunk_in, **run_kw)
+                        return list(segs), inf
+
+                    try:
+                        segs_out, inf_out = _exec(kw)
+                    except Exception as first_exc:
+                        if kw.get("vad_filter"):
+                            logger.warning("faster-whisper с VAD завершился ошибкой (%s), повтор без VAD…", first_exc)
+                            kw["vad_filter"] = False
+                            kw.pop("vad_parameters", None)
+                            try:
+                                segs_out, inf_out = _exec(kw)
+                            except Exception as second_exc:
+                                raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {second_exc}") from second_exc
+                        else:
+                            raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {first_exc}") from first_exc
+
+                    # Если мягкий VAD не нашёл ни одного сегмента, но в аудио есть заметная энергия — пробуем без VAD
+                    if not segs_out and kw.get("vad_filter") and not isinstance(chunk_in, str):
                         try:
-                            segments, info = self._whisper_model_instance.transcribe(audio_input, **kwargs)
-                            seg_list = list(segments)
-                        except Exception as second_exc:
-                            raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {second_exc}") from second_exc
-                    else:
-                        raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {first_exc}") from first_exc
+                            import numpy as np  # type: ignore[import-not-found]
+                            rms = float(np.sqrt(np.mean(np.square(chunk_in)))) if getattr(chunk_in, "size", 0) else 0.0
+                            if rms > 0.004:
+                                kw["vad_filter"] = False
+                                kw.pop("vad_parameters", None)
+                                segs_out, inf_out = _exec(kw)
+                        except Exception:
+                            pass
+
+                    chunk_cues: list[SubtitleCue] = []
+                    for seg in segs_out:
+                        txt = (getattr(seg, "text", "") or "").strip()
+                        if not txt:
+                            continue
+                        st = offset_sec + float(getattr(seg, "start", 0.0) or 0.0)
+                        en = offset_sec + float(getattr(seg, "end", st - offset_sec + 1.0) or (st - offset_sec + 1.0))
+                        chunk_cues.extend(split_long_cue(SubtitleCue(start=st, end=max(en, st + 0.2), text=txt)))
+                    det_l = str(getattr(inf_out, "language", "") or ("" if forced_lang == "auto" else forced_lang))
+                    return chunk_cues, det_l
 
                 cues: list[SubtitleCue] = []
-                for seg in seg_list:
-                    txt = (getattr(seg, "text", "") or "").strip()
-                    if not txt:
-                        continue
-                    st = float(getattr(seg, "start", 0.0) or 0.0)
-                    en = float(getattr(seg, "end", st + 1.0) or (st + 1.0))
-                    cues.append(SubtitleCue(start=st, end=max(en, st + 0.2), text=txt))
-                detected = str(getattr(info, "language", "") or ("" if source_lang == "auto" else source_lang))
+                detected = "" if source_lang == "auto" else source_lang
+                sr = 16000
+                total_samples = int(getattr(audio_input, "size", 0)) if not isinstance(audio_input, str) else 0
+                total_sec = total_samples / sr if total_samples > 0 else 0.0
+
+                if total_samples > 0 and total_sec > 600.0:
+                    # Длинное видео (>10 мин, включая 30+ мин): чанки по 300с с перекрытием 5с
+                    chunk_len = 300 * sr
+                    overlap_len = 5 * sr
+                    step = chunk_len - overlap_len
+                    pos = 0
+                    while pos < total_samples:
+                        end_pos = min(total_samples, pos + chunk_len)
+                        sub_arr = audio_input[pos:end_pos]
+                        off_sec = pos / sr
+                        ch_cues, ch_lang = _run_chunk(sub_arr, off_sec, (end_pos - pos) / sr, detected or source_lang)
+                        if not detected and ch_lang:
+                            detected = ch_lang
+                        for cc in ch_cues:
+                            # Дедупликация на 5-секундной границе перекрытия
+                            if cues and cc.start < cues[-1].end - 0.15:
+                                prev_norm = cues[-1].text.strip().lower()
+                                cur_norm = cc.text.strip().lower()
+                                if prev_norm == cur_norm or cur_norm in prev_norm:
+                                    continue
+                                cc.start = max(cc.start, cues[-1].end)
+                                cc.end = max(cc.end, cc.start + 0.2)
+                            cues.append(cc)
+                        if end_pos >= total_samples:
+                            break
+                        pos += step
+                else:
+                    cues, det_lang = _run_chunk(audio_input, 0.0, total_sec or 60.0, source_lang)
+                    if source_lang != "auto":
+                        detected = source_lang
+                    else:
+                        detected = det_lang
             return format_vtt(cues), detected
         finally:
             if tmp_path and tmp_path.exists():

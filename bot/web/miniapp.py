@@ -2829,13 +2829,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       max-width: 92%;
       text-align: center;
       color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Inter, Arial, sans-serif;
       font-weight: 500;
-      line-height: 1.35;
-      padding: 4px 10px;
+      line-height: 1.44;
+      padding: 5px 12px;
       border-radius: 8px;
       white-space: pre-wrap;
-      word-break: break-word;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+      overflow-wrap: break-word;
+      word-break: normal;
+      overflow: visible;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
     }}
     .fp-sub-cue.visible {{
       display: inline-block;
@@ -3621,7 +3624,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v42</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v43</div>
       </div>
     </section>
 
@@ -4609,14 +4612,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           srcH: 0,
           targetW: 0,
           targetH: 0,
+          webglVersion: "Нет",
           lastFps: 0,
+          avgDrawMs: 0,
           framesRendered: 0,
           consecutiveErrors: 0,
           lastError: "",
           cachedCfg: null,
           cfgDirty: true,
           statusText: "Ожидание первого кадра видео…",
-          engineText: "Локальный WebGL GPU (CAS + подавление артефактов, без нейросети)",
+          engineText: "WebGL GPU (CAS + адаптивный апскейл, без нейросети)",
         }};
 
         function initWebGL() {{
@@ -4624,18 +4629,33 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (stateObj.gl) return true;
           try {{
             const opts = {{ alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: false }};
-            const gl = canvasEl.getContext("webgl2", opts) || canvasEl.getContext("webgl", opts);
+            const gl2 = canvasEl.getContext("webgl2", opts);
+            const gl = gl2 || canvasEl.getContext("webgl", opts);
             if (!gl) {{
               stateObj.supported = false;
+              stateObj.webglVersion = "Нет";
               stateObj.lastError = "Контекст WebGL недоступен в этом WebView/браузере.";
               stateObj.engineText = "WebGL недоступен (исходный плеер)";
               stateObj.statusText = stateObj.lastError;
               console.warn("[FrankPhoto GPU]", stateObj.lastError);
               return false;
             }}
-            const vsSrc = "attribute vec2 a_pos; varying vec2 v_uv; void main() {{ v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }}";
+            stateObj.webglVersion = gl2 ? "WebGL 2" : "WebGL 1";
+            stateObj.maxTexSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
+            const vsSrc = [
+              "attribute vec2 a_pos;",
+              "varying vec2 v_uv;",
+              "void main() {{",
+              "  v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);",
+              "  gl_Position = vec4(a_pos, 0.0, 1.0);",
+              "}}"
+            ].join("\\n");
             const fsSrc = [
+              "#ifdef GL_FRAGMENT_PRECISION_HIGH",
+              "precision highp float;",
+              "#else",
               "precision mediump float;",
+              "#endif",
               "uniform sampler2D u_tex;",
               "uniform vec2 u_texel;",
               "uniform float u_sharp;",
@@ -4648,20 +4668,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               "  vec3 s = texture2D(u_tex, v_uv + vec2(0.0,  u_texel.y)).rgb;",
               "  vec3 w = texture2D(u_tex, v_uv + vec2(-u_texel.x, 0.0)).rgb;",
               "  vec3 e = texture2D(u_tex, v_uv + vec2( u_texel.x, 0.0)).rgb;",
+              "  vec3 nw = texture2D(u_tex, v_uv + vec2(-u_texel.x, -u_texel.y)).rgb;",
+              "  vec3 ne = texture2D(u_tex, v_uv + vec2( u_texel.x, -u_texel.y)).rgb;",
+              "  vec3 sw = texture2D(u_tex, v_uv + vec2(-u_texel.x,  u_texel.y)).rgb;",
+              "  vec3 se = texture2D(u_tex, v_uv + vec2( u_texel.x,  u_texel.y)).rgb;",
               "  vec3 mn = min(min(min(n, s), min(w, e)), c);",
               "  vec3 mx = max(max(max(n, s), max(w, e)), c);",
-              "  vec3 avg = (n + s + w + e) * 0.25;",
-              "  float diff = abs(luma(c) - luma(avg));",
-              "  // Мягкое сглаживание только на совсем плоских участках (без размытия контуров и текста)",
-              "  vec3 base = mix(c, avg, (u_denoise * 0.45) * smoothstep(0.022, 0.004, diff));",
-              "  // FidelityFX-подобное контрастно-адаптивное повышение резкости (CAS) с защитой от ореолов",
+              "  vec3 avgCross = (n + s + w + e) * 0.25;",
+              "  vec3 avgDiag = (nw + ne + sw + se) * 0.25;",
+              "  vec3 avg9 = c * 0.25 + avgCross * 0.5 + avgDiag * 0.25;",
+              "  float diff = abs(luma(c) - luma(avg9));",
+              "  vec3 base = mix(c, avg9, (u_denoise * 0.42) * smoothstep(0.022, 0.004, diff));",
               "  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.004)), 0.0, 1.0);",
-              "  vec3 weight = -sqrt(amp) * mix(0.10, 0.22, u_sharp);",
+              "  vec3 weight = -sqrt(amp) * mix(0.09, 0.21, u_sharp);",
               "  vec3 sharpColor = (base + (n + s + w + e) * weight) / (1.0 + 4.0 * weight);",
-              "  vec3 outColor = clamp(sharpColor, mn - vec3(0.035), mx + vec3(0.035));",
+              "  vec3 outColor = clamp(sharpColor, mn - vec3(0.03), mx + vec3(0.03));",
               "  gl_FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);",
               "}}"
-            ].join(" ");
+            ].join("\\n");
 
             const compile = (type, srcText, label) => {{
               const sh = gl.createShader(type);
@@ -4962,6 +4986,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               const fps = (frameCount * 1000) / elapsed;
               const avgDraw = drawTimeSum / Math.max(1, frameCount);
               stateObj.lastFps = Math.round(fps);
+              stateObj.avgDrawMs = Math.round(avgDraw * 10) / 10;
               if ((fps < 18 || avgDraw > 32) && stateObj.adaptiveTier < 3) {{
                 stateObj.adaptiveTier += 1;
                 stateObj.cfgDirty = true;
@@ -5101,7 +5126,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               supported: stateObj.supported,
               src: stateObj.srcW && stateObj.srcH ? `${{stateObj.srcW}}×${{stateObj.srcH}}` : "определяется…",
               target: stateObj.targetW && stateObj.targetH ? `${{stateObj.targetW}}×${{stateObj.targetH}}` : "—",
+              webglVersion: stateObj.webglVersion,
               fps: stateObj.lastFps,
+              avgDrawMs: stateObj.avgDrawMs,
               framesRendered: stateObj.framesRendered,
               lastError: stateObj.lastError,
               maxTexSize: stateObj.maxTexSize,
@@ -5351,7 +5378,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }});
           const statBox = document.createElement("div");
           statBox.className = `yt-sheet-note ${{info.lastError ? "err" : (info.mode !== "off" && info.supported && info.framesRendered > 0 ? "ok" : "")}}`;
-          statBox.innerHTML = `<div><b>Исходник:</b> ${{escapeHtml(info.src)}} · <b>Кадр GPU:</b> ${{escapeHtml(info.target)}}${{info.fps ? ` · ${{info.fps}} FPS` : ""}}</div><div style="margin-top:4px;">${{escapeHtml(info.statusText)}}</div><div style="margin-top:4px;opacity:0.8;">${{escapeHtml(info.engineText)}} (лимит текстуры GPU: ${{info.maxTexSize}}px). Видео не отправляется в облако, звук не изменяется.</div>`;
+          statBox.innerHTML = `<div><b>Исходник:</b> ${{escapeHtml(info.src)}} · <b>Кадр GPU:</b> ${{escapeHtml(info.target)}}${{info.fps ? ` · ${{info.fps}} FPS` : ""}}${{info.avgDrawMs ? ` (${{info.avgDrawMs}} мс/кадр)` : ""}}</div><div style="margin-top:4px;">${{escapeHtml(info.statusText)}}</div><div style="margin-top:4px;opacity:0.8;">${{escapeHtml(info.engineText)}} · ${{escapeHtml(info.webglVersion || "WebGL")}} · maxTex: ${{info.maxTexSize}}px. Локально на устройстве, звук не изменяется.</div>`;
           card.appendChild(statBox);
           return;
         }}

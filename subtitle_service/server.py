@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
 import tempfile
 import urllib.parse
 import urllib.request
@@ -41,6 +42,40 @@ def _get_whisper_model() -> Any:
         logger.info("Модель faster-whisper готова.")
     return _MODEL
 
+
+
+def _decode_audio_to_float32_16k(media_path: Path) -> Any:
+    import numpy as np  # type: ignore[import-not-found]
+    try:
+        import av  # type: ignore[import-not-found]
+        chunks: list[Any] = []
+        with av.open(str(media_path), mode="r") as container:
+            audio_streams = [s for s in container.streams if s.type == "audio"]
+            if not audio_streams:
+                return np.zeros(0, dtype=np.float32)
+            resampler = av.AudioResampler(format="fltp", layout="mono", rate=16000)
+            for frame in container.decode(audio_streams[0]):
+                out_frames = resampler.resample(frame)
+                if out_frames is None:
+                    continue
+                if not isinstance(out_frames, list):
+                    out_frames = [out_frames]
+                for of in out_frames:
+                    arr = of.to_ndarray()
+                    if arr.ndim > 1:
+                        arr = arr[0]
+                    chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))
+        return np.ascontiguousarray(np.concatenate(chunks), dtype=np.float32) if chunks else np.zeros(0, dtype=np.float32)
+    except Exception:
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(media_path), "-f", "f32le", "-ac", "1", "-ar", "16000", "-vn", "-"],
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return np.ascontiguousarray(np.frombuffer(proc.stdout, dtype=np.float32), dtype=np.float32)
+        return str(media_path)
 
 def _format_ts(sec: float) -> str:
     sec = max(0.0, float(sec))
@@ -123,10 +158,16 @@ class SubtitleServiceHandler(BaseHTTPRequestHandler):
                     tf.write(body)
                     tmp_path = Path(tf.name)
                 model = _get_whisper_model()
-                kwargs: dict[str, Any] = {"vad_filter": True, "beam_size": 3}
+                audio_in = _decode_audio_to_float32_16k(tmp_path)
+                kwargs: dict[str, Any] = {"vad_filter": True, "vad_parameters": {"threshold": 0.35, "min_speech_duration_ms": 150, "min_silence_duration_ms": 500, "speech_pad_ms": 300}, "beam_size": 3, "condition_on_previous_text": True}
                 if source_lang and source_lang != "auto":
                     kwargs["language"] = source_lang
-                segments, info = model.transcribe(str(tmp_path), **kwargs)
+                try:
+                    segments, info = model.transcribe(audio_in, **kwargs)
+                except Exception:
+                    kwargs["vad_filter"] = False
+                    kwargs.pop("vad_parameters", None)
+                    segments, info = model.transcribe(audio_in, **kwargs)
                 lines = ["WEBVTT", ""]
                 cue_count = 0
                 for seg in segments:
