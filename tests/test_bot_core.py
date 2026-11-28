@@ -543,7 +543,7 @@ class TestIconSystemAndMiniAppV4(unittest.TestCase):
 
         html_doc = render_miniapp_html()
         self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" style="display:none"', html_doc)
-        self.assertIn("#ic-gallery", html_doc)
+        self.assertIn("#ic-home", html_doc)
         self.assertIn("isPinching", html_doc)
         self.assertIn("#ic-search", html_doc)
         self.assertIn("#ic-settings", html_doc)
@@ -680,7 +680,7 @@ class TestV12VideoAndMusicUnlimited(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html()
         self.assertIn('accept="image/*,video/*,audio/*"', html_doc)
         self.assertIn("stageTrack", html_doc)
-        self.assertIn("scroll-snap-type: x mandatory", html_doc)
+        self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
         self.assertIn("upload-video-preview", html_doc)
         self.assertIn("xhr.upload.onprogress", html_doc)
         self.assertIn("albumAudioList", html_doc)
@@ -749,7 +749,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
         # Verify v17 HTML features
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         for token in [
-            "viewGallery",
+            "viewSaved",
             "viewReel",
             "viewFeed",
             "scroll-snap-type: y mandatory",
@@ -757,7 +757,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v25",
+            "Версия: v26",
         ]:
             self.assertIn(token, html_doc)
 
@@ -778,3 +778,22 @@ class TestV25DirectMiniAppLinks(unittest.TestCase):
 
         html_short = render_miniapp_html("", bot_username="FrankPhoto_bot", miniapp_short_name="app")
         self.assertIn('const MINIAPP_SHORT_NAME = "app";', html_short)
+
+
+class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
+    def test_unified_feed_saved_tab_and_no_horizontal_swipe(self) -> None:
+        from bot.web.miniapp import render_miniapp_html
+
+        html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
+        self.assertIn('data-tab="feed"', html_doc)
+        self.assertIn('data-tab="saved"', html_doc)
+        self.assertIn('data-tab="upload"', html_doc)
+        self.assertIn('data-tab="mine"', html_doc)
+        self.assertNotIn('data-tab="gallery"', html_doc)
+        self.assertNotIn('id="viewGallery"', html_doc)
+        self.assertIn('id="viewSaved"', html_doc)
+        self.assertIn("touch-action: pan-y;", html_doc)
+        self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
+        self.assertIn("scroll-snap-type: y mandatory", html_doc)
+        self.assertIn("openVerticalFeedBtn", html_doc)
+        self.assertIn("Версия: v26", html_doc)

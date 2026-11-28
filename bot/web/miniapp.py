@@ -361,11 +361,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       display: flex;
       width: 100%;
       height: 100%;
-      overflow-x: auto;
+      overflow-x: hidden;
       overflow-y: hidden;
-      scroll-snap-type: x mandatory;
+      touch-action: pan-y;
       scroll-behavior: smooth;
-      -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
     }}
     .carousel-track::-webkit-scrollbar {{ display: none; }}
@@ -442,6 +441,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       border-radius: 999px;
       background: var(--border-strong);
       transition: width 0.18s ease, background 0.18s ease;
+      cursor: pointer;
     }}
     .dot.active {{
       width: 18px;
@@ -1412,7 +1412,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   <header class="header">
     <div class="header-left">
       <button id="headerBackBtn" class="icon-btn" style="display:none;" aria-label="Назад">{ic_arrow_left}</button>
-      <h1 id="headerTitle" class="header-title">Галерея</h1>
+      <h1 id="headerTitle" class="header-title">Лента</h1>
     </div>
     <div class="header-right">
       <div class="bell-wrap">
@@ -1427,23 +1427,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   </header>
 
   <main class="container">
-    <!-- 1. Главная галерея + поиск -->
-    <section id="viewGallery" class="view active">
+    <!-- 1. Единая лента всех публикаций (фото, альбомы, видео) -->
+    <section id="viewFeed" class="view active">
       <div class="search-box">
         <span class="search-ic">{ic_search}</span>
-        <input id="gallerySearchInput" class="search-input" type="search" placeholder="Поиск скриншотов по игре, названию или автору…" />
+        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск по играм, названию, описанию или автору…" />
       </div>
-      <div class="sort-bar" id="gallerySortBar">
+      <div class="sort-bar" id="albumsSortBar">
         <button type="button" class="sort-chip active" data-sort="popular">Популярные</button>
         <button type="button" class="sort-chip" data-sort="newest">Новые</button>
+        <button type="button" class="sort-chip" data-sort="most_photos">Больше фото</button>
+        <button type="button" id="openVerticalFeedBtn" class="sort-chip" style="display:inline-flex;align-items:center;gap:5px;">{ic_feed} Листать</button>
       </div>
-      <div id="galleryGrid" class="gallery-grid"></div>
-      <div id="galleryEmpty" class="empty" style="display:none;">
+      <div id="feedGrid" class="grid"></div>
+      <div id="feedEmpty" class="empty" style="display:none;">
         {ic_empty}
-        <div>Пока нет скриншотов. Нажмите «Загрузить», чтобы добавить первый.</div>
+        <div>Пока нет публикаций. Нажмите «Загрузить», чтобы добавить первую.</div>
       </div>
     </section>
 
+    <!-- Полноэкранный вертикальный просмотр публикаций (свайп вверх/вниз + зум 2 пальцами) -->
     <section id="viewReel" class="view">
       <div id="reelShell" class="reel-shell">
         <div class="reel-topbar">
@@ -1453,38 +1456,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <div id="reelTrack" class="reel-track"></div>
         <div id="reelEmpty" class="empty" style="display:none;color:#fff;margin:auto;">
           {ic_empty}
-          <div>В ленте пока нет скриншотов.</div>
+          <div>В ленте пока нет публикаций.</div>
         </div>
       </div>
     </section>
 
-    <section id="viewFeed" class="view">
-      <div class="search-box">
-        <span class="search-ic">{ic_search}</span>
-        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск альбомов по игре, названию или автору…" />
-      </div>
-      <div class="sort-bar" id="albumsSortBar">
-        <button type="button" class="sort-chip active" data-sort="popular">Популярные</button>
-        <button type="button" class="sort-chip" data-sort="newest">Новые</button>
-        <button type="button" class="sort-chip" data-sort="most_photos">Больше фото</button>
-      </div>
-      <div id="feedGrid" class="grid"></div>
-      <div id="feedEmpty" class="empty" style="display:none;">
+    <!-- 2. Сохранённое -->
+    <section id="viewSaved" class="view">
+      <div id="savedGrid" class="grid"></div>
+      <div id="savedEmpty" class="empty" style="display:none;">
         {ic_empty}
-        <div>Пока нет альбомов. Загрузите первый альбом!</div>
+        <div id="savedEmptyText">У вас пока нет сохранённых публикаций.</div>
       </div>
     </section>
 
-    <!-- 2. Мои публикации и сохранённые -->
+    <!-- 3. Мои публикации -->
     <section id="viewMine" class="view">
-      <div class="seg-row" style="margin-bottom:12px;">
-        <button id="mineTabOwn" class="seg-btn active" type="button">{ic_album} Мои альбомы</button>
-        <button id="mineTabSaved" class="seg-btn" type="button">{ic_bookmark} Сохранённые</button>
-      </div>
       <div id="mineGrid" class="grid"></div>
       <div id="mineEmpty" class="empty" style="display:none;">
         {ic_empty}
-        <div id="mineEmptyText">У вас пока нет альбомов. Нажмите «Загрузить» внизу.</div>
+        <div id="mineEmptyText">У вас пока нет публикаций. Нажмите «Загрузить» внизу.</div>
       </div>
     </section>
 
@@ -1551,14 +1542,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div id="albumLoading" class="empty" style="display:none;padding:64px 16px;">Загрузка публикации…</div>
       <div id="albumErrorBox" class="empty" style="display:none;padding:56px 16px;">
         <div id="albumErrorText" style="font-size:15px;color:var(--text);">Публикация не найдена или была удалена.</div>
-        <button id="albumErrorHomeBtn" class="btn primary" type="button" style="margin-top:8px;">Открыть галерею</button>
+        <button id="albumErrorHomeBtn" class="btn primary" type="button" style="margin-top:8px;">Открыть ленту</button>
       </div>
       <div id="albumContentWrap">
       <div id="albumStage" class="album-stage">
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
-        <button id="stagePrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
+        <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
-        <button id="stageNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
+        <button id="stageNext" class="stage-nav stage-next" style="z-index:10;display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
       <div id="stageDots" class="dots-bar"></div>
       <div id="albumThumbs" class="thumbs-row"></div>
@@ -1630,16 +1621,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v25</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v26</div>
       </div>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button class="tab-btn active" data-tab="gallery">{ic_gallery}<span>Галерея</span></button>
-    <button class="tab-btn" data-tab="feed">{ic_album}<span>Альбомы</span></button>
+    <button class="tab-btn active" data-tab="feed">{ic_home}<span>Лента</span></button>
+    <button class="tab-btn" data-tab="saved">{ic_bookmark}<span>Сохранённое</span></button>
     <button class="tab-btn" data-tab="upload">{ic_plus}<span>Загрузить</span></button>
-    <button class="tab-btn" data-tab="mine">{ic_bookmark}<span>Мои</span></button>
+    <button class="tab-btn" data-tab="mine">{ic_album}<span>Мои</span></button>
   </nav>
 
   <!-- Перемещение фото в другой альбом -->
@@ -1781,8 +1772,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         searchQuery: "",
         currentAlbum: null,
         currentPhotoIdx: 0,
-        previousTab: "gallery",
-        currentView: "gallery",
+        previousTab: "feed",
+        currentView: "feed",
         reelIdx: 0,
         reelObserver: null,
         albumCache: new Map(),
@@ -1926,9 +1917,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         document.body.classList.toggle("reel-active", name === "reel");
         document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
         const map = {{
-          gallery: "viewGallery",
-          reel: "viewReel",
           feed: "viewFeed",
+          saved: "viewSaved",
+          reel: "viewReel",
           mine: "viewMine",
           upload: "viewUpload",
           album: "viewAlbum",
@@ -1943,7 +1934,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (name !== "reel") {{
           $("reelTrack").querySelectorAll("video").forEach((v) => v.pause());
         }}
-        if (name === "gallery" || name === "feed" || name === "upload" || name === "mine") {{
+        if (name === "feed" || name === "saved" || name === "upload" || name === "mine") {{
           syncUrlForAlbum("", 0);
         }}
         syncTelegramBackButton();
@@ -2094,13 +2085,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       function renderMineView() {{
-        const isOwn = state.mineSubTab === "own";
-        $("mineTabOwn").classList.toggle("active", isOwn);
-        $("mineTabSaved").classList.toggle("active", !isOwn);
-        $("mineEmptyText").textContent = isOwn
-          ? "У вас пока нет альбомов. Нажмите «Загрузить» внизу."
-          : "У вас пока нет сохранённых альбомов.";
-        renderCards($("mineGrid"), $("mineEmpty"), isOwn ? state.mine : state.saved, isOwn);
+        $("mineEmptyText").textContent = state.user
+          ? "У вас пока нет публикаций. Нажмите «Загрузить» внизу."
+          : "Войдите через Telegram, чтобы видеть свои публикации.";
+        renderCards($("mineGrid"), $("mineEmpty"), state.mine, true);
+        $("savedEmptyText").textContent = state.user
+          ? "У вас пока нет сохранённых публикаций."
+          : "Войдите через Telegram, чтобы сохранять публикации.";
+        renderCards($("savedGrid"), $("savedEmpty"), state.saved, false);
       }}
 
       function getFilteredPhotos() {{
@@ -2441,7 +2433,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.photos = photosData.items || [];
         state.albumCache.clear();
         renderFilteredFeed();
-        renderGalleryGrid();
         if (state.currentView === "reel") {{
           renderReelFeed(getFilteredPhotos(), state.reelIdx);
         }}
@@ -2475,7 +2466,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       async function openAlbum(code, photoIdx = 0) {{
-        if (state.currentView !== "album") state.previousTab = state.currentView || "gallery";
+        if (state.currentView !== "album") state.previousTab = state.currentView || "feed";
         $("albumErrorBox").style.display = "none";
         let data = state.albumCache.get(code);
         if (!data) {{
@@ -2631,6 +2622,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (visuals.length > 1) {{
                 const dot = document.createElement("span");
                 dot.className = `dot ${{idx === state.currentPhotoIdx ? "active" : ""}}`;
+                dot.addEventListener("click", () => scrollToSlide(idx));
                 dotsBar.appendChild(dot);
               }}
             }});
@@ -2640,8 +2632,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("openOriginalBtn").style.display = canDownload ? "inline-flex" : "none";
           $("noDownloadBadge").style.display = canDownload ? "none" : "inline-flex";
           const navDisp = visuals.length > 1 ? "inline-flex" : "none";
-          $("stagePrev").style.display = "none";
-          $("stageNext").style.display = "none";
+          $("stagePrev").style.display = navDisp;
+          $("stageNext").style.display = navDisp;
           $("lightboxPrev").style.display = "none";
           $("lightboxNext").style.display = "none";
 
@@ -2843,18 +2835,23 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       function scrollToSlide(idx) {{
-        const visLen = state.currentAlbum ? state.currentAlbum.photos.filter((m) => m.media_type !== "audio").length : 0;
+        const vis = state.currentAlbum ? state.currentAlbum.photos.filter((m) => m.media_type !== "audio") : [];
+        const visLen = vis.length;
         if (idx < 0 || idx >= visLen) return;
         state.currentPhotoIdx = idx;
         const st = $("stageTrack");
-        const lt = $("lightboxTrack");
         if (st.clientWidth) st.scrollTo({{ left: idx * st.clientWidth, behavior: "smooth" }});
-        if (lt.clientWidth) lt.scrollTo({{ left: idx * lt.clientWidth, behavior: "smooth" }});
+        const cur = vis[idx];
+        const canDownload = state.currentAlbum && state.currentAlbum.allow_download !== false;
+        if (cur) $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
         const counterText = `${{idx + 1}} / ${{visLen}}`;
         $("stageCounter").textContent = counterText;
         $("lightboxCounter").textContent = counterText;
         $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+        st.querySelectorAll("video").forEach((v) => {{
+          if (Number(v.dataset.slideIdx) !== idx) v.pause();
+        }});
       }}
 
       function prevPhoto() {{ scrollToSlide(state.currentPhotoIdx - 1); }}
@@ -3000,8 +2997,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }});
 
-      $("mineTabOwn").addEventListener("click", () => {{ state.mineSubTab = "own"; renderMineView(); }});
-      $("mineTabSaved").addEventListener("click", () => {{ state.mineSubTab = "saved"; renderMineView(); }});
 
       $("visPublicBtn").addEventListener("click", () => {{
         state.uploadVisibility = "public";
@@ -3294,7 +3289,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       $("cancelUploadBtn").addEventListener("click", () => {{
         resetUploadForm();
-        switchView("gallery", "Галерея");
+        switchView("feed", "Лента");
       }});
 
       $("publishBtn").addEventListener("click", async () => {{
@@ -3443,16 +3438,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
       $("movePhotoCancelBtn").addEventListener("click", () => $("movePhotoModal").classList.remove("open"));
 
-      $("gallerySearchInput").addEventListener("input", (e) => {{
-        state.searchQuery = e.target.value || "";
-        $("feedSearch").value = state.searchQuery;
-        renderGalleryGrid();
-        renderFilteredFeed();
-      }});
-      $("feedSearch").addEventListener("input", (e) => {{
-        state.searchQuery = e.target.value || "";
-        $("gallerySearchInput").value = state.searchQuery;
-        renderGalleryGrid();
+      $("openVerticalFeedBtn").addEventListener("click", () => {{
+        const items = getFilteredPhotos();
+        if (!items.length) {{
+          showToast("В ленте пока нет публикаций");
+          return;
+        }}
+        openReelAt(0, items);
       }});
 
       document.querySelectorAll(".sort-chip").forEach((chip) => {{
@@ -3475,13 +3467,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           return;
         }}
         const titles = {{
-          gallery: "Галерея",
-          feed: "Альбомы",
-          upload: "Новый альбом",
+          feed: "Лента",
+          saved: "Сохранённое",
+          upload: "Загрузить",
           mine: "Мои публикации",
         }};
-        const back = titles[state.previousTab] ? state.previousTab : "gallery";
-        switchView(back, titles[back] || "Галерея");
+        const back = titles[state.previousTab] ? state.previousTab : "feed";
+        switchView(back, titles[back] || "Лента");
       }}
 
       $("reelBackBtn").addEventListener("click", handleBackNavigation);
@@ -3491,17 +3483,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         btn.addEventListener("click", () => {{
           const tab = btn.dataset.tab;
           const titles = {{
-            gallery: "Галерея",
-            reel: "Лента",
-            feed: "Альбомы",
-            upload: "Новый альбом",
+            feed: "Лента",
+            saved: "Сохранённое",
+            upload: "Загрузить",
             mine: "Мои публикации",
           }};
-          if (tab === "reel") {{
-            openReelAt(state.reelIdx || 0, getFilteredPhotos());
-            return;
-          }}
-          switchView(tab, titles[tab] || "Галерея");
+          switchView(tab, titles[tab] || "Лента");
         }});
       }});
       $("userChip").addEventListener("click", () => {{
@@ -3511,7 +3498,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       $("albumErrorHomeBtn").addEventListener("click", () => {{
         $("albumErrorBox").style.display = "none";
-        switchView("gallery", "Галерея");
+        switchView("feed", "Лента");
       }});
 
       function extractStartParam() {{
