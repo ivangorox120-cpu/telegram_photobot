@@ -8,7 +8,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from bot.config import Settings
-from bot.handlers import errors, publications, start, upload
+from bot.handlers import admin, errors, publications, start, upload
 from bot.middlewares.album import AlbumMiddleware
 from bot.middlewares.antispam import ThrottlingMiddleware
 from bot.services.storage import TelegramChannelStorage
@@ -44,6 +44,7 @@ def create_dispatcher(settings: Settings, *, enable_album_middleware: bool = Tru
 
     dp.errors.register(errors.global_error_handler)
 
+    dp.include_router(admin.router)
     dp.include_router(start.router)
     dp.include_router(publications.router)
     dp.include_router(upload.router)

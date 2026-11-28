@@ -85,11 +85,15 @@ class UserProfile:
     banner_file_id: str = ""
     banner_mime_type: str = "image/jpeg"
     banner_preset: str = ""
+    banner_pos_x: int = 50
     banner_pos_y: int = 50
+    banner_zoom: float = 1.0
     bg_file_id: str = ""
     bg_mime_type: str = "image/jpeg"
     bg_preset: str = ""
     theme_accent: str = ""
+    theme_palette: dict[str, str] = field(default_factory=dict)
+    saved_palette: dict[str, str] = field(default_factory=dict)
     name_emoji: str = ""
     deco_emojis: list[str] = field(default_factory=list)
     links: list[dict[str, str]] = field(default_factory=list)
@@ -139,10 +143,14 @@ class UserProfile:
             "custom_frame_url": self.effective_custom_frame_url(),
             "banner_url": self.effective_banner_url(),
             "banner_preset": self.banner_preset,
+            "banner_pos_x": int(self.banner_pos_x),
             "banner_pos_y": int(self.banner_pos_y),
+            "banner_zoom": round(float(self.banner_zoom), 2),
             "bg_url": self.effective_bg_url(),
             "bg_preset": self.bg_preset,
             "theme_accent": self.theme_accent,
+            "theme_palette": dict(self.theme_palette),
+            "saved_palette": dict(self.saved_palette),
             "name_emoji": self.name_emoji,
             "deco_emojis": list(self.deco_emojis[:6]),
             "bio": self.bio,
@@ -182,18 +190,30 @@ class UserProfile:
             avatar_mime_type=str(data.get("avatar_mime_type", "image/jpeg")),
             avatar_pos_x=max(0, min(100, int(data.get("avatar_pos_x", 50) or 50))),
             avatar_pos_y=max(0, min(100, int(data.get("avatar_pos_y", 50) or 50))),
-            avatar_zoom=max(1.0, min(2.5, float(data.get("avatar_zoom", 1.0) or 1.0))),
+            avatar_zoom=max(1.0, min(3.0, float(data.get("avatar_zoom", 1.0) or 1.0))),
             frame_id=str(data.get("frame_id", "")),
             custom_frame_file_id=str(data.get("custom_frame_file_id", "")),
             custom_frame_mime_type=str(data.get("custom_frame_mime_type", "image/png")),
             banner_file_id=str(data.get("banner_file_id", "")),
             banner_mime_type=str(data.get("banner_mime_type", "image/jpeg")),
             banner_preset=str(data.get("banner_preset", "")),
+            banner_pos_x=max(0, min(100, int(data.get("banner_pos_x", 50) or 50))),
             banner_pos_y=max(0, min(100, int(data.get("banner_pos_y", 50) or 50))),
+            banner_zoom=max(1.0, min(2.5, float(data.get("banner_zoom", 1.0) or 1.0))),
             bg_file_id=str(data.get("bg_file_id", "")),
             bg_mime_type=str(data.get("bg_mime_type", "image/jpeg")),
             bg_preset=str(data.get("bg_preset", "")),
             theme_accent=str(data.get("theme_accent", "")),
+            theme_palette={
+                str(k): str(v)
+                for k, v in (data.get("theme_palette") or {}).items()
+                if isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v.strip())
+            } if isinstance(data.get("theme_palette"), dict) else {},
+            saved_palette={
+                str(k): str(v)
+                for k, v in (data.get("saved_palette") or {}).items()
+                if isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v.strip())
+            } if isinstance(data.get("saved_palette"), dict) else {},
             name_emoji=str(data.get("name_emoji", "")),
             deco_emojis=[str(e)[:32] for e in raw_decos[:6] if str(e).strip()],
             links=clean_links,
@@ -953,7 +973,7 @@ class TelegramChannelStorage:
             if "avatar_pos_y" in updates:
                 prof.avatar_pos_y = max(0, min(100, int(updates.get("avatar_pos_y") or 50)))
             if "avatar_zoom" in updates:
-                prof.avatar_zoom = round(max(1.0, min(2.5, float(updates.get("avatar_zoom") or 1.0))), 2)
+                prof.avatar_zoom = round(max(1.0, min(3.0, float(updates.get("avatar_zoom") or 1.0))), 2)
             if updates.get("reset_avatar"):
                 prof.avatar_file_id = ""
                 prof.avatar_pos_x = 50
@@ -972,11 +992,18 @@ class TelegramChannelStorage:
                 prof.banner_preset = str(updates.get("banner_preset") or "").strip()[:32]
                 if updates.get("clear_banner_image"):
                     prof.banner_file_id = ""
+            if "banner_pos_x" in updates:
+                prof.banner_pos_x = max(0, min(100, int(updates.get("banner_pos_x") or 50)))
             if "banner_pos_y" in updates:
                 prof.banner_pos_y = max(0, min(100, int(updates.get("banner_pos_y") or 50)))
+            if "banner_zoom" in updates:
+                prof.banner_zoom = round(max(1.0, min(2.5, float(updates.get("banner_zoom") or 1.0))), 2)
             if updates.get("clear_banner"):
                 prof.banner_file_id = ""
                 prof.banner_preset = ""
+                prof.banner_pos_x = 50
+                prof.banner_pos_y = 50
+                prof.banner_zoom = 1.0
 
             if "bg_preset" in updates:
                 prof.bg_preset = str(updates.get("bg_preset") or "").strip()[:32]
@@ -991,6 +1018,34 @@ class TelegramChannelStorage:
                 if acc and not re.fullmatch(r"#[0-9A-Fa-f]{6}", acc):
                     raise ValidationError("Некорректный цвет темы профиля.")
                 prof.theme_accent = acc
+
+            _palette_keys = {"cover", "bg", "avatar", "frame", "accent", "text", "card"}
+            if updates.get("reset_palette"):
+                prof.theme_palette = {}
+                prof.theme_accent = ""
+            if "theme_palette" in updates and isinstance(updates.get("theme_palette"), dict):
+                clean_pal: dict[str, str] = {}
+                for pk, pv in updates["theme_palette"].items():
+                    if pk not in _palette_keys:
+                        continue
+                    sv = str(pv or "").strip()
+                    if not sv:
+                        continue
+                    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", sv):
+                        raise ValidationError(f"Некорректный HEX-цвет для элемента «{pk}».")
+                    clean_pal[pk] = sv.upper()
+                prof.theme_palette = clean_pal
+                if clean_pal.get("accent"):
+                    prof.theme_accent = clean_pal["accent"]
+            if "saved_palette" in updates and isinstance(updates.get("saved_palette"), dict):
+                clean_saved: dict[str, str] = {}
+                for pk, pv in updates["saved_palette"].items():
+                    if pk not in _palette_keys:
+                        continue
+                    sv = str(pv or "").strip()
+                    if sv and re.fullmatch(r"#[0-9A-Fa-f]{6}", sv):
+                        clean_saved[pk] = sv.upper()
+                prof.saved_palette = clean_saved
 
             if "name_emoji" in updates:
                 prof.name_emoji = str(updates.get("name_emoji") or "").strip()[:32]

@@ -1188,7 +1188,7 @@ class handler(BaseHTTPRequestHandler):
                             "user": profile.to_dict(),
                             "session_token": session_token,
                             "unread_notifications": unread,
-                            "is_admin": user.id in settings.admin_ids,
+                            "is_admin": False,
                         },
                     )
                     return
@@ -1264,13 +1264,14 @@ class handler(BaseHTTPRequestHandler):
                     )
                     return
 
-                if path_lower == "/api/admin/overview":
-                    user = self._auth_user(required=True)
-                    assert user is not None
-                    if user.id not in settings.admin_ids:
-                        raise PermissionDeniedError("Доступ только для администратора.")
-                    data = _RUNTIME.run(storage.get_admin_overview(bot))
-                    self._send_json(200, {"ok": True, **data})
+                if path_lower.startswith("/api/admin/") or path_lower == "/api/admin":
+                    self._send_json(
+                        403,
+                        {
+                            "ok": False,
+                            "error": "Админ-панель отключена в Mini App и доступна исключительно в Telegram-боте (/admin).",
+                        },
+                    )
                     return
 
                 if path_lower == "/api/my-analytics":
@@ -1422,10 +1423,14 @@ class handler(BaseHTTPRequestHandler):
                                 )
 
                             active_job = _RUNTIME.run(_ensure_auto())
+                        media_uid = getattr(m_item, "file_id", "") or getattr(m_item, "file_unique_id", "") or f"idx_{media_idx}"
                         self._send_json(
                             200,
                             {
                                 "ok": True,
+                                "album_code": code_part,
+                                "media_index": media_idx,
+                                "media_id": str(media_uid),
                                 "tracks": tracks,
                                 "provider": sub_svc.get_provider_status(),
                                 "active_job": active_job.to_dict(code_part, media_idx) if active_job else None,
@@ -1855,36 +1860,14 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True})
                 return
 
-            if path.startswith("/api/admin/"):
-                if user.id not in settings.admin_ids:
-                    raise PermissionDeniedError("Доступ только для администратора.")
-                if path.startswith("/api/admin/reports/") and path.endswith("/dismiss"):
-                    rid = path.removeprefix("/api/admin/reports/").removesuffix("/dismiss").strip("/")
-                    _RUNTIME.run(storage.dismiss_report(bot, rid))
-                    self._send_json(200, {"ok": True})
-                    return
-                if path.startswith("/api/admin/users/") and path.endswith("/block"):
-                    uid_s = path.removeprefix("/api/admin/users/").removesuffix("/block").strip("/")
-                    if not uid_s.isdigit():
-                        raise ValidationError("Некорректный ID пользователя.")
-                    if int(uid_s) in settings.admin_ids:
-                        raise ValidationError("Нельзя заблокировать администратора.")
-                    _RUNTIME.run(storage.admin_block_user(bot, int(uid_s)))
-                    self._send_json(200, {"ok": True})
-                    return
-                if path.startswith("/api/admin/users/") and path.endswith("/unblock"):
-                    uid_s = path.removeprefix("/api/admin/users/").removesuffix("/unblock").strip("/")
-                    if not uid_s.isdigit():
-                        raise ValidationError("Некорректный ID пользователя.")
-                    _RUNTIME.run(storage.admin_unblock_user(bot, int(uid_s)))
-                    self._send_json(200, {"ok": True})
-                    return
-                if path.startswith("/api/admin/albums/") and path.endswith("/delete"):
-                    acode = path.removeprefix("/api/admin/albums/").removesuffix("/delete").strip("/")
-                    _RUNTIME.run(storage.admin_delete_publication(bot, acode))
-                    self._send_json(200, {"ok": True})
-                    return
-                self._send_json(404, {"ok": False, "error": "admin_route_not_found"})
+            if path.startswith("/api/admin/") or path == "/api/admin":
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "error": "Админ-панель отключена в Mini App и доступна исключительно в Telegram-боте (/admin).",
+                    },
+                )
                 return
 
             if path == "/api/profile/media":
