@@ -1,0 +1,958 @@
+"""Сервис субтитров (WebVTT) и ИИ-перевода субтитров (ТОЛЬКО ТЕКСТ, без озвучивания).
+
+Принципы работы:
+- Работает исключительно с текстовыми субтитрами (WebVTT). Не генерирует голос,
+  не создаёт аудиодорожки и никак не изменяет оригинальный звук видео.
+- Использует реальные внешние API (OpenAI-совместимый Whisper/Chat, Gemini, LibreTranslate),
+  если на сервере заданы соответствующие API-ключи.
+- Если провайдер не подключён, честно возвращает статус `provider_unconfigured` и никогда
+  не генерирует фиктивные субтитры или фиктивный перевод.
+- Кеширует готовые WebVTT-дорожки в памяти и на диске (по file_unique_id / коду медиа),
+  чтобы повторно не обрабатывать одно и то же видео.
+- Обработка выполняется асинхронно в фоне (не блокирует запуск и просмотр видео).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+SUPPORTED_LANGUAGES: tuple[dict[str, str], ...] = (
+    {"code": "ru", "name": "Русский"},
+    {"code": "en", "name": "English"},
+    {"code": "uk", "name": "Українська"},
+    {"code": "es", "name": "Español"},
+    {"code": "de", "name": "Deutsch"},
+    {"code": "fr", "name": "Français"},
+    {"code": "ja", "name": "日本語"},
+    {"code": "ko", "name": "한국어"},
+    {"code": "zh", "name": "中文"},
+    {"code": "tr", "name": "Türkçe"},
+    {"code": "pt", "name": "Português"},
+    {"code": "it", "name": "Italiano"},
+    {"code": "pl", "name": "Polski"},
+)
+
+LANGUAGE_NAME_MAP: dict[str, str] = {item["code"]: item["name"] for item in SUPPORTED_LANGUAGES}
+
+_VTT_TIME_RE = re.compile(
+    r"(?:(?P<h>\d{1,2}):)?(?P<m>\d{2}):(?P<s>\d{2})[.,](?P<ms>\d{3})"
+)
+
+
+@dataclass(slots=True)
+class SubtitleCue:
+    start: float
+    end: float
+    text: str
+
+
+@dataclass(slots=True)
+class SubtitleTrack:
+    id: str
+    lang: str
+    label: str
+    source: str = "original"  # "original" | "auto" | "ai_translated"
+    source_lang: str = ""
+    vtt_text: str = ""
+    created_at: float = field(default_factory=time.time)
+
+    def to_meta(self, album_code: str, media_idx: int) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "lang": self.lang,
+            "label": self.label,
+            "source": self.source,
+            "source_lang": self.source_lang,
+            "format": "vtt",
+            "url": f"/api/albums/{album_code}/media/{media_idx}/subtitles/{self.id}.vtt",
+        }
+
+
+@dataclass(slots=True)
+class SubtitleJob:
+    job_id: str
+    cache_key: str
+    status: str = "processing"  # "processing" | "ready" | "error" | "provider_unconfigured"
+    message: str = ""
+    code: str = ""
+    track_id: str = ""
+    original_track_id: str = ""
+    detected_lang: str = ""
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+
+    def to_dict(self, album_code: str = "", media_idx: int = 0) -> dict[str, Any]:
+        res: dict[str, Any] = {
+            "job_id": self.job_id,
+            "status": self.status,
+            "message": self.message,
+            "code": self.code,
+            "track_id": self.track_id,
+            "original_track_id": self.original_track_id,
+            "detected_lang": self.detected_lang,
+        }
+        if self.track_id and album_code:
+            res["track_url"] = f"/api/albums/{album_code}/media/{media_idx}/subtitles/{self.track_id}.vtt"
+        if self.original_track_id and album_code:
+            res["original_track_url"] = (
+                f"/api/albums/{album_code}/media/{media_idx}/subtitles/{self.original_track_id}.vtt"
+            )
+        return res
+
+
+def _parse_ts(raw: str) -> float | None:
+    m = _VTT_TIME_RE.search(raw.strip())
+    if not m:
+        return None
+    hours = int(m.group("h") or 0)
+    mins = int(m.group("m"))
+    secs = int(m.group("s"))
+    ms = int(m.group("ms"))
+    return hours * 3600.0 + mins * 60.0 + secs + ms / 1000.0
+
+
+def _format_ts(sec: float) -> str:
+    sec = max(0.0, float(sec))
+    total_ms = int(round(sec * 1000))
+    ms = total_ms % 1000
+    total_s = total_ms // 1000
+    s = total_s % 60
+    total_m = total_s // 60
+    m = total_m % 60
+    h = total_m // 60
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def parse_vtt(vtt_text: str) -> list[SubtitleCue]:
+    """Разбирает WebVTT или SRT текст в список реплик с временными метками."""
+    if not vtt_text:
+        return []
+    text = vtt_text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+    blocks = re.split(r"\n\s*\n", text)
+    cues: list[SubtitleCue] = []
+    for block in blocks:
+        lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        if not lines:
+            continue
+        if lines[0].upper().startswith("WEBVTT") or lines[0].upper().startswith("NOTE"):
+            continue
+        time_idx = -1
+        for i, ln in enumerate(lines):
+            if "-->" in ln:
+                time_idx = i
+                break
+        if time_idx < 0:
+            continue
+        parts = lines[time_idx].split("-->")
+        if len(parts) < 2:
+            continue
+        start = _parse_ts(parts[0])
+        end = _parse_ts(parts[1].split()[0] if parts[1].strip() else "")
+        if start is None or end is None:
+            continue
+        cue_text = "\n".join(lines[time_idx + 1 :]).strip()
+        if cue_text:
+            cues.append(SubtitleCue(start=start, end=max(end, start + 0.1), text=cue_text))
+    return cues
+
+
+def format_vtt(cues: list[SubtitleCue]) -> str:
+    """Форматирует список реплик в валидный WebVTT."""
+    out = ["WEBVTT", ""]
+    for cue in cues:
+        clean = (cue.text or "").strip()
+        if not clean:
+            continue
+        out.append(f"{_format_ts(cue.start)} --> {_format_ts(cue.end)}")
+        out.append(clean)
+        out.append("")
+    return "\n".join(out).strip() + "\n"
+
+
+def normalize_lang_code(raw: str, allow_auto: bool = False) -> str:
+    code = (raw or "").strip().lower().replace("_", "-")
+    if not code:
+        return "auto" if allow_auto else "ru"
+    if allow_auto and code == "auto":
+        return "auto"
+    short = code.split("-")[0]
+    if short in LANGUAGE_NAME_MAP:
+        return short
+    if re.fullmatch(r"[a-z]{2,3}", short):
+        return short
+    return "auto" if allow_auto else "ru"
+
+
+def lang_label(code: str) -> str:
+    if code == "auto":
+        return "Автоопределение"
+    return LANGUAGE_NAME_MAP.get(code, code.upper())
+
+
+def _encode_multipart_formdata(
+    fields: dict[str, str],
+    file_field: str,
+    filename: str,
+    file_bytes: bytes,
+    content_type: str = "video/mp4",
+) -> tuple[bytes, str]:
+    boundary = f"----FrankPhotoBoundary{uuid.uuid4().hex}"
+    chunks: list[bytes] = []
+    for k, v in fields.items():
+        chunks.append(f"--{boundary}\r\n".encode("utf-8"))
+        chunks.append(f'Content-Disposition: form-data; name="{k}"\r\n\r\n'.encode("utf-8"))
+        chunks.append(f"{v}\r\n".encode("utf-8"))
+    chunks.append(f"--{boundary}\r\n".encode("utf-8"))
+    chunks.append(
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'.encode("utf-8")
+    )
+    chunks.append(f"Content-Type: {content_type}\r\n\r\n".encode("utf-8"))
+    chunks.append(file_bytes)
+    chunks.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
+
+
+class SubtitleService:
+    """Управление субтитрами, кешем WebVTT и текстовым ИИ-переводом (без озвучки)."""
+
+    def __init__(
+        self,
+        *,
+        subtitle_service_url: str = "",
+        subtitle_service_token: str = "",
+        hf_api_token: str = "",
+        hf_asr_model: str = "openai/whisper-large-v3-turbo",
+        builtin_translate_enabled: bool = True,
+        openai_api_key: str = "",
+        openai_base_url: str = "https://api.openai.com/v1",
+        asr_model: str = "whisper-1",
+        translate_model: str = "gpt-4o-mini",
+        gemini_api_key: str = "",
+        gemini_model: str = "gemini-2.0-flash",
+        libretranslate_url: str = "",
+        libretranslate_api_key: str = "",
+        cache_dir: str = "",
+    ) -> None:
+        self.subtitle_service_url = subtitle_service_url.strip().rstrip("/")
+        self.subtitle_service_token = subtitle_service_token.strip()
+        self.hf_api_token = hf_api_token.strip()
+        self.hf_asr_model = hf_asr_model.strip() or "openai/whisper-large-v3-turbo"
+        self.builtin_translate_enabled = bool(builtin_translate_enabled)
+        self.openai_api_key = openai_api_key.strip()
+        self.openai_base_url = (openai_base_url.strip() or "https://api.openai.com/v1").rstrip("/")
+        self.asr_model = asr_model.strip() or "whisper-1"
+        self.translate_model = translate_model.strip() or "gpt-4o-mini"
+        self.gemini_api_key = gemini_api_key.strip()
+        self.gemini_model = gemini_model.strip() or "gemini-2.0-flash"
+        self.libretranslate_url = libretranslate_url.strip().rstrip("/")
+        self.libretranslate_api_key = libretranslate_api_key.strip()
+
+        base_cache = Path(cache_dir) if cache_dir.strip() else Path(tempfile.gettempdir()) / "frankphoto_subtitles_cache"
+        self.cache_dir = base_cache
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+        # media_key -> {track_id: SubtitleTrack}
+        self._tracks: dict[str, dict[str, SubtitleTrack]] = {}
+        # job_id -> SubtitleJob
+        self._jobs: dict[str, SubtitleJob] = {}
+        # cache_key -> job_id (защита от повторной параллельной обработки)
+        self._active_by_key: dict[str, str] = {}
+        self._tasks: dict[str, asyncio.Task[Any]] = {}
+
+    def get_provider_status(self) -> dict[str, Any]:
+        if self.subtitle_service_url:
+            asr_provider = "frankphoto_service"
+        elif self.hf_api_token:
+            asr_provider = "huggingface"
+        elif self.openai_api_key:
+            asr_provider = "openai"
+        else:
+            asr_provider = ""
+
+        if self.openai_api_key:
+            translate_provider = "openai"
+        elif self.gemini_api_key:
+            translate_provider = "gemini"
+        elif self.libretranslate_url:
+            translate_provider = "libretranslate"
+        elif self.builtin_translate_enabled:
+            translate_provider = "frankphoto_builtin"
+        else:
+            translate_provider = ""
+
+        return {
+            "asr_configured": bool(asr_provider),
+            "translate_configured": bool(translate_provider),
+            "asr_provider": asr_provider,
+            "translate_provider": translate_provider,
+            "builtin_translate": translate_provider == "frankphoto_builtin",
+            "upload_supported": True,
+            "text_only": True,
+            "dubbing_enabled": False,
+            "supported_languages": list(SUPPORTED_LANGUAGES),
+        }
+
+    @staticmethod
+    def media_key(album_code: str, media_idx: int, media_item: Any) -> str:
+        raw = getattr(media_item, "file_unique_id", "") or getattr(media_item, "file_id", "") or f"{album_code}:{media_idx}"
+        return hashlib.sha256(str(raw).encode("utf-8")).hexdigest()[:24]
+
+    def _disk_path(self, mkey: str, track_id: str) -> Path:
+        safe_id = re.sub(r"[^a-zA-Z0-9_.-]+", "_", track_id)[:64]
+        return self.cache_dir / f"{mkey}__{safe_id}.json"
+
+    def _save_track(self, mkey: str, track: SubtitleTrack) -> None:
+        self._tracks.setdefault(mkey, {})[track.id] = track
+        try:
+            payload = {
+                "id": track.id,
+                "lang": track.lang,
+                "label": track.label,
+                "source": track.source,
+                "source_lang": track.source_lang,
+                "vtt_text": track.vtt_text,
+                "created_at": track.created_at,
+            }
+            self._disk_path(mkey, track.id).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except Exception as exc:
+            logger.debug("Не удалось записать кеш субтитров на диск: %s", exc)
+
+    def _load_disk_tracks(self, mkey: str) -> None:
+        bucket = self._tracks.setdefault(mkey, {})
+        prefix = f"{mkey}__"
+        try:
+            for p in self.cache_dir.glob(f"{prefix}*.json"):
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    tid = str(data.get("id", "")).strip()
+                    vtt = str(data.get("vtt_text", "")).strip()
+                    if tid and vtt and tid not in bucket:
+                        bucket[tid] = SubtitleTrack(
+                            id=tid,
+                            lang=str(data.get("lang", "en")),
+                            label=str(data.get("label", lang_label(str(data.get("lang", "en"))))),
+                            source=str(data.get("source", "original")),
+                            source_lang=str(data.get("source_lang", "")),
+                            vtt_text=vtt,
+                            created_at=float(data.get("created_at", time.time())),
+                        )
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    def _sync_embedded_tracks(self, mkey: str, media_item: Any) -> None:
+        self._load_disk_tracks(mkey)
+        bucket = self._tracks.setdefault(mkey, {})
+        for raw in getattr(media_item, "subtitles", []) or []:
+            if not isinstance(raw, dict):
+                continue
+            tid = str(raw.get("id", "")).strip()
+            vtt = str(raw.get("vtt_text", "")).strip()
+            if not tid or not vtt:
+                continue
+            if tid not in bucket:
+                lang = normalize_lang_code(str(raw.get("lang", "en")))
+                bucket[tid] = SubtitleTrack(
+                    id=tid,
+                    lang=lang,
+                    label=str(raw.get("label", "") or lang_label(lang)),
+                    source=str(raw.get("source", "original") or "original"),
+                    source_lang=str(raw.get("source_lang", "")),
+                    vtt_text=vtt,
+                )
+
+    def list_tracks(self, album_code: str, media_idx: int, media_item: Any) -> list[dict[str, Any]]:
+        mkey = self.media_key(album_code, media_idx, media_item)
+        self._sync_embedded_tracks(mkey, media_item)
+        tracks = list(self._tracks.get(mkey, {}).values())
+        tracks.sort(key=lambda t: (0 if t.source == "original" else (1 if t.source == "auto" else 2), t.lang, t.id))
+        return [t.to_meta(album_code, media_idx) for t in tracks]
+
+    def get_track_vtt(self, album_code: str, media_idx: int, media_item: Any, track_id: str) -> SubtitleTrack | None:
+        mkey = self.media_key(album_code, media_idx, media_item)
+        self._sync_embedded_tracks(mkey, media_item)
+        return self._tracks.get(mkey, {}).get(track_id)
+
+    def get_job(self, job_id: str) -> SubtitleJob | None:
+        return self._jobs.get(job_id)
+
+    def save_uploaded_track(
+        self,
+        *,
+        album_code: str,
+        media_idx: int,
+        media_item: Any,
+        raw_text: str,
+        lang: str = "en",
+        label: str = "",
+    ) -> SubtitleTrack:
+        cues = parse_vtt(raw_text)
+        if not cues:
+            raise ValueError("Файл субтитров пуст или имеет некорректный формат (поддерживаются .vtt и .srt).")
+        norm_vtt = format_vtt(cues)
+        norm_lang = normalize_lang_code(lang, allow_auto=False)
+        mkey = self.media_key(album_code, media_idx, media_item)
+        self._sync_embedded_tracks(mkey, media_item)
+        track = SubtitleTrack(
+            id=f"orig_{norm_lang}",
+            lang=norm_lang,
+            label=(label or "").strip()[:48] or lang_label(norm_lang),
+            source="original",
+            source_lang=norm_lang,
+            vtt_text=norm_vtt,
+        )
+        self._save_track(mkey, track)
+        return track
+
+    def _find_original_track(self, mkey: str, source_lang: str) -> SubtitleTrack | None:
+        tracks = list(self._tracks.get(mkey, {}).values())
+        originals = [t for t in tracks if t.source in {"original", "auto"}]
+        if not originals:
+            return None
+        if source_lang != "auto":
+            for t in originals:
+                if t.lang == source_lang:
+                    return t
+        # Предпочитаем вручную загруженные оригиналы перед автосубтитрами
+        originals.sort(key=lambda t: (0 if t.source == "original" else 1, t.created_at))
+        return originals[0]
+
+    def _find_translated_track(self, mkey: str, source_lang: str, target_lang: str) -> SubtitleTrack | None:
+        for t in self._tracks.get(mkey, {}).values():
+            if t.source == "ai_translated" and t.lang == target_lang:
+                if source_lang == "auto" or not t.source_lang or t.source_lang == source_lang:
+                    return t
+        return None
+
+    def request_subtitles(
+        self,
+        *,
+        album_code: str,
+        media_idx: int,
+        media_item: Any,
+        fetch_media_coro_factory: Any,
+        mode: str = "translate",
+        source_lang: str = "auto",
+        target_lang: str = "ru",
+    ) -> SubtitleJob:
+        """Возвращает готовые кешированные субтитры, запускает фоновую задачу или честно сообщает об отсутствии API."""
+        mode = "original" if mode == "original" else "translate"
+        src = normalize_lang_code(source_lang, allow_auto=True)
+        tgt = normalize_lang_code(target_lang, allow_auto=False)
+        mkey = self.media_key(album_code, media_idx, media_item)
+        self._sync_embedded_tracks(mkey, media_item)
+
+        orig = self._find_original_track(mkey, src)
+
+        # 1. Быстрый возврат из кеша (без повторного обращения к API)
+        if mode == "original" and orig is not None:
+            job = SubtitleJob(
+                job_id=f"cached-{uuid.uuid4().hex[:10]}",
+                cache_key=f"{mkey}:orig:{src}",
+                status="ready",
+                message="Субтитры загружены из кеша.",
+                track_id=orig.id,
+                original_track_id=orig.id,
+                detected_lang=orig.lang,
+            )
+            self._jobs[job.job_id] = job
+            return job
+
+        if mode == "translate":
+            if orig is not None and orig.lang == tgt:
+                job = SubtitleJob(
+                    job_id=f"cached-{uuid.uuid4().hex[:10]}",
+                    cache_key=f"{mkey}:tr:{src}:{tgt}",
+                    status="ready",
+                    message="Оригинальные субтитры уже на выбранном языке.",
+                    track_id=orig.id,
+                    original_track_id=orig.id,
+                    detected_lang=orig.lang,
+                )
+                self._jobs[job.job_id] = job
+                return job
+            tr = self._find_translated_track(mkey, src, tgt)
+            if tr is not None:
+                job = SubtitleJob(
+                    job_id=f"cached-{uuid.uuid4().hex[:10]}",
+                    cache_key=f"{mkey}:tr:{src}:{tgt}",
+                    status="ready",
+                    message="Перевод субтитров загружен из кеша.",
+                    track_id=tr.id,
+                    original_track_id=orig.id if orig else "",
+                    detected_lang=tr.source_lang or (orig.lang if orig else ""),
+                )
+                self._jobs[job.job_id] = job
+                return job
+
+        # 2. Проверяем наличие провайдеров ДО запуска фоновой задачи (никакой имитации!)
+        status_info = self.get_provider_status()
+        if orig is None and not status_info["asr_configured"]:
+            job = SubtitleJob(
+                job_id=f"unconf-{uuid.uuid4().hex[:10]}",
+                cache_key=f"{mkey}:{mode}:{src}:{tgt}",
+                status="provider_unconfigured",
+                code="asr_not_configured",
+                message=(
+                    "У этого видео нет встроенных субтитров, а сервис распознавания речи не подключён. "
+                    "Добавьте OPENAI_API_KEY в переменные окружения сервера (Render), чтобы включить автосубтитры и ИИ-перевод."
+                ),
+            )
+            self._jobs[job.job_id] = job
+            return job
+
+        if mode == "translate" and not status_info["translate_configured"]:
+            job = SubtitleJob(
+                job_id=f"unconf-{uuid.uuid4().hex[:10]}",
+                cache_key=f"{mkey}:{mode}:{src}:{tgt}",
+                status="provider_unconfigured",
+                code="translate_not_configured",
+                message=(
+                    "Сервис ИИ-перевода субтитров не подключён на сервере. "
+                    "Укажите OPENAI_API_KEY, GEMINI_API_KEY или LIBRETRANSLATE_URL в настройках Render."
+                ),
+                original_track_id=orig.id if orig else "",
+            )
+            self._jobs[job.job_id] = job
+            return job
+
+        # 3. Защита от повторной параллельной обработки того же видео
+        cache_key = f"{mkey}:{mode}:{src}:{tgt}"
+        existing_job_id = self._active_by_key.get(cache_key)
+        if existing_job_id and existing_job_id in self._jobs:
+            existing = self._jobs[existing_job_id]
+            if existing.status == "processing":
+                return existing
+
+        job = SubtitleJob(
+            job_id=f"sub-{uuid.uuid4().hex[:12]}",
+            cache_key=cache_key,
+            status="processing",
+            message="Распознавание речи и перевод субтитров…" if mode == "translate" else "Создание субтитров…",
+        )
+        self._jobs[job.job_id] = job
+        self._active_by_key[cache_key] = job.job_id
+
+        async def _runner() -> None:
+            try:
+                cur_orig = orig
+                if cur_orig is None:
+                    job.message = "Загрузка аудиодорожки для распознавания речи…"
+                    job.updated_at = time.time()
+                    media_tuple = await fetch_media_coro_factory()
+                    if not media_tuple:
+                        raise RuntimeError("Не удалось получить видеофайл из хранилища Telegram.")
+                    video_bytes, mime_type = media_tuple
+                    job.message = "Распознавание речи в текст (WebVTT)…"
+                    job.updated_at = time.time()
+                    vtt_orig, detected_lang = await asyncio.to_thread(
+                        self._transcribe_audio_to_vtt,
+                        video_bytes,
+                        mime_type,
+                        src,
+                    )
+                    cues = parse_vtt(vtt_orig)
+                    if not cues:
+                        raise RuntimeError("В видео не обнаружена распознаваемая речь для субтитров.")
+                    norm_vtt = format_vtt(cues)
+                    det = normalize_lang_code(detected_lang or (src if src != "auto" else "en"))
+                    cur_orig = SubtitleTrack(
+                        id=f"auto_{det}",
+                        lang=det,
+                        label=f"{lang_label(det)} (авто)",
+                        source="auto",
+                        source_lang=det,
+                        vtt_text=norm_vtt,
+                    )
+                    self._save_track(mkey, cur_orig)
+
+                job.original_track_id = cur_orig.id
+                job.detected_lang = cur_orig.lang
+
+                if mode == "original" or cur_orig.lang == tgt:
+                    job.track_id = cur_orig.id
+                    job.status = "ready"
+                    job.message = "Субтитры готовы."
+                    job.updated_at = time.time()
+                    return
+
+                job.message = f"ИИ-перевод текста субтитров на {lang_label(tgt)}…"
+                job.updated_at = time.time()
+                orig_cues = parse_vtt(cur_orig.vtt_text)
+                if not orig_cues:
+                    raise RuntimeError("Исходные субтитры не содержат текстовых реплик.")
+                translated_cues = await asyncio.to_thread(
+                    self._translate_cues,
+                    orig_cues,
+                    cur_orig.lang,
+                    tgt,
+                )
+                tr_vtt = format_vtt(translated_cues)
+                tr_track = SubtitleTrack(
+                    id=f"ai_{cur_orig.lang}_to_{tgt}",
+                    lang=tgt,
+                    label=f"{lang_label(tgt)} (ИИ-перевод)",
+                    source="ai_translated",
+                    source_lang=cur_orig.lang,
+                    vtt_text=tr_vtt,
+                )
+                self._save_track(mkey, tr_track)
+                job.track_id = tr_track.id
+                job.status = "ready"
+                job.message = f"Субтитры переведены на {lang_label(tgt)} (только текст)."
+                job.updated_at = time.time()
+            except Exception as exc:
+                logger.warning("Ошибка обработки субтитров (%s): %s", job.job_id, exc)
+                job.status = "error"
+                job.code = "processing_failed"
+                job.message = str(exc) or "Не удалось обработать субтитры."
+                job.updated_at = time.time()
+            finally:
+                if self._active_by_key.get(cache_key) == job.job_id:
+                    self._active_by_key.pop(cache_key, None)
+                self._tasks.pop(job.job_id, None)
+
+        task = asyncio.create_task(_runner())
+        self._tasks[job.job_id] = task
+        return job
+
+    def _transcribe_audio_to_vtt(
+        self,
+        media_bytes: bytes,
+        mime_type: str,
+        source_lang: str,
+    ) -> tuple[str, str]:
+        """Реальное распознавание речи в WebVTT: собственный сервис FrankPhoto -> Hugging Face -> OpenAI."""
+        if self.subtitle_service_url:
+            return self._transcribe_via_frankphoto_service(media_bytes, mime_type, source_lang)
+        if self.hf_api_token and not self.openai_api_key:
+            return self._transcribe_via_huggingface(media_bytes, mime_type, source_lang)
+        if not self.openai_api_key:
+            raise RuntimeError("Провайдер распознавания речи не настроен.")
+        ext = "mp4"
+        if "webm" in (mime_type or "").lower():
+            ext = "webm"
+        elif "quicktime" in (mime_type or "").lower():
+            ext = "mov"
+        fields = {
+            "model": self.asr_model,
+            "response_format": "verbose_json",
+        }
+        if source_lang and source_lang != "auto":
+            fields["language"] = source_lang
+
+        body, content_type = _encode_multipart_formdata(
+            fields=fields,
+            file_field="file",
+            filename=f"video.{ext}",
+            file_bytes=media_bytes,
+            content_type=mime_type or "video/mp4",
+        )
+        req = urllib.request.Request(
+            f"{self.openai_base_url}/audio/transcriptions",
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.openai_api_key}",
+                "Content-Type": content_type,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:260]
+            raise RuntimeError(f"Ошибка API распознавания речи (HTTP {exc.code}): {err_body}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"Сетевая ошибка при распознавании речи: {exc}") from exc
+
+        data = json.loads(raw)
+        detected = str(data.get("language", "") or "")
+        segments = data.get("segments") or []
+        cues: list[SubtitleCue] = []
+        for seg in segments:
+            text = str(seg.get("text", "")).strip()
+            if not text:
+                continue
+            start = float(seg.get("start", 0.0))
+            end = float(seg.get("end", start + 1.0))
+            cues.append(SubtitleCue(start=start, end=max(end, start + 0.2), text=text))
+        if not cues and str(data.get("text", "")).strip():
+            cues.append(SubtitleCue(start=0.0, end=5.0, text=str(data["text"]).strip()))
+        return format_vtt(cues), detected
+
+    def _translate_cues(
+        self,
+        cues: list[SubtitleCue],
+        source_lang: str,
+        target_lang: str,
+    ) -> list[SubtitleCue]:
+        """Переводит ТОЛЬКО текстовые строки субтитров, сохраняя исходные временные метки 1-к-1."""
+        texts = [c.text for c in cues]
+        if self.openai_api_key:
+            translated = self._translate_batch_openai(texts, source_lang, target_lang)
+        elif self.gemini_api_key:
+            translated = self._translate_batch_gemini(texts, source_lang, target_lang)
+        elif self.libretranslate_url:
+            translated = self._translate_batch_libretranslate(texts, source_lang, target_lang)
+        elif self.builtin_translate_enabled:
+            translated = self._translate_batch_builtin(texts, source_lang, target_lang)
+        else:
+            raise RuntimeError("Провайдер перевода субтитров отключён.")
+
+        if len(translated) != len(cues):
+            raise RuntimeError("Провайдер перевода вернул несовпадающее количество реплик субтитров.")
+        return [
+            SubtitleCue(start=cue.start, end=cue.end, text=(tr or cue.text).strip())
+            for cue, tr in zip(cues, translated)
+        ]
+
+    def _translate_batch_openai(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+        target_name = lang_label(target_lang)
+        payload = {
+            "model": self.translate_model,
+            "temperature": 0.1,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        f"You are a subtitle translator. Translate each subtitle string from {source_lang} to "
+                        f"{target_name} ({target_lang}). Preserve exact array length and order. "
+                        'Return ONLY valid JSON: {"translations": ["..."]}.'
+                    ),
+                },
+                {"role": "user", "content": json.dumps({"lines": texts}, ensure_ascii=False)},
+            ],
+        }
+        req = urllib.request.Request(
+            f"{self.openai_base_url}/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.openai_api_key}",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:260]
+            raise RuntimeError(f"Ошибка API перевода (HTTP {exc.code}): {err_body}") from exc
+        content = data["choices"][0]["message"]["content"]
+        parsed = json.loads(content)
+        arr = parsed.get("translations")
+        if not isinstance(arr, list):
+            raise RuntimeError("Некорректный формат ответа API перевода.")
+        return [str(x) for x in arr]
+
+    def _translate_batch_gemini(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+        target_name = lang_label(target_lang)
+        prompt = (
+            f"Translate each subtitle string from {source_lang} to {target_name} ({target_lang}). "
+            f"Keep the exact same count ({len(texts)}) and order. "
+            'Return ONLY JSON object {"translations": ["..."]}.\n'
+            + json.dumps({"lines": texts}, ensure_ascii=False)
+        )
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+        }
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.gemini_model}:generateContent?key={self.gemini_api_key}"
+        )
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:260]
+            raise RuntimeError(f"Ошибка Gemini API перевода (HTTP {exc.code}): {err_body}") from exc
+        raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(raw_text)
+        arr = parsed.get("translations")
+        if not isinstance(arr, list):
+            raise RuntimeError("Некорректный формат ответа Gemini API перевода.")
+        return [str(x) for x in arr]
+
+    def _translate_batch_libretranslate(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+        out: list[str] = []
+        for line in texts:
+            payload: dict[str, Any] = {
+                "q": line,
+                "source": source_lang if source_lang != "auto" else "auto",
+                "target": target_lang,
+                "format": "text",
+            }
+            if self.libretranslate_api_key:
+                payload["api_key"] = self.libretranslate_api_key
+            req = urllib.request.Request(
+                f"{self.libretranslate_url}/translate",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            out.append(str(data.get("translatedText", line)))
+        return out
+
+    def _transcribe_via_frankphoto_service(
+        self,
+        media_bytes: bytes,
+        mime_type: str,
+        source_lang: str,
+    ) -> tuple[str, str]:
+        ext = "mp4"
+        if "webm" in (mime_type or "").lower():
+            ext = "webm"
+        elif "quicktime" in (mime_type or "").lower():
+            ext = "mov"
+        qs = urllib.parse.urlencode({"language": source_lang or "auto", "ext": ext})
+        headers = {"Content-Type": mime_type or "video/mp4"}
+        if self.subtitle_service_token:
+            headers["Authorization"] = f"Bearer {self.subtitle_service_token}"
+        req = urllib.request.Request(
+            f"{self.subtitle_service_url}/transcribe?{qs}",
+            data=media_bytes,
+            method="POST",
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:260]
+            raise RuntimeError(f"Ошибка собственного сервиса субтитров (HTTP {exc.code}): {err_body}") from exc
+        except Exception as exc:
+            raise RuntimeError(f"Собственный сервис субтитров недоступен: {exc}") from exc
+        if not data.get("ok") or not data.get("vtt"):
+            raise RuntimeError(str(data.get("error") or "Собственный сервис не вернул субтитры."))
+        return str(data["vtt"]), str(data.get("language") or "")
+
+    def _transcribe_via_huggingface(
+        self,
+        media_bytes: bytes,
+        mime_type: str,
+        source_lang: str,
+    ) -> tuple[str, str]:
+        url = f"https://api-inference.huggingface.co/models/{self.hf_asr_model}"
+        req = urllib.request.Request(
+            url,
+            data=media_bytes,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.hf_api_token}",
+                "Content-Type": mime_type or "video/mp4",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:260]
+            raise RuntimeError(f"Ошибка Hugging Face Whisper API (HTTP {exc.code}): {err_body}") from exc
+        cues: list[SubtitleCue] = []
+        chunks = data.get("chunks") if isinstance(data, dict) else None
+        if isinstance(chunks, list):
+            for ch in chunks:
+                txt = str(ch.get("text", "")).strip()
+                ts = ch.get("timestamp")
+                if not txt or not isinstance(ts, list) or len(ts) < 2:
+                    continue
+                st = float(ts[0] or 0.0)
+                en = float(ts[1] if ts[1] is not None else st + 2.0)
+                cues.append(SubtitleCue(start=st, end=max(en, st + 0.2), text=txt))
+        if not cues and isinstance(data, dict) and str(data.get("text", "")).strip():
+            cues.append(SubtitleCue(start=0.0, end=5.0, text=str(data["text"]).strip()))
+        return format_vtt(cues), ("" if source_lang == "auto" else source_lang)
+
+    def _translate_single_gtx(self, text: str, source_lang: str, target_lang: str) -> str:
+        sl = source_lang if source_lang and source_lang != "auto" else "auto"
+        q = urllib.parse.quote(text)
+        url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl={sl}&tl={target_lang}&dt=t&q={q}"
+        req = urllib.request.Request(url, headers={"User-Agent": "FrankPhoto/36"})
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if isinstance(data, list) and data and isinstance(data[0], list):
+            return "".join(str(part[0]) for part in data[0] if isinstance(part, list) and part and part[0] is not None)
+        raise RuntimeError("Некорректный ответ встроенного переводчика.")
+
+    def _translate_single_mymemory(self, text: str, source_lang: str, target_lang: str) -> str:
+        sl = source_lang if source_lang and source_lang != "auto" else "en"
+        qs = urllib.parse.urlencode({"q": text, "langpair": f"{sl}|{target_lang}"})
+        req = urllib.request.Request(
+            f"https://api.mymemory.translated.net/get?{qs}",
+            headers={"User-Agent": "FrankPhoto/36"},
+        )
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        tr = (data.get("responseData") or {}).get("translatedText")
+        if tr:
+            return str(tr)
+        raise RuntimeError("MyMemory не вернул перевод.")
+
+    def _translate_batch_builtin(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+        """Встроенный бесплатный переводчик FrankPhoto (без платных API-ключей, только текст)."""
+        if not texts:
+            return []
+        sep = "\n<<<FP_SUB_SEP>>>\n"
+        out: list[str] = []
+        batch: list[str] = []
+        batch_len = 0
+
+        def _flush(items: list[str]) -> list[str]:
+            if not items:
+                return []
+            if len(items) > 1:
+                joined = sep.join(items)
+                try:
+                    raw_tr = self._translate_single_gtx(joined, source_lang, target_lang)
+                    parts = [p.strip() for p in re.split(r"\s*<<<\s*FP_SUB_SEP\s*>>>\s*", raw_tr)]
+                    if len(parts) == len(items):
+                        return parts
+                except Exception:
+                    pass
+            res: list[str] = []
+            for ln in items:
+                try:
+                    res.append(self._translate_single_gtx(ln, source_lang, target_lang).strip())
+                except Exception:
+                    res.append(self._translate_single_mymemory(ln, source_lang, target_lang).strip())
+            return res
+
+        for line in texts:
+            clean = line.replace("\n", " ").strip()
+            if batch and (batch_len + len(clean) + len(sep) > 1600 or len(batch) >= 20):
+                out.extend(_flush(batch))
+                batch = []
+                batch_len = 0
+            batch.append(clean)
+            batch_len += len(clean) + len(sep)
+        if batch:
+            out.extend(_flush(batch))
+        return out

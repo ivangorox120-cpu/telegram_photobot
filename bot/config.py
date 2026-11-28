@@ -50,6 +50,20 @@ class Settings:
     rate_limit_seconds: float = 1.0
     webhook_secret: str = ""
     admin_ids: tuple[int, ...] = ()
+    subtitle_service_url: str = ""
+    subtitle_service_token: str = ""
+    hf_api_token: str = ""
+    hf_asr_model: str = "openai/whisper-large-v3-turbo"
+    builtin_translate_enabled: bool = True
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    asr_model: str = "whisper-1"
+    translate_model: str = "gpt-4o-mini"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    libretranslate_url: str = ""
+    libretranslate_api_key: str = ""
+    subtitle_cache_dir: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -116,4 +130,18 @@ class Settings:
                 int(x) for x in os.getenv("ADMIN_IDS", "").replace(";", ",").replace(" ", ",").split(",")
                 if x.strip().lstrip("-").isdigit()
             ),
+            subtitle_service_url=os.getenv("FRANKPHOTO_SUBTITLE_SERVICE_URL", "").strip().rstrip("/"),
+            subtitle_service_token=os.getenv("FRANKPHOTO_SUBTITLE_SERVICE_TOKEN", "").strip(),
+            hf_api_token=os.getenv("HF_API_TOKEN", "").strip(),
+            hf_asr_model=os.getenv("HF_ASR_MODEL", "").strip() or "openai/whisper-large-v3-turbo",
+            builtin_translate_enabled=os.getenv("BUILTIN_TRANSLATE_ENABLED", "1").strip().lower() not in {"0", "false", "no"},
+            openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
+            openai_base_url=(os.getenv("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/"),
+            asr_model=os.getenv("ASR_MODEL", "").strip() or "whisper-1",
+            translate_model=os.getenv("TRANSLATE_MODEL", "").strip() or "gpt-4o-mini",
+            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            gemini_model=os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash",
+            libretranslate_url=os.getenv("LIBRETRANSLATE_URL", "").strip().rstrip("/"),
+            libretranslate_api_key=os.getenv("LIBRETRANSLATE_API_KEY", "").strip(),
+            subtitle_cache_dir=os.getenv("SUBTITLE_CACHE_DIR", "").strip(),
         )

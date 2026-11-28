@@ -751,7 +751,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v34",
+            "Версия: v36",
         ]:
             self.assertIn(token, html_doc)
 
@@ -788,7 +788,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v34", html_doc)
+        self.assertIn("Версия: v36", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -838,7 +838,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v34",
+            "Версия: v36",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -922,7 +922,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v34"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v36"]:
             self.assertIn(marker, html_doc)
 
 
@@ -971,7 +971,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v34", html_doc)
+        self.assertIn("Версия: v36", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1051,4 +1051,207 @@ class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
         self.assertIn("albumDownloads", html)
         self.assertIn("albumShares", html)
         self.assertIn("uploadVideoModal", html)
-        self.assertIn("Версия: v34", html)
+        self.assertIn("Версия: v36", html)
+
+
+class TestV35YouTubePlayerAndModes(unittest.TestCase):
+    def test_media_item_quality_variants_and_subtitles_roundtrip(self) -> None:
+        item = MediaItem(
+            file_id="vid_orig",
+            file_unique_id="u_vid_1",
+            mime_type="video/mp4",
+            media_type="video",
+            width=1280,
+            height=720,
+            quality_variants=[
+                {"label": "720p", "height": 720, "file_id": "vid_720", "mime_type": "video/mp4", "is_default": True},
+                {"label": "360p", "height": 360, "file_id": "vid_360", "mime_type": "video/mp4", "is_default": False},
+            ],
+            subtitles=[
+                {
+                    "id": "orig_en",
+                    "lang": "en",
+                    "label": "English",
+                    "source": "original",
+                    "vtt_text": "WEBVTT\n\n00:00:00.500 --> 00:00:02.500\nHello world\n",
+                }
+            ],
+        )
+        restored = MediaItem.from_dict(item.to_dict())
+        self.assertEqual(restored.width, 1280)
+        self.assertEqual(restored.height, 720)
+        self.assertEqual(len(restored.quality_variants), 2)
+        self.assertEqual(restored.quality_variants[0]["label"], "720p")
+        self.assertEqual(len(restored.subtitles), 1)
+        self.assertEqual(restored.subtitles[0]["lang"], "en")
+
+    def test_subtitle_service_vtt_cache_and_honest_unconfigured_state(self) -> None:
+        import tempfile
+        from bot.services.subtitles import SubtitleService, format_vtt, parse_vtt
+
+        sample_vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.250\nWelcome to FrankPhoto\n\n00:00:04.000 --> 00:00:06.500\nEnjoy your video\n"
+        cues = parse_vtt(sample_vtt)
+        self.assertEqual(len(cues), 2)
+        self.assertAlmostEqual(cues[0].start, 1.0)
+        self.assertAlmostEqual(cues[0].end, 3.25)
+        self.assertEqual(cues[0].text, "Welcome to FrankPhoto")
+        rebuilt = format_vtt(cues)
+        self.assertIn("00:00:01.000 --> 00:00:03.250", rebuilt)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svc_unconf = SubtitleService(cache_dir=tmpdir, builtin_translate_enabled=False)
+            prov = svc_unconf.get_provider_status()
+            self.assertFalse(prov["asr_configured"])
+            self.assertFalse(prov["translate_configured"])
+            self.assertTrue(prov["text_only"])
+            self.assertFalse(prov["dubbing_enabled"])
+
+            item_no_sub = MediaItem(file_id="f1", file_unique_id="u_nosub", mime_type="video/mp4", media_type="video")
+            async def _run_unconf():
+                async def _never_fetch():
+                    return None
+                return svc_unconf.request_subtitles(
+                    album_code="ALB1",
+                    media_idx=0,
+                    media_item=item_no_sub,
+                    fetch_media_coro_factory=_never_fetch,
+                    mode="translate",
+                    source_lang="auto",
+                    target_lang="ru",
+                )
+            job_unconf = asyncio.run(_run_unconf())
+            self.assertEqual(job_unconf.status, "provider_unconfigured")
+            self.assertEqual(job_unconf.code, "asr_not_configured")
+
+            # Now test real translation flow with mocked provider + disk cache hit
+            svc = SubtitleService(openai_api_key="test-key", cache_dir=tmpdir)
+            call_counter = {"count": 0}
+            def _fake_openai_translate(texts, src_lang, tgt_lang):
+                call_counter["count"] += 1
+                return [f"RU:{t}" for t in texts]
+            svc._translate_batch_openai = _fake_openai_translate  # type: ignore[method-assign]
+
+            item_with_sub = MediaItem(
+                file_id="f2",
+                file_unique_id="u_withsub",
+                mime_type="video/mp4",
+                media_type="video",
+                subtitles=[
+                    {"id": "orig_en", "lang": "en", "label": "English", "source": "original", "vtt_text": sample_vtt}
+                ],
+            )
+            async def _run_translate_twice():
+                async def _never_fetch():
+                    return None
+                j1 = svc.request_subtitles(
+                    album_code="ALB2",
+                    media_idx=0,
+                    media_item=item_with_sub,
+                    fetch_media_coro_factory=_never_fetch,
+                    mode="translate",
+                    source_lang="en",
+                    target_lang="ru",
+                )
+                await asyncio.sleep(0.05)
+                j2 = svc.request_subtitles(
+                    album_code="ALB2",
+                    media_idx=0,
+                    media_item=item_with_sub,
+                    fetch_media_coro_factory=_never_fetch,
+                    mode="translate",
+                    source_lang="en",
+                    target_lang="ru",
+                )
+                return j1, j2
+
+            j1, j2 = asyncio.run(_run_translate_twice())
+            self.assertEqual(j1.status, "ready")
+            self.assertEqual(j2.status, "ready")
+            self.assertEqual(call_counter["count"], 1)  # Second call hit cache!
+            tr = svc.get_track_vtt("ALB2", 0, item_with_sub, j1.track_id)
+            self.assertIsNotNone(tr)
+            assert tr is not None
+            self.assertIn("00:00:01.000 --> 00:00:03.250", tr.vtt_text)
+            self.assertIn("RU:Welcome to FrankPhoto", tr.vtt_text)
+
+    def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
+        from bot.web.miniapp import render_miniapp_html
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v36", html)
+        self.assertIn("landscape-video-fs", html)
+        self.assertIn("handleOrientationChange", html)
+        self.assertIn("attachVideoPlayersTo", html)
+        self.assertIn("animateStageSlide", html)
+        # Normal album track must NOT have vertical swipe scroll handler attached
+        self.assertNotIn('bindVerticalTrackScroll($("stageTrack"))', html)
+        self.assertIn('bindVerticalTrackScroll($("lightboxTrack"))', html)
+        # YouTube-grade settings & text-only AI subtitle translation
+        self.assertIn("videoSettingsSheet", html)
+        self.assertIn("ИИ-перевод субтитров", html)
+        self.assertIn("VIDEO_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]", html)
+        self.assertIn("parseWebVtt", html)
+        # Strictly zero AI voice / TTS dubbing
+        self.assertNotIn("speechSynthesis", html)
+
+    def test_v36_own_subtitle_service_builtin_translator_and_srt_upload(self) -> None:
+        import tempfile
+        from bot.services.subtitles import SubtitleService
+        from bot.web.miniapp import render_miniapp_html
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svc = SubtitleService(cache_dir=tmpdir)
+            prov = svc.get_provider_status()
+            self.assertTrue(prov["translate_configured"])
+            self.assertEqual(prov["translate_provider"], "frankphoto_builtin")
+            self.assertTrue(prov["upload_supported"])
+            self.assertTrue(prov["text_only"])
+            self.assertFalse(prov["dubbing_enabled"])
+
+            # Own Whisper microservice routing
+            svc_own = SubtitleService(subtitle_service_url="https://subs.example.com", cache_dir=tmpdir)
+            self.assertTrue(svc_own.get_provider_status()["asr_configured"])
+            self.assertEqual(svc_own.get_provider_status()["asr_provider"], "frankphoto_service")
+
+            # Upload SRT -> auto-normalized to WebVTT and cached
+            srt_sample = "1\n00:00:00,500 --> 00:00:02,500\nHello from SRT\n\n2\n00:00:03,000 --> 00:00:05,000\nSecond line\n"
+            item = MediaItem(file_id="f_srt", file_unique_id="u_srt", mime_type="video/mp4", media_type="video")
+            tr = svc.save_uploaded_track(
+                album_code="ALBSRT",
+                media_idx=0,
+                media_item=item,
+                raw_text=srt_sample,
+                lang="en",
+                label="English SRT",
+            )
+            self.assertIn("WEBVTT", tr.vtt_text)
+            self.assertIn("00:00:00.500 --> 00:00:02.500", tr.vtt_text)
+            self.assertIn("Hello from SRT", tr.vtt_text)
+
+            # Built-in translator preserves timestamps 1-to-1 (mocking network call)
+            svc._translate_single_gtx = lambda text, sl, tl: text.replace("Hello from SRT", "Привет из SRT").replace("Second line", "Вторая строка")  # type: ignore[method-assign]
+            async def _run_builtin():
+                async def _never():
+                    return None
+                j = svc.request_subtitles(
+                    album_code="ALBSRT",
+                    media_idx=0,
+                    media_item=item,
+                    fetch_media_coro_factory=_never,
+                    mode="translate",
+                    source_lang="en",
+                    target_lang="ru",
+                )
+                await asyncio.sleep(0.05)
+                return j
+            job = asyncio.run(_run_builtin())
+            self.assertEqual(job.status, "ready")
+            tr_ru = svc.get_track_vtt("ALBSRT", 0, item, job.track_id)
+            self.assertIsNotNone(tr_ru)
+            assert tr_ru is not None
+            self.assertIn("Привет из SRT", tr_ru.vtt_text)
+            self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v36", html)
+        self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
+        self.assertIn("/subtitles/upload", html)

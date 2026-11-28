@@ -2696,6 +2696,378 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       font-weight: 600;
       margin: 0 0 10px;
     }}
+
+    /* ===== v35: Режимы альбома, авто-ориентация видео и плеер уровня YouTube ===== */
+    /* Обычный режим альбома: свайпы отключены, только стрелки и горизонтальная анимация */
+    #stageTrack.carousel-track {{
+      display: block !important;
+      position: relative !important;
+      width: 100% !important;
+      height: 100% !important;
+      overflow: hidden !important;
+      scroll-snap-type: none !important;
+      overscroll-behavior: auto !important;
+      touch-action: pan-y !important;
+    }}
+    #stageTrack .carousel-slide {{
+      position: absolute !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      min-height: 100% !important;
+      scroll-snap-align: none !important;
+      scroll-snap-stop: normal !important;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate3d(100%, 0, 0);
+      will-change: transform;
+      z-index: 0;
+    }}
+    #stageTrack .carousel-slide.is-active {{
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0);
+      z-index: 2;
+    }}
+    #stageTrack .carousel-slide.is-leaving {{
+      opacity: 1;
+      pointer-events: none;
+      z-index: 1;
+    }}
+    #stageTrack .carousel-slide.is-animating {{
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+
+    /* Полноэкранный режим альбома: изолированный вертикальный свайп внутри текущего альбома */
+    #lightboxTrack.carousel-track {{
+      display: flex !important;
+      flex-direction: column !important;
+      width: 100% !important;
+      height: 100% !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+      scroll-snap-type: y mandatory !important;
+      overscroll-behavior-y: contain !important;
+      touch-action: pan-y !important;
+    }}
+    #lightboxTrack .carousel-slide {{
+      position: relative !important;
+      flex: 0 0 100% !important;
+      width: 100% !important;
+      height: 100% !important;
+      min-height: 100dvh !important;
+      max-height: 100dvh !important;
+      scroll-snap-align: start !important;
+      scroll-snap-stop: always !important;
+      background: #000 !important;
+    }}
+    #lightbox .fp-video-wrap {{
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100vw !important;
+      max-height: 100dvh !important;
+    }}
+    #lightbox .fp-video-wrap video {{
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100vw !important;
+      max-height: 100dvh !important;
+      object-fit: contain !important;
+    }}
+
+    /* Горизонтальный полноэкранный режим видео (как на YouTube) */
+    body.landscape-video-fs .app-header,
+    body.landscape-video-fs .bottom-nav,
+    body.landscape-video-fs .toast {{
+      opacity: 0;
+      pointer-events: none;
+    }}
+    body.landscape-video-fs #lightbox {{
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: 100dvh !important;
+      padding: 0 !important;
+      background: #000 !important;
+      z-index: 260 !important;
+    }}
+    body.landscape-video-fs #lightboxTrack.carousel-track {{
+      overflow-y: hidden !important;
+      touch-action: none !important;
+    }}
+    body.landscape-video-fs #lightbox .lightbox-counter {{
+      display: none !important;
+    }}
+    body.landscape-video-fs #lightbox .fp-video-bar {{
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(10px, env(safe-area-inset-bottom));
+    }}
+    body.landscape-video-fs #lightbox .fs-toggle-btn {{
+      top: max(10px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+    }}
+
+    /* Субтитры поверх видео (синхронизированы с currentTime) */
+    .fp-sub-overlay {{
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 58px;
+      z-index: 7;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      padding: 0 8px;
+    }}
+    .fp-sub-cue {{
+      display: none;
+      max-width: 92%;
+      text-align: center;
+      color: #ffffff;
+      font-weight: 500;
+      line-height: 1.35;
+      padding: 4px 10px;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+    }}
+    .fp-sub-cue.visible {{
+      display: inline-block;
+    }}
+    .fp-sub-status-pill {{
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(14, 14, 18, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      font-size: 11.5px;
+      pointer-events: none;
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+      max-width: 82%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }}
+    .fp-sub-status-pill.visible {{
+      display: inline-flex;
+    }}
+    .fp-video-btn.has-badge {{
+      position: relative;
+    }}
+    .fp-video-btn.has-badge::after {{
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #ef4444;
+    }}
+
+    /* Панель настроек видеоплеера (в стиле YouTube) */
+    .yt-sheet-backdrop {{
+      position: fixed;
+      inset: 0;
+      z-index: 340;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.56);
+      backdrop-filter: blur(4px);
+      padding: 12px;
+    }}
+    .yt-sheet-backdrop.open {{
+      display: flex;
+    }}
+    .yt-sheet-card {{
+      width: 100%;
+      max-width: 460px;
+      max-height: 82dvh;
+      overflow-y: auto;
+      background: #141418;
+      color: #f4f4f6;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 10px 0 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+    }}
+    @media (orientation: landscape) {{
+      .yt-sheet-backdrop {{
+        align-items: center;
+        justify-content: flex-end;
+        padding: 12px max(14px, env(safe-area-inset-right));
+      }}
+      .yt-sheet-card {{
+        max-width: 360px;
+        max-height: 88dvh;
+      }}
+    }}
+    .yt-sheet-head {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 14px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }}
+    .yt-sheet-title {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: #fff;
+    }}
+    .yt-sheet-back {{
+      background: transparent;
+      border: none;
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      cursor: pointer;
+      padding: 0;
+    }}
+    .yt-sheet-row {{
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 16px;
+      background: transparent;
+      border: none;
+      color: #f4f4f6;
+      font-size: 14px;
+      text-align: left;
+      cursor: pointer;
+    }}
+    .yt-sheet-row:hover,
+    .yt-sheet-row:active {{
+      background: rgba(255, 255, 255, 0.08);
+    }}
+    .yt-sheet-row-sub {{
+      font-size: 12.5px;
+      color: rgba(255, 255, 255, 0.65);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }}
+    .yt-sheet-note {{
+      margin: 8px 16px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 12.5px;
+      line-height: 1.4;
+      color: rgba(255, 255, 255, 0.82);
+    }}
+    .yt-sheet-note.warn {{
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.09);
+      color: #fde68a;
+    }}
+    .yt-sheet-note.err {{
+      border-color: rgba(248, 113, 113, 0.38);
+      background: rgba(248, 113, 113, 0.1);
+      color: #fecaca;
+    }}
+    .yt-sheet-note.ok {{
+      border-color: rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.1);
+      color: #a7f3d0;
+    }}
+    .yt-sheet-field {{
+      padding: 8px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .yt-sheet-field label {{
+      font-size: 12.5px;
+      color: rgba(255, 255, 255, 0.72);
+    }}
+    .yt-sheet-select {{
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #1f1f26;
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 13.5px;
+    }}
+    .yt-sheet-pills {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }}
+    .yt-pill {{
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff;
+      font-size: 12.5px;
+      cursor: pointer;
+    }}
+    .yt-pill.active {{
+      background: #ffffff;
+      color: #0b0b0e;
+      border-color: #ffffff;
+      font-weight: 600;
+    }}
+    .yt-toggle-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+    }}
+    .yt-switch {{
+      position: relative;
+      width: 42px;
+      height: 24px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background 0.16s ease;
+    }}
+    .yt-switch.on {{
+      background: #22c55e;
+    }}
+    .yt-switch::after {{
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.16s ease;
+    }}
+    .yt-switch.on::after {{
+      transform: translateX(18px);
+    }}
   </style>
 </head>
 <body>
@@ -2960,7 +3332,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v34</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v36</div>
       </div>
     </section>
 
@@ -3069,6 +3441,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
     <div id="lightboxTrack" class="carousel-track"></div>
     <button id="lightboxNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
+  </div>
+
+  <!-- Меню настроек видеоплеера уровня YouTube (качество, скорость, субтитры, ИИ-перевод текста) -->
+  <div id="videoSettingsSheet" class="yt-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Настройки видео">
+    <div class="yt-sheet-card" id="videoSettingsCard"></div>
   </div>
 
     <!-- Модальное окно уведомлений -->
@@ -3618,9 +3995,489 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return `${{m}}:${{r < 10 ? "0" : ""}}${{r}}`;
       }}
 
-      function buildCustomVideoPlayer(item, idx, canDownload) {{
+      const VIDEO_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+      const SUB_LANGS = [
+        {{ code: "ru", name: "Русский" }},
+        {{ code: "en", name: "English" }},
+        {{ code: "uk", name: "Українська" }},
+        {{ code: "es", name: "Español" }},
+        {{ code: "de", name: "Deutsch" }},
+        {{ code: "fr", name: "Français" }},
+        {{ code: "ja", name: "日本語" }},
+        {{ code: "ko", name: "한국어" }},
+        {{ code: "zh", name: "中文" }},
+        {{ code: "tr", name: "Türkçe" }},
+        {{ code: "pt", name: "Português" }},
+        {{ code: "it", name: "Italiano" }},
+        {{ code: "pl", name: "Polski" }},
+      ];
+
+      function getVideoSpeedPref() {{
+        try {{
+          const v = Number(localStorage.getItem("fp_video_speed"));
+          return VIDEO_SPEEDS.includes(v) ? v : 1;
+        }} catch (_) {{ return 1; }}
+      }}
+      function setVideoSpeedPref(rate) {{
+        try {{ localStorage.setItem("fp_video_speed", String(rate)); }} catch (_) {{}}
+      }}
+      function getSubStylePref() {{
+        const def = {{ size: "md", bg: "black", opacity: 0.72 }};
+        try {{
+          const raw = JSON.parse(localStorage.getItem("fp_sub_style") || "null");
+          if (raw && typeof raw === "object") {{
+            return {{
+              size: ["sm", "md", "lg", "xl"].includes(raw.size) ? raw.size : def.size,
+              bg: ["black", "slate", "none"].includes(raw.bg) ? raw.bg : def.bg,
+              opacity: Number.isFinite(Number(raw.opacity)) ? Math.max(0, Math.min(1, Number(raw.opacity))) : def.opacity,
+            }};
+          }}
+        }} catch (_) {{}}
+        return def;
+      }}
+      function setSubStylePref(styleObj) {{
+        try {{ localStorage.setItem("fp_sub_style", JSON.stringify(styleObj)); }} catch (_) {{}}
+      }}
+      function getAiSubPrefs() {{
+        const def = {{ enabled: false, showMode: "translated", sourceLang: "auto", targetLang: "ru" }};
+        try {{
+          const raw = JSON.parse(localStorage.getItem("fp_ai_sub_prefs") || "null");
+          if (raw && typeof raw === "object") {{
+            return {{
+              enabled: Boolean(raw.enabled),
+              showMode: raw.showMode === "original" ? "original" : "translated",
+              sourceLang: typeof raw.sourceLang === "string" ? raw.sourceLang : "auto",
+              targetLang: typeof raw.targetLang === "string" ? raw.targetLang : "ru",
+            }};
+          }}
+        }} catch (_) {{}}
+        return def;
+      }}
+      function setAiSubPrefs(prefs) {{
+        try {{ localStorage.setItem("fp_ai_sub_prefs", JSON.stringify(prefs)); }} catch (_) {{}}
+      }}
+      function langNameByCode(code) {{
+        if (code === "auto") return "Автоопределение";
+        const found = SUB_LANGS.find((l) => l.code === code);
+        return found ? found.name : String(code || "").toUpperCase();
+      }}
+      function parseVttTime(raw) {{
+        const m = String(raw || "").trim().match(/(?:(\\d{{1,2}}):)?(\\d{{2}}):(\\d{{2}})[.,](\\d{{3}})/);
+        if (!m) return null;
+        return (Number(m[1] || 0) * 3600) + (Number(m[2]) * 60) + Number(m[3]) + (Number(m[4]) / 1000);
+      }}
+      function parseWebVtt(vttText) {{
+        if (!vttText) return [];
+        const normalized = String(vttText).replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n").replace(/^\\uFEFF/, "");
+        const blocks = normalized.split(/\\n\\s*\\n/);
+        const cues = [];
+        for (const block of blocks) {{
+          const lines = block.split("\\n").map((l) => l.trim()).filter(Boolean);
+          if (!lines.length || /^WEBVTT/i.test(lines[0]) || /^NOTE/i.test(lines[0])) continue;
+          const timeIdx = lines.findIndex((l) => l.includes("-->"));
+          if (timeIdx < 0) continue;
+          const parts = lines[timeIdx].split("-->");
+          if (parts.length < 2) continue;
+          const start = parseVttTime(parts[0]);
+          const end = parseVttTime(parts[1].trim().split(/\\s+/)[0]);
+          if (start === null || end === null) continue;
+          const txt = lines.slice(timeIdx + 1).join("\\n").trim();
+          if (txt) cues.push({{ start, end: Math.max(end, start + 0.1), text: txt }});
+        }}
+        return cues;
+      }}
+
+      let activeSettingsCtrl = null;
+      let activeSettingsView = "main";
+
+      function closeVideoSettingsSheet() {{
+        $("videoSettingsSheet").classList.remove("open");
+        activeSettingsCtrl = null;
+        activeSettingsView = "main";
+      }}
+      $("videoSettingsSheet").addEventListener("click", (e) => {{
+        if (e.target === $("videoSettingsSheet")) closeVideoSettingsSheet();
+      }});
+
+      function openVideoSettingsSheet(ctrl, initialView = "main") {{
+        activeSettingsCtrl = ctrl;
+        activeSettingsView = initialView;
+        $("videoSettingsSheet").classList.add("open");
+        renderVideoSettingsSheet();
+        if (ctrl && typeof ctrl.fetchSubtitlesMeta === "function") {{
+          ctrl.fetchSubtitlesMeta().then(() => {{
+            if (activeSettingsCtrl === ctrl) renderVideoSettingsSheet();
+          }}).catch(() => {{}});
+        }}
+      }}
+
+      function renderVideoSettingsSheet() {{
+        const card = $("videoSettingsCard");
+        const ctrl = activeSettingsCtrl;
+        if (!card || !ctrl) return;
+        card.innerHTML = "";
+
+        const head = document.createElement("div");
+        head.className = "yt-sheet-head";
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "yt-sheet-title";
+        if (activeSettingsView !== "main") {{
+          const backBtn = document.createElement("button");
+          backBtn.type = "button";
+          backBtn.className = "yt-sheet-back";
+          backBtn.innerHTML = iconSvg("arrow-left", "ic");
+          backBtn.addEventListener("click", () => {{ activeSettingsView = "main"; renderVideoSettingsSheet(); }});
+          titleWrap.appendChild(backBtn);
+        }}
+        const titleTxt = document.createElement("span");
+        const titles = {{
+          main: "Настройки видео",
+          quality: "Качество видео",
+          speed: "Скорость воспроизведения",
+          subtitles: "Субтитры",
+          ai_translate: "ИИ-перевод субтитров",
+        }};
+        titleTxt.textContent = titles[activeSettingsView] || "Настройки видео";
+        titleWrap.appendChild(titleTxt);
+
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "yt-sheet-back";
+        closeBtn.innerHTML = iconSvg("close", "ic");
+        closeBtn.addEventListener("click", closeVideoSettingsSheet);
+        head.appendChild(titleWrap);
+        head.appendChild(closeBtn);
+        card.appendChild(head);
+
+        if (activeSettingsView === "main") {{
+          const rows = [
+            {{ label: "Качество", val: ctrl.getQualitySummary(), view: "quality" }},
+            {{ label: "Скорость воспроизведения", val: `${{ctrl.getSpeed()}}x`, view: "speed" }},
+            {{ label: "Субтитры", val: ctrl.getSubtitlesSummary(), view: "subtitles" }},
+            {{ label: "ИИ-перевод субтитров", val: ctrl.getAiTranslateSummary(), view: "ai_translate" }},
+          ];
+          rows.forEach((r) => {{
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "yt-sheet-row";
+            btn.innerHTML = `<span>${{escapeHtml(r.label)}}</span><span class="yt-sheet-row-sub">${{escapeHtml(r.val)}} ${{iconSvg("arrow-right", "ic")}}</span>`;
+            btn.addEventListener("click", () => {{ activeSettingsView = r.view; renderVideoSettingsSheet(); }});
+            card.appendChild(btn);
+          }});
+          return;
+        }}
+
+        if (activeSettingsView === "quality") {{
+          const variants = ctrl.getRealQualityVariants();
+          if (!variants.length) {{
+            const detH = ctrl.getDetectedHeight();
+            const row = document.createElement("div");
+            row.className = "yt-sheet-row";
+            row.style.cursor = "default";
+            row.innerHTML = `<span>Оригинал${{detH ? ` (${{detH}}p)` : ""}}</span><span class="yt-sheet-row-sub">${{iconSvg("check", "ic")}}</span>`;
+            card.appendChild(row);
+            const note = document.createElement("div");
+            note.className = "yt-sheet-note";
+            note.textContent = "Это видео загружено в одном оригинальном качестве. Дополнительные варианты разрешения не созданы.";
+            card.appendChild(note);
+            return;
+          }}
+          const options = [{{ label: "auto", text: `Автоматическое (${{variants[0].label}})` }}].concat(
+            variants.map((qv) => ({{ label: qv.label, text: qv.label }}))
+          );
+          options.forEach((opt) => {{
+            const active = ctrl.selectedQuality === opt.label;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "yt-sheet-row";
+            btn.innerHTML = `<span>${{escapeHtml(opt.text)}}</span><span class="yt-sheet-row-sub">${{active ? iconSvg("check", "ic") : ""}}</span>`;
+            btn.addEventListener("click", () => {{
+              ctrl.switchQuality(opt.label);
+              renderVideoSettingsSheet();
+            }});
+            card.appendChild(btn);
+          }});
+          return;
+        }}
+
+        if (activeSettingsView === "speed") {{
+          const curSpeed = ctrl.getSpeed();
+          VIDEO_SPEEDS.forEach((sp) => {{
+            const active = Math.abs(curSpeed - sp) < 0.01;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "yt-sheet-row";
+            btn.innerHTML = `<span>${{sp === 1 ? "1x (обычная)" : `${{sp}}x`}}</span><span class="yt-sheet-row-sub">${{active ? iconSvg("check", "ic") : ""}}</span>`;
+            btn.addEventListener("click", () => {{
+              ctrl.setSpeed(sp);
+              renderVideoSettingsSheet();
+            }});
+            card.appendChild(btn);
+          }});
+          return;
+        }}
+
+        if (activeSettingsView === "subtitles") {{
+          const offBtn = document.createElement("button");
+          offBtn.type = "button";
+          offBtn.className = "yt-sheet-row";
+          const isOff = !ctrl.activeTrackId;
+          offBtn.innerHTML = `<span>Выключить субтитры</span><span class="yt-sheet-row-sub">${{isOff ? iconSvg("check", "ic") : ""}}</span>`;
+          offBtn.addEventListener("click", () => {{
+            ctrl.disableSubtitles();
+            renderVideoSettingsSheet();
+          }});
+          card.appendChild(offBtn);
+
+          const tracks = ctrl.availableTracks || [];
+          if (tracks.length) {{
+            tracks.forEach((tr) => {{
+              const active = ctrl.activeTrackId === tr.id;
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "yt-sheet-row";
+              const tag = tr.source === "ai_translated" ? "ИИ-перевод" : (tr.source === "auto" ? "Авто" : "Оригинал");
+              btn.innerHTML = `<span>${{escapeHtml(tr.label || langNameByCode(tr.lang))}}</span><span class="yt-sheet-row-sub">${{escapeHtml(tag)}} ${{active ? iconSvg("check", "ic") : ""}}</span>`;
+              btn.addEventListener("click", () => {{
+                ctrl.selectSubtitleTrack(tr);
+                renderVideoSettingsSheet();
+              }});
+              card.appendChild(btn);
+            }});
+          }} else {{
+            const emptyNote = document.createElement("div");
+            emptyNote.className = "yt-sheet-note";
+            emptyNote.textContent = "Для этого видео пока нет готовых субтитров.";
+            card.appendChild(emptyNote);
+          }}
+
+          const uploadInput = document.createElement("input");
+          uploadInput.type = "file";
+          uploadInput.accept = ".vtt,.srt,text/vtt,text/plain";
+          uploadInput.style.display = "none";
+          uploadInput.addEventListener("change", async () => {{
+            const f = uploadInput.files && uploadInput.files[0];
+            uploadInput.value = "";
+            if (!f) return;
+            try {{
+              const rawText = await f.text();
+              await ctrl.uploadSubtitleFile(rawText, ctrl.aiPrefs.sourceLang === "auto" ? "en" : ctrl.aiPrefs.sourceLang, f.name.replace(/\.(vtt|srt)$/i, ""));
+              renderVideoSettingsSheet();
+            }} catch (err) {{
+              showToast((err && err.message) || "Ошибка загрузки субтитров");
+            }}
+          }});
+          card.appendChild(uploadInput);
+
+          const upBtn = document.createElement("button");
+          upBtn.type = "button";
+          upBtn.className = "yt-sheet-row";
+          upBtn.innerHTML = `<span>Загрузить субтитры (.vtt / .srt)</span><span class="yt-sheet-row-sub">${{iconSvg("upload", "ic")}}</span>`;
+          upBtn.addEventListener("click", () => uploadInput.click());
+          card.appendChild(upBtn);
+
+          const prov = ctrl.providerStatus;
+          if (prov && prov.asr_configured) {{
+            const genBtn = document.createElement("button");
+            genBtn.type = "button";
+            genBtn.className = "yt-sheet-row";
+            genBtn.innerHTML = `<span>Создать автоматические субтитры</span><span class="yt-sheet-row-sub">${{ctrl.subJobStatus === "processing" ? "Обработка…" : iconSvg("arrow-right", "ic")}}</span>`;
+            genBtn.addEventListener("click", () => {{
+              ctrl.requestSubtitles("original");
+              renderVideoSettingsSheet();
+            }});
+            card.appendChild(genBtn);
+          }} else {{
+            const provNote = document.createElement("div");
+            provNote.className = "yt-sheet-note";
+            provNote.textContent = "Для автораспознавания речи из видео подключите свой бесплатный сервис из папки subtitle_service/ (FRANKPHOTO_SUBTITLE_SERVICE_URL) или загрузите файл .vtt/.srt выше.";
+            card.appendChild(provNote);
+          }}
+          if (ctrl.subStatusMessage) {{
+            const stNote = document.createElement("div");
+            stNote.className = `yt-sheet-note ${{ctrl.subJobStatus === "error" ? "err" : (ctrl.subJobStatus === "provider_unconfigured" ? "warn" : "ok")}}`;
+            stNote.textContent = ctrl.subStatusMessage;
+            card.appendChild(stNote);
+          }}
+          return;
+        }}
+
+        if (activeSettingsView === "ai_translate") {{
+          const prefs = ctrl.aiPrefs;
+          const style = ctrl.subStyle;
+          const prov = ctrl.providerStatus;
+
+          const info = document.createElement("div");
+          info.className = "yt-sheet-note";
+          info.textContent = "Только текстовые субтитры поверх видео. Оригинальный звук не изменяется и не озвучивается.";
+          card.appendChild(info);
+
+          const toggleRow = document.createElement("div");
+          toggleRow.className = "yt-toggle-row";
+          toggleRow.innerHTML = `<span>Включить ИИ-перевод субтитров</span>`;
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.className = `yt-switch ${{prefs.enabled ? "on" : ""}}`;
+          sw.setAttribute("aria-pressed", prefs.enabled ? "true" : "false");
+          sw.addEventListener("click", () => {{
+            ctrl.toggleAiTranslate(!prefs.enabled);
+            renderVideoSettingsSheet();
+          }});
+          toggleRow.appendChild(sw);
+          card.appendChild(toggleRow);
+
+          if (prov && prov.translate_configured) {{
+            const okBadge = document.createElement("div");
+            okBadge.className = "yt-sheet-note ok";
+            okBadge.textContent = prov.translate_provider === "frankphoto_builtin"
+              ? "Встроенный сервис перевода FrankPhoto активен (работает без API-ключей)."
+              : `Активный сервис перевода: ${{prov.translate_provider}}.`;
+            card.appendChild(okBadge);
+          }} else if (prov && !prov.translate_configured) {{
+            const warn = document.createElement("div");
+            warn.className = "yt-sheet-note warn";
+            warn.textContent = "Перевод субтитров отключён в настройках сервера.";
+            card.appendChild(warn);
+          }}
+
+          const modeField = document.createElement("div");
+          modeField.className = "yt-sheet-field";
+          modeField.innerHTML = `<label>Отображаемый текст</label>`;
+          const modePills = document.createElement("div");
+          modePills.className = "yt-sheet-pills";
+          [
+            {{ id: "translated", label: "Переведённые субтитры" }},
+            {{ id: "original", label: "Оригинальные субтитры" }},
+          ].forEach((m) => {{
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `yt-pill ${{prefs.showMode === m.id ? "active" : ""}}`;
+            b.textContent = m.label;
+            b.addEventListener("click", () => {{
+              ctrl.setAiShowMode(m.id);
+              renderVideoSettingsSheet();
+            }});
+            modePills.appendChild(b);
+          }});
+          modeField.appendChild(modePills);
+          card.appendChild(modeField);
+
+          const tgtField = document.createElement("div");
+          tgtField.className = "yt-sheet-field";
+          tgtField.innerHTML = `<label>Язык перевода</label>`;
+          const tgtSel = document.createElement("select");
+          tgtSel.className = "yt-sheet-select";
+          SUB_LANGS.forEach((l) => {{
+            const opt = document.createElement("option");
+            opt.value = l.code;
+            opt.textContent = l.name;
+            if (l.code === prefs.targetLang) opt.selected = true;
+            tgtSel.appendChild(opt);
+          }});
+          tgtSel.addEventListener("change", () => {{
+            ctrl.updateAiLangs(prefs.sourceLang, tgtSel.value);
+            renderVideoSettingsSheet();
+          }});
+          tgtField.appendChild(tgtSel);
+          card.appendChild(tgtField);
+
+          const srcField = document.createElement("div");
+          srcField.className = "yt-sheet-field";
+          srcField.innerHTML = `<label>Язык оригинальной речи</label>`;
+          const srcSel = document.createElement("select");
+          srcSel.className = "yt-sheet-select";
+          const autoOpt = document.createElement("option");
+          autoOpt.value = "auto";
+          autoOpt.textContent = "Автоопределение";
+          if (prefs.sourceLang === "auto") autoOpt.selected = true;
+          srcSel.appendChild(autoOpt);
+          SUB_LANGS.forEach((l) => {{
+            const opt = document.createElement("option");
+            opt.value = l.code;
+            opt.textContent = l.name;
+            if (l.code === prefs.sourceLang) opt.selected = true;
+            srcSel.appendChild(opt);
+          }});
+          srcSel.addEventListener("change", () => {{
+            ctrl.updateAiLangs(srcSel.value, prefs.targetLang);
+            renderVideoSettingsSheet();
+          }});
+          srcField.appendChild(srcSel);
+          card.appendChild(srcField);
+
+          const sizeField = document.createElement("div");
+          sizeField.className = "yt-sheet-field";
+          sizeField.innerHTML = `<label>Размер текста субтитров</label>`;
+          const sizePills = document.createElement("div");
+          sizePills.className = "yt-sheet-pills";
+          [
+            {{ id: "sm", label: "Мелкий" }},
+            {{ id: "md", label: "Средний" }},
+            {{ id: "lg", label: "Крупный" }},
+            {{ id: "xl", label: "Очень крупный" }},
+          ].forEach((sz) => {{
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `yt-pill ${{style.size === sz.id ? "active" : ""}}`;
+            b.textContent = sz.label;
+            b.addEventListener("click", () => {{
+              ctrl.updateSubStyle({{ ...style, size: sz.id }});
+              renderVideoSettingsSheet();
+            }});
+            sizePills.appendChild(b);
+          }});
+          sizeField.appendChild(sizePills);
+          card.appendChild(sizeField);
+
+          const bgField = document.createElement("div");
+          bgField.className = "yt-sheet-field";
+          bgField.innerHTML = `<label>Фон субтитров и прозрачность (${{Math.round(style.opacity * 100)}}%)</label>`;
+          const bgPills = document.createElement("div");
+          bgPills.className = "yt-sheet-pills";
+          [
+            {{ id: "black", label: "Чёрный" }},
+            {{ id: "slate", label: "Тёмно-серый" }},
+            {{ id: "none", label: "Без фона" }},
+          ].forEach((bg) => {{
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `yt-pill ${{style.bg === bg.id ? "active" : ""}}`;
+            b.textContent = bg.label;
+            b.addEventListener("click", () => {{
+              ctrl.updateSubStyle({{ ...style, bg: bg.id }});
+              renderVideoSettingsSheet();
+            }});
+            bgPills.appendChild(b);
+          }});
+          bgField.appendChild(bgPills);
+          const opRange = document.createElement("input");
+          opRange.type = "range";
+          opRange.min = "0";
+          opRange.max = "100";
+          opRange.value = String(Math.round(style.opacity * 100));
+          opRange.style.width = "100%";
+          opRange.style.marginTop = "4px";
+          opRange.addEventListener("input", () => {{
+            const nextOp = Number(opRange.value) / 100;
+            ctrl.updateSubStyle({{ ...ctrl.subStyle, opacity: nextOp }});
+            bgField.querySelector("label").textContent = `Фон субтитров и прозрачность (${{Math.round(nextOp * 100)}}%)`;
+          }});
+          bgField.appendChild(opRange);
+          card.appendChild(bgField);
+
+          if (ctrl.subStatusMessage) {{
+            const stNote = document.createElement("div");
+            stNote.className = `yt-sheet-note ${{ctrl.subJobStatus === "error" ? "err" : (ctrl.subJobStatus === "provider_unconfigured" ? "warn" : "ok")}}`;
+            stNote.textContent = ctrl.subStatusMessage;
+            card.appendChild(stNote);
+          }}
+        }}
+      }}
+
+      function buildCustomVideoPlayer(item, idx, canDownload, albumCode = "") {{
         const wrap = document.createElement("div");
         wrap.className = "fp-video-wrap";
+        wrap.dataset.slideIdx = String(idx);
 
         const v = document.createElement("video");
         v.src = item.url;
@@ -3635,11 +4492,23 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         v.preload = "auto";
         v.muted = getVideoMutedPref();
         v.volume = 1.0;
+        v.playbackRate = getVideoSpeedPref();
         v.dataset.slideIdx = String(idx);
         if (!canDownload) {{
           v.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
         }}
         wrap.appendChild(v);
+
+        const subStatusPill = document.createElement("div");
+        subStatusPill.className = "fp-sub-status-pill";
+        wrap.appendChild(subStatusPill);
+
+        const subOverlay = document.createElement("div");
+        subOverlay.className = "fp-sub-overlay";
+        const subCueEl = document.createElement("span");
+        subCueEl.className = "fp-sub-cue";
+        subOverlay.appendChild(subCueEl);
+        wrap.appendChild(subOverlay);
 
         const centerBtn = document.createElement("button");
         centerBtn.type = "button";
@@ -3678,15 +4547,310 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         soundBtn.setAttribute("aria-label", initMuted ? "Включить звук" : "Выключить звук");
         soundBtn.innerHTML = iconSvg(initMuted ? "volume-off" : "volume-on", "ic");
 
+        const settingsBtn = document.createElement("button");
+        settingsBtn.type = "button";
+        settingsBtn.className = "fp-video-btn fp-video-settings-btn";
+        settingsBtn.setAttribute("aria-label", "Настройки видео");
+        settingsBtn.innerHTML = iconSvg("settings", "ic");
+
         bar.appendChild(playBtn);
         bar.appendChild(seek);
         bar.appendChild(timeEl);
         bar.appendChild(soundBtn);
+        bar.appendChild(settingsBtn);
         wrap.appendChild(bar);
 
         let seeking = false;
         let detectedNoAudio = false;
         let checkedNoAudio = false;
+        let pollTimer = null;
+
+        const mediaIndex = Number.isFinite(Number(item.index)) ? Number(item.index) : idx;
+        const allowedQualityOrder = ["1080p", "720p", "480p", "360p", "240p", "144p"];
+        const rawVariants = Array.isArray(item.quality_variants) ? item.quality_variants : [];
+        const realVariants = rawVariants
+          .filter((qv) => qv && qv.label && qv.url && allowedQualityOrder.includes(String(qv.label).toLowerCase()))
+          .sort((a, b) => allowedQualityOrder.indexOf(String(a.label).toLowerCase()) - allowedQualityOrder.indexOf(String(b.label).toLowerCase()));
+
+        const ctrl = {{
+          video: v,
+          wrap,
+          item,
+          albumCode,
+          mediaIndex,
+          selectedQuality: realVariants.length ? "auto" : "original",
+          availableTracks: Array.isArray(item.subtitles) ? [...item.subtitles] : [],
+          providerStatus: null,
+          activeTrackId: "",
+          activeTrackLabel: "",
+          originalTrackId: "",
+          translatedTrackId: "",
+          vttCache: new Map(),
+          activeCues: [],
+          subJobStatus: "",
+          subStatusMessage: "",
+          subStyle: getSubStylePref(),
+          aiPrefs: getAiSubPrefs(),
+
+          getRealQualityVariants() {{ return realVariants; }},
+          getDetectedHeight() {{
+            const h = Number(v.videoHeight || item.height || 0);
+            if (!h) return 0;
+            const std = [144, 240, 360, 480, 720, 1080];
+            let best = std[0];
+            for (const s of std) {{ if (Math.abs(s - h) < Math.abs(best - h)) best = s; }}
+            return best;
+          }},
+          getQualitySummary() {{
+            if (!realVariants.length) {{
+              const h = this.getDetectedHeight();
+              return h ? `Оригинал (${{h}}p)` : "Оригинал";
+            }}
+            if (this.selectedQuality === "auto") return `Авто (${{realVariants[0].label}})`;
+            return this.selectedQuality;
+          }},
+          switchQuality(nextLabel) {{
+            if (!realVariants.length) return;
+            this.selectedQuality = nextLabel;
+            const target = nextLabel === "auto"
+              ? (realVariants.find((q) => q.is_default) || realVariants[0])
+              : realVariants.find((q) => q.label === nextLabel);
+            if (!target || !target.url || v.currentSrc.endsWith(target.url)) return;
+            const wasPlaying = !v.paused && !v.ended;
+            const savedTime = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+            const savedRate = v.playbackRate || 1;
+            const savedMuted = v.muted;
+            const onReady = () => {{
+              v.removeEventListener("loadedmetadata", onReady);
+              try {{
+                if (savedTime > 0 && Number.isFinite(v.duration) && savedTime < v.duration) {{
+                  v.currentTime = savedTime;
+                }}
+                v.playbackRate = savedRate;
+                v.muted = savedMuted;
+              }} catch (_) {{}}
+              if (wasPlaying) v.play().catch(() => {{}});
+            }};
+            v.addEventListener("loadedmetadata", onReady);
+            v.src = target.url;
+            v.load();
+          }},
+          getSpeed() {{ return Number(v.playbackRate) || 1; }},
+          setSpeed(rate) {{
+            const r = VIDEO_SPEEDS.includes(Number(rate)) ? Number(rate) : 1;
+            v.playbackRate = r;
+            setVideoSpeedPref(r);
+            this.updateSubtitleOverlay();
+          }},
+          applySubStyle() {{
+            const sizes = {{ sm: "12px", md: "14.5px", lg: "17px", xl: "20px" }};
+            subCueEl.style.fontSize = sizes[this.subStyle.size] || "14.5px";
+            if (this.subStyle.bg === "none") {{
+              subCueEl.style.background = "transparent";
+            }} else if (this.subStyle.bg === "slate") {{
+              subCueEl.style.background = `rgba(30, 34, 42, ${{this.subStyle.opacity}})`;
+            }} else {{
+              subCueEl.style.background = `rgba(0, 0, 0, ${{this.subStyle.opacity}})`;
+            }}
+          }},
+          updateSubStyle(next) {{
+            this.subStyle = next;
+            setSubStylePref(next);
+            this.applySubStyle();
+          }},
+          setStatusPill(text) {{
+            if (text) {{
+              subStatusPill.textContent = text;
+              subStatusPill.classList.add("visible");
+            }} else {{
+              subStatusPill.textContent = "";
+              subStatusPill.classList.remove("visible");
+            }}
+          }},
+          getSubtitlesSummary() {{
+            if (!this.activeTrackId) return this.availableTracks.length ? "Выкл" : "Нет";
+            return this.activeTrackLabel || "Вкл";
+          }},
+          getAiTranslateSummary() {{
+            if (this.subJobStatus === "processing") return "Обработка…";
+            if (this.providerStatus && !this.providerStatus.translate_configured) return "Не подключён";
+            if (!this.aiPrefs.enabled) return "Выкл";
+            return this.aiPrefs.showMode === "original" ? "Оригинал" : langNameByCode(this.aiPrefs.targetLang);
+          }},
+          syncSettingsBadge() {{
+            settingsBtn.classList.toggle("has-badge", Boolean(this.activeTrackId || this.aiPrefs.enabled));
+          }},
+          updateSubtitleOverlay() {{
+            if (!this.activeTrackId || !this.activeCues.length) {{
+              subCueEl.textContent = "";
+              subCueEl.classList.remove("visible");
+              return;
+            }}
+            const t = Number(v.currentTime) || 0;
+            let hit = "";
+            for (let i = 0; i < this.activeCues.length; i++) {{
+              const c = this.activeCues[i];
+              if (t >= c.start && t <= c.end) {{
+                hit = hit ? `${{hit}}\\n${{c.text}}` : c.text;
+              }}
+            }}
+            if (hit) {{
+              subCueEl.textContent = hit;
+              subCueEl.classList.add("visible");
+            }} else {{
+              subCueEl.textContent = "";
+              subCueEl.classList.remove("visible");
+            }}
+          }},
+          disableSubtitles() {{
+            this.activeTrackId = "";
+            this.activeTrackLabel = "";
+            this.activeCues = [];
+            this.aiPrefs.enabled = false;
+            setAiSubPrefs(this.aiPrefs);
+            this.updateSubtitleOverlay();
+            this.syncSettingsBadge();
+          }},
+          async loadTrackCues(track) {{
+            if (!track || !track.url) return [];
+            if (this.vttCache.has(track.id)) return this.vttCache.get(track.id);
+            const resp = await fetch(track.url, {{ cache: "force-cache" }});
+            if (!resp.ok) throw new Error("Не удалось загрузить файл субтитров");
+            const vtt = await resp.text();
+            const cues = parseWebVtt(vtt);
+            this.vttCache.set(track.id, cues);
+            return cues;
+          }},
+          async selectSubtitleTrack(track) {{
+            try {{
+              const cues = await this.loadTrackCues(track);
+              this.activeTrackId = track.id;
+              this.activeTrackLabel = track.label || langNameByCode(track.lang);
+              this.activeCues = cues;
+              this.applySubStyle();
+              this.updateSubtitleOverlay();
+              this.syncSettingsBadge();
+            }} catch (err) {{
+              showToast((err && err.message) || "Ошибка загрузки субтитров");
+            }}
+          }},
+          async fetchSubtitlesMeta() {{
+            if (!albumCode) return;
+            const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles`);
+            if (res && Array.isArray(res.tracks)) this.availableTracks = res.tracks;
+            if (res && res.provider) this.providerStatus = res.provider;
+          }},
+          async uploadSubtitleFile(vttText, lang = "en", label = "") {{
+            if (!albumCode) return;
+            const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles/upload`, {{
+              method: "POST",
+              headers: {{ "Content-Type": "application/json" }},
+              body: JSON.stringify({{ vtt_text: vttText, lang, label }}),
+            }});
+            if (res && Array.isArray(res.tracks)) this.availableTracks = res.tracks;
+            if (res && res.provider) this.providerStatus = res.provider;
+            if (res && res.track) {{
+              this.originalTrackId = res.track.id;
+              await this.selectSubtitleTrack(res.track);
+              showToast("Субтитры загружены");
+            }}
+          }},
+          toggleAiTranslate(enable) {{
+            this.aiPrefs.enabled = Boolean(enable);
+            setAiSubPrefs(this.aiPrefs);
+            if (!this.aiPrefs.enabled) {{
+              this.disableSubtitles();
+              this.setStatusPill("");
+              return;
+            }}
+            this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+          }},
+          setAiShowMode(mode) {{
+            this.aiPrefs.showMode = mode === "original" ? "original" : "translated";
+            setAiSubPrefs(this.aiPrefs);
+            if (!this.aiPrefs.enabled) return;
+            if (this.aiPrefs.showMode === "original" && this.originalTrackId) {{
+              const tr = this.availableTracks.find((t) => t.id === this.originalTrackId);
+              if (tr) {{ this.selectSubtitleTrack(tr); return; }}
+            }}
+            if (this.aiPrefs.showMode === "translated" && this.translatedTrackId) {{
+              const tr = this.availableTracks.find((t) => t.id === this.translatedTrackId);
+              if (tr) {{ this.selectSubtitleTrack(tr); return; }}
+            }}
+            this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+          }},
+          updateAiLangs(srcLang, tgtLang) {{
+            this.aiPrefs.sourceLang = srcLang || "auto";
+            this.aiPrefs.targetLang = tgtLang || "ru";
+            setAiSubPrefs(this.aiPrefs);
+            if (this.aiPrefs.enabled) {{
+              this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+            }}
+          }},
+          async requestSubtitles(mode = "translate") {{
+            if (!albumCode) return;
+            if (pollTimer) {{ clearTimeout(pollTimer); pollTimer = null; }}
+            this.subJobStatus = "processing";
+            this.subStatusMessage = "Запрос субтитров…";
+            this.setStatusPill("Подготовка субтитров…");
+            try {{
+              const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles/generate`, {{
+                method: "POST",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{
+                  mode,
+                  source_lang: this.aiPrefs.sourceLang || "auto",
+                  target_lang: this.aiPrefs.targetLang || "ru",
+                }}),
+              }});
+              if (res && Array.isArray(res.tracks)) this.availableTracks = res.tracks;
+              if (res && res.provider) this.providerStatus = res.provider;
+              const job = res && res.job;
+              if (!job) return;
+              await this.handleJobState(job);
+            }} catch (err) {{
+              this.subJobStatus = "error";
+              this.subStatusMessage = (err && err.message) || "Ошибка обработки субтитров";
+              this.setStatusPill("");
+              if (activeSettingsCtrl === this) renderVideoSettingsSheet();
+            }}
+          }},
+          async handleJobState(job) {{
+            this.subJobStatus = job.status || "";
+            this.subStatusMessage = job.message || "";
+            if (job.original_track_id) this.originalTrackId = job.original_track_id;
+            if (job.status === "processing") {{
+              this.setStatusPill(job.message || "Обработка субтитров…");
+              pollTimer = setTimeout(async () => {{
+                try {{
+                  const res = await apiFetch(`/api/subtitles/jobs/${{encodeURIComponent(job.job_id)}}?code=${{encodeURIComponent(albumCode)}}&idx=${{mediaIndex}}`);
+                  if (res && res.job) await this.handleJobState(res.job);
+                }} catch (_) {{}}
+              }}, 1800);
+            }} else if (job.status === "ready") {{
+              this.setStatusPill("");
+              await this.fetchSubtitlesMeta();
+              const targetTrack = this.availableTracks.find((t) => t.id === job.track_id) ||
+                (job.track_url ? {{ id: job.track_id, url: job.track_url, label: langNameByCode(this.aiPrefs.targetLang), lang: this.aiPrefs.targetLang }} : null);
+              if (targetTrack) {{
+                if (targetTrack.source === "ai_translated") this.translatedTrackId = targetTrack.id;
+                else this.originalTrackId = targetTrack.id;
+                await this.selectSubtitleTrack(targetTrack);
+              }}
+            }} else {{
+              this.setStatusPill("");
+              if (job.status === "provider_unconfigured") {{
+                this.aiPrefs.enabled = false;
+                setAiSubPrefs(this.aiPrefs);
+              }}
+            }}
+            this.syncSettingsBadge();
+            if (activeSettingsCtrl === this) renderVideoSettingsSheet();
+          }},
+        }};
+        ctrl.applySubStyle();
+        ctrl.syncSettingsBadge();
+        v._fpCtrl = ctrl;
 
         const syncPlayUI = () => {{
           const playing = !v.paused && !v.ended;
@@ -3714,12 +4878,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           v.defaultMuted = false;
           v.muted = wantMuted;
           v.volume = 1.0;
+          v.playbackRate = getVideoSpeedPref();
           syncSoundIcon();
           const pr = v.play();
           if (pr && typeof pr.catch === "function") {{
             pr.catch(() => {{
               if (!fromUserGesture && !v.muted) {{
-                // Автозапуск со звуком запрещён WebView — запускаем без звука, НЕ меняя настройку пользователя
                 v.muted = true;
                 syncSoundIcon();
                 const pr2 = v.play();
@@ -3729,11 +4893,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
         }};
         const togglePlay = () => {{
-          if (v.paused || v.ended) {{
-            startPlayback(true);
-          }} else {{
-            v.pause();
-          }}
+          if (v.paused || v.ended) startPlayback(true);
+          else v.pause();
         }};
 
         v._fpAutoStart = () => startPlayback(false);
@@ -3745,6 +4906,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
         centerBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
         playBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
+        settingsBtn.addEventListener("click", (e) => {{
+          e.stopPropagation();
+          openVideoSettingsSheet(ctrl, "main");
+        }});
 
         soundBtn.addEventListener("click", (e) => {{
           e.stopPropagation();
@@ -3760,23 +4925,25 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
           setVideoMutedPref(nextMuted);
           syncSoundIcon();
-          if (!nextMuted && v.paused) {{
-            startPlayback(true);
-          }}
+          if (!nextMuted && v.paused) startPlayback(true);
         }});
 
         v.addEventListener("loadedmetadata", () => {{
+          v.playbackRate = getVideoSpeedPref();
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
           if (v.audioTracks && typeof v.audioTracks.length === "number" && v.audioTracks.length === 0) {{
             detectedNoAudio = true;
             syncSoundIcon();
           }}
+          ctrl.updateSubtitleOverlay();
+          if (activeSettingsCtrl === ctrl) renderVideoSettingsSheet();
         }});
         v.addEventListener("timeupdate", () => {{
           if (!seeking && Number.isFinite(v.duration) && v.duration > 0) {{
             seek.value = String(Math.round((v.currentTime / v.duration) * 1000));
           }}
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          ctrl.updateSubtitleOverlay();
           if (!checkedNoAudio && !v.muted && v.currentTime > 0.55) {{
             checkedNoAudio = true;
             if (!hasAudioTrack()) {{
@@ -3786,9 +4953,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             }}
           }}
         }});
+        v.addEventListener("seeked", () => ctrl.updateSubtitleOverlay());
+        v.addEventListener("ratechange", () => ctrl.updateSubtitleOverlay());
         v.addEventListener("play", () => {{
           pauseAllVideos(v);
           syncPlayUI();
+          ctrl.updateSubtitleOverlay();
         }});
         v.addEventListener("pause", syncPlayUI);
         v.addEventListener("ended", syncPlayUI);
@@ -3804,6 +4974,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         seek.addEventListener("change", () => {{
           if (Number.isFinite(v.duration) && v.duration > 0) {{
             try {{ v.currentTime = (Number(seek.value) / 1000) * v.duration; }} catch (_) {{}}
+            ctrl.updateSubtitleOverlay();
           }}
           seeking = false;
         }});
@@ -4124,11 +5295,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         scheduleViewCount(code);
         sendSignal("open_album", {{ album_code: code }});
         loadSimilarPosts(code);
-        // Автоматически открываем фото/видео/альбом сразу в полноэкранном режиме
-        const hasVisuals = (data.photos || []).some((m) => m.media_type !== "audio");
-        if (hasVisuals) {{
-          openLightbox();
-        }}
+        // В вертикальной ориентации открываем обычный режим альбома (только стрелки, без свайпов).
+        // Если телефон уже повёрнут горизонтально на видео — автоматически включаем полноэкранный режим.
+        state.autoLandscapeFs = false;
+        state.manualLightbox = false;
+        requestAnimationFrame(() => {{
+          syncStageSlidesInstant(state.currentPhotoIdx);
+          handleOrientationChange();
+        }});
       }}
 
       function renderAlbumPage() {{
@@ -4181,8 +5355,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             visuals.forEach((item, idx) => {{
               const slide = document.createElement("div");
               slide.className = "carousel-slide";
+              slide.dataset.slideIdx = String(idx);
+              if (idx === state.currentPhotoIdx) slide.classList.add("is-active");
               if (item.media_type === "video") {{
-                slide.appendChild(buildCustomVideoPlayer(item, idx, canDownload));
+                slide.appendChild(buildCustomVideoPlayer(item, idx, canDownload, album.code));
               }} else {{
                 const im = document.createElement("img");
                 im.src = item.url;
@@ -4201,11 +5377,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }}
               stageTrack.appendChild(slide);
 
-              // Слайд для полноэкранного TikTok-просмотра
+              // Слайд для полноэкранного режима (для видео используется единый живой плеер без перезапуска)
               const lbSlide = document.createElement("div");
               lbSlide.className = "carousel-slide";
+              lbSlide.dataset.slideIdx = String(idx);
               if (item.media_type === "video") {{
-                lbSlide.appendChild(buildCustomVideoPlayer(item, idx, canDownload));
+                lbSlide.dataset.videoSlot = "1";
               }} else {{
                 const lim = document.createElement("img");
                 lim.src = item.url;
@@ -4468,6 +5645,99 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return state.currentAlbum.photos.filter((m) => m.media_type !== "audio");
       }}
 
+      function attachVideoPlayersTo(targetMode) {{
+        const st = $("stageTrack");
+        const lt = $("lightboxTrack");
+        if (!st || !lt) return;
+        const fromTrack = targetMode === "lightbox" ? st : lt;
+        const toTrack = targetMode === "lightbox" ? lt : st;
+        const wraps = Array.from(fromTrack.querySelectorAll(".fp-video-wrap"));
+        wraps.forEach((wrap) => {{
+          const sIdx = wrap.dataset.slideIdx;
+          const destSlide = toTrack.querySelector(`.carousel-slide[data-slide-idx="${{sIdx}}"]`);
+          if (!destSlide) return;
+          const v = wrap.querySelector("video");
+          const wasPlaying = Boolean(v && !v.paused && !v.ended);
+          const savedTime = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
+          const savedMuted = v ? v.muted : getVideoMutedPref();
+          const savedRate = v ? v.playbackRate : getVideoSpeedPref();
+          destSlide.appendChild(wrap);
+          if (v) {{
+            try {{
+              v.muted = savedMuted;
+              v.playbackRate = savedRate;
+              if (Math.abs((v.currentTime || 0) - savedTime) > 0.35 && Number.isFinite(v.duration)) {{
+                v.currentTime = savedTime;
+              }}
+            }} catch (_) {{}}
+            if (wasPlaying && v.paused) {{
+              const pr = v.play();
+              if (pr && typeof pr.catch === "function") pr.catch(() => {{}});
+            }}
+          }}
+        }});
+      }}
+
+      function syncStageSlidesInstant(idx) {{
+        const st = $("stageTrack");
+        if (!st) return;
+        const slides = Array.from(st.querySelectorAll(".carousel-slide"));
+        slides.forEach((sl, i) => {{
+          sl.classList.remove("is-animating", "is-leaving");
+          if (i === idx) {{
+            sl.classList.add("is-active");
+            sl.style.transform = "translate3d(0, 0, 0)";
+          }} else {{
+            sl.classList.remove("is-active");
+            sl.style.transform = i < idx ? "translate3d(-100%, 0, 0)" : "translate3d(100%, 0, 0)";
+          }}
+        }});
+      }}
+
+      let stageAnimTimer = null;
+      function animateStageSlide(prevIdx, nextIdx, direction) {{
+        const st = $("stageTrack");
+        if (!st) return;
+        const slides = Array.from(st.querySelectorAll(".carousel-slide"));
+        if (nextIdx < 0 || nextIdx >= slides.length) return;
+        if (prevIdx === nextIdx || prevIdx < 0 || prevIdx >= slides.length) {{
+          syncStageSlidesInstant(nextIdx);
+          return;
+        }}
+        if (stageAnimTimer) {{
+          clearTimeout(stageAnimTimer);
+          stageAnimTimer = null;
+        }}
+        const dir = direction >= 0 ? 1 : -1;
+        slides.forEach((sl, i) => {{
+          sl.classList.remove("is-animating", "is-leaving");
+          if (i !== prevIdx && i !== nextIdx) {{
+            sl.classList.remove("is-active");
+            sl.style.transform = i < nextIdx ? "translate3d(-100%, 0, 0)" : "translate3d(100%, 0, 0)";
+          }}
+        }});
+        const outSlide = slides[prevIdx];
+        const inSlide = slides[nextIdx];
+        outSlide.classList.add("is-leaving");
+        outSlide.classList.remove("is-active");
+        outSlide.style.transform = "translate3d(0, 0, 0)";
+
+        inSlide.classList.add("is-active");
+        inSlide.style.transform = dir > 0 ? "translate3d(100%, 0, 0)" : "translate3d(-100%, 0, 0)";
+        void inSlide.offsetWidth;
+
+        outSlide.classList.add("is-animating");
+        inSlide.classList.add("is-animating");
+        outSlide.style.transform = dir > 0 ? "translate3d(-100%, 0, 0)" : "translate3d(100%, 0, 0)";
+        inSlide.style.transform = "translate3d(0, 0, 0)";
+
+        stageAnimTimer = setTimeout(() => {{
+          stageAnimTimer = null;
+          outSlide.classList.remove("is-leaving", "is-animating");
+          inSlide.classList.remove("is-animating");
+        }}, 310);
+      }}
+
       function syncSlideState(idx, autoPlayVideo = false) {{
         const vis = getCurrentAlbumVisuals();
         const visLen = vis.length;
@@ -4487,16 +5757,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
 
         const inLb = $("lightbox").classList.contains("open");
-        const st = $("stageTrack");
-        const lt = $("lightboxTrack");
-        st.querySelectorAll("video").forEach((v) => {{
-          if (inLb || Number(v.dataset.slideIdx) !== idx) v.pause();
+        const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
+        document.querySelectorAll("#stageTrack video, #lightboxTrack video").forEach((v) => {{
+          if (Number(v.dataset.slideIdx) !== idx) v.pause();
         }});
-        lt.querySelectorAll("video").forEach((v) => {{
-          if (!inLb || Number(v.dataset.slideIdx) !== idx) v.pause();
-        }});
-        if (autoPlayVideo) {{
-          const activeTrack = inLb ? lt : st;
+        if (autoPlayVideo && activeTrack) {{
           const activeVid = activeTrack.querySelector(`video[data-slide-idx="${{idx}}"]`);
           if (activeVid && typeof activeVid._fpAutoStart === "function") {{
             activeVid._fpAutoStart();
@@ -4507,30 +5772,46 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function scrollToSlide(idx, instant = false) {{
         const vis = getCurrentAlbumVisuals();
         if (idx < 0 || idx >= vis.length) return;
-        syncSlideState(idx, true);
-        const behavior = instant ? "auto" : "smooth";
-        ["stageTrack", "lightboxTrack"].forEach((id) => {{
-          const tr = $(id);
-          if (tr && tr.clientHeight) {{
-            try {{ tr.scrollTo({{ top: idx * tr.clientHeight, behavior }}); }}
-            catch (_) {{ tr.scrollTop = idx * tr.clientHeight; }}
+        const prevIdx = state.currentPhotoIdx;
+        const inLb = $("lightbox").classList.contains("open");
+        if (inLb) {{
+          syncSlideState(idx, true);
+          const lt = $("lightboxTrack");
+          if (lt && lt.clientHeight) {{
+            const behavior = instant ? "auto" : "smooth";
+            try {{ lt.scrollTo({{ top: idx * lt.clientHeight, behavior }}); }}
+            catch (_) {{ lt.scrollTop = idx * lt.clientHeight; }}
           }}
-        }});
+        }} else {{
+          const direction = idx >= prevIdx ? 1 : -1;
+          syncSlideState(idx, false);
+          if (instant) syncStageSlidesInstant(idx);
+          else animateStageSlide(prevIdx, idx, direction);
+        }}
       }}
 
-      function prevPhoto() {{ scrollToSlide(state.currentPhotoIdx - 1); }}
-      function nextPhoto() {{ scrollToSlide(state.currentPhotoIdx + 1); }}
+      function prevPhoto() {{
+        if (state.currentPhotoIdx > 0) scrollToSlide(state.currentPhotoIdx - 1);
+      }}
+      function nextPhoto() {{
+        const vis = getCurrentAlbumVisuals();
+        if (state.currentPhotoIdx < vis.length - 1) scrollToSlide(state.currentPhotoIdx + 1);
+      }}
 
-      $("stagePrev").addEventListener("click", prevPhoto);
-      $("stageNext").addEventListener("click", nextPhoto);
+      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
+      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
       $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
       $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
 
+      // Вертикальный свайп работает ТОЛЬКО в полноэкранном режиме альбома (#lightboxTrack).
+      // В обычном режиме альбома (#stageTrack) свайпы полностью отключены.
       function bindVerticalTrackScroll(trackEl) {{
         if (!trackEl) return;
         let rafId = 0;
         let settleTimer = null;
         trackEl.addEventListener("scroll", () => {{
+          if (!$("lightbox").classList.contains("open")) return;
+          if (document.body.classList.contains("landscape-video-fs")) return;
           if (rafId) return;
           rafId = requestAnimationFrame(() => {{
             rafId = 0;
@@ -4553,49 +5834,77 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}, {{ passive: true }});
       }}
 
-      bindVerticalTrackScroll($("stageTrack"));
       bindVerticalTrackScroll($("lightboxTrack"));
 
-      function openLightbox() {{
-        const visuals = getCurrentAlbumVisuals();
-        if (!visuals.length) return;
-        pauseAllVideos();
-        const st = $("stageTrack");
-        const lt = $("lightboxTrack");
-        const sv = st.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-        const lv = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-        if (sv && lv) {{
-          try {{ lv.currentTime = sv.currentTime || 0; lv.muted = getVideoMutedPref(); }} catch (_) {{}}
+      function isLandscapeViewport() {{
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT")) {{
+          return false;
         }}
-        $("lightbox").classList.add("open");
-        document.body.classList.add("lightbox-open");
-        $("lightboxPrev").style.display = "none";
-        $("lightboxNext").style.display = "none";
-        requestAnimationFrame(() => {{
-          if (lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
-          const activeVid = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-          if (activeVid && typeof activeVid._fpAutoStart === "function") {{
-            activeVid._fpAutoStart();
-          }}
-        }});
-        syncTelegramBackButton();
+        if (window.matchMedia && window.matchMedia("(orientation: landscape)").matches && window.innerWidth >= 420) {{
+          return true;
+        }}
+        return window.innerWidth > window.innerHeight && window.innerWidth >= 420;
       }}
 
-      function closeLightbox() {{
-        const st = $("stageTrack");
-        const lt = $("lightboxTrack");
-        const lv = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-        const sv = st.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-        if (lv && sv) {{
-          try {{ sv.currentTime = lv.currentTime || 0; sv.muted = getVideoMutedPref(); }} catch (_) {{}}
+      function isCurrentSlideVideo() {{
+        if (!$("viewAlbum").classList.contains("active")) return false;
+        const vis = getCurrentAlbumVisuals();
+        const cur = vis[state.currentPhotoIdx];
+        return Boolean(cur && cur.media_type === "video");
+      }}
+
+      function openLightbox(opts = {{}}) {{
+        const visuals = getCurrentAlbumVisuals();
+        if (!visuals.length) return;
+        const autoLandscape = Boolean(opts && opts.autoLandscape);
+        const alreadyOpen = $("lightbox").classList.contains("open");
+        if (autoLandscape) {{
+          state.autoLandscapeFs = true;
+        }} else {{
+          state.manualLightbox = true;
         }}
-        lt.querySelectorAll("video").forEach((v) => v.pause());
-        $("lightbox").classList.remove("open");
-        document.body.classList.remove("lightbox-open");
+        if (!alreadyOpen) {{
+          attachVideoPlayersTo("lightbox");
+          $("lightbox").classList.add("open");
+          document.body.classList.add("lightbox-open");
+          $("lightboxPrev").style.display = "none";
+          $("lightboxNext").style.display = "none";
+        }}
+        if (autoLandscape || (isLandscapeViewport() && isCurrentSlideVideo())) {{
+          document.body.classList.add("landscape-video-fs");
+        }}
+        const lt = $("lightboxTrack");
         requestAnimationFrame(() => {{
-          if (st.clientHeight) st.scrollTop = state.currentPhotoIdx * st.clientHeight;
+          if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
         }});
         syncTelegramBackButton();
+        const tgApp = getTelegramWebApp();
+        if (tgApp) {{
+          try {{ tgApp.expand(); }} catch (_) {{}}
+          try {{
+            if (typeof tgApp.requestFullscreen === "function" && !tgApp.isFullscreen) {{
+              tgApp.requestFullscreen();
+            }}
+          }} catch (_) {{}}
+        }}
+      }}
+
+      function closeLightbox(opts = {{}}) {{
+        const fromOrientation = Boolean(opts && opts.fromOrientation);
+        if (!$("lightbox").classList.contains("open")) return;
+        attachVideoPlayersTo("stage");
+        $("lightbox").classList.remove("open");
+        document.body.classList.remove("lightbox-open");
+        document.body.classList.remove("landscape-video-fs");
+        state.autoLandscapeFs = false;
+        if (!fromOrientation) state.manualLightbox = false;
+        syncStageSlidesInstant(state.currentPhotoIdx);
+        syncSlideState(state.currentPhotoIdx, false);
+        syncTelegramBackButton();
+        if (screen.orientation && typeof screen.orientation.unlock === "function") {{
+          try {{ screen.orientation.unlock(); }} catch (_) {{}}
+        }}
         const tgApp = getTelegramWebApp();
         if (tgApp) {{
           try {{
@@ -4608,7 +5917,32 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       function toggleFullscreenMode() {{
         if ($("lightbox").classList.contains("open")) closeLightbox();
-        else openLightbox();
+        else openLightbox({{ autoLandscape: false }});
+      }}
+
+      function handleOrientationChange() {{
+        const inAlbum = $("viewAlbum").classList.contains("active");
+        const landscape = isLandscapeViewport();
+        const onVideo = isCurrentSlideVideo();
+        const lbOpen = $("lightbox").classList.contains("open");
+
+        if (inAlbum && landscape && onVideo) {{
+          if (!lbOpen) {{
+            openLightbox({{ autoLandscape: true }});
+          }} else {{
+            document.body.classList.add("landscape-video-fs");
+            const lt = $("lightboxTrack");
+            if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
+          }}
+        }} else {{
+          document.body.classList.remove("landscape-video-fs");
+          if (lbOpen && state.autoLandscapeFs && !state.manualLightbox) {{
+            closeLightbox({{ fromOrientation: true }});
+          }} else if (lbOpen) {{
+            const lt = $("lightboxTrack");
+            if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
+          }}
+        }}
       }}
 
       $("stageFsToggleBtn").addEventListener("click", (e) => {{
@@ -4620,7 +5954,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         toggleFullscreenMode();
       }});
 
+      window.addEventListener("orientationchange", () => setTimeout(handleOrientationChange, 60));
+      if (screen.orientation && typeof screen.orientation.addEventListener === "function") {{
+        screen.orientation.addEventListener("change", () => setTimeout(handleOrientationChange, 60));
+      }}
+      if (window.matchMedia) {{
+        const mqLandscape = window.matchMedia("(orientation: landscape)");
+        if (typeof mqLandscape.addEventListener === "function") {{
+          mqLandscape.addEventListener("change", () => setTimeout(handleOrientationChange, 60));
+        }}
+      }}
       window.addEventListener("resize", () => {{
+        handleOrientationChange();
         if ($("lightbox").classList.contains("open")) {{
           const lt = $("lightboxTrack");
           if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
@@ -4631,9 +5976,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       document.addEventListener("keydown", (e) => {{
         if (!$("viewAlbum").classList.contains("active")) return;
-        if (e.key === "ArrowUp") {{ e.preventDefault(); prevPhoto(); }}
-        else if (e.key === "ArrowDown") {{ e.preventDefault(); nextPhoto(); }}
-        else if (e.key === "Escape" && $("lightbox").classList.contains("open")) closeLightbox();
+        const inLb = $("lightbox").classList.contains("open");
+        if (e.key === "Escape") {{
+          if ($("videoSettingsSheet").classList.contains("open")) closeVideoSettingsSheet();
+          else if (inLb) closeLightbox();
+        }} else if (e.key === "ArrowLeft" || (inLb && e.key === "ArrowUp")) {{
+          e.preventDefault(); prevPhoto();
+        }} else if (e.key === "ArrowRight" || (inLb && e.key === "ArrowDown")) {{
+          e.preventDefault(); nextPhoto();
+        }}
       }});
 
       $("openOriginalBtn").addEventListener("click", () => {{

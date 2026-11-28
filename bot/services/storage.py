@@ -132,6 +132,10 @@ class MediaItem:
     filename: str = ""
     thumb_file_id: str = ""
     thumb_mime_type: str = "image/jpeg"
+    width: int = 0
+    height: int = 0
+    quality_variants: list[dict[str, Any]] = field(default_factory=list)
+    subtitles: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -142,6 +146,36 @@ class MediaItem:
         mt = str(data.get("media_type", ""))
         if mt not in {"photo", "video", "audio"}:
             mt = infer_media_type(mime)
+        raw_qv = data.get("quality_variants")
+        qv_list: list[dict[str, Any]] = []
+        if isinstance(raw_qv, list):
+            for entry in raw_qv:
+                if isinstance(entry, dict) and entry.get("label") and entry.get("file_id"):
+                    qv_list.append(
+                        {
+                            "label": str(entry["label"]),
+                            "height": int(entry.get("height", 0) or 0),
+                            "file_id": str(entry["file_id"]),
+                            "mime_type": str(entry.get("mime_type", mime) or mime),
+                            "bitrate": int(entry.get("bitrate", 0) or 0),
+                            "is_default": bool(entry.get("is_default", False)),
+                        }
+                    )
+        raw_subs = data.get("subtitles")
+        subs_list: list[dict[str, Any]] = []
+        if isinstance(raw_subs, list):
+            for entry in raw_subs:
+                if isinstance(entry, dict) and entry.get("id") and entry.get("vtt_text"):
+                    subs_list.append(
+                        {
+                            "id": str(entry["id"]),
+                            "lang": str(entry.get("lang", "en")),
+                            "label": str(entry.get("label", "")),
+                            "source": str(entry.get("source", "original")),
+                            "source_lang": str(entry.get("source_lang", "")),
+                            "vtt_text": str(entry["vtt_text"]),
+                        }
+                    )
         return cls(
             file_id=str(data["file_id"]),
             file_unique_id=str(data.get("file_unique_id", "")),
@@ -152,6 +186,10 @@ class MediaItem:
             filename=str(data.get("filename", "")),
             thumb_file_id=str(data.get("thumb_file_id", "")),
             thumb_mime_type=str(data.get("thumb_mime_type", "image/jpeg") or "image/jpeg"),
+            width=int(data.get("width", 0) or 0),
+            height=int(data.get("height", 0) or 0),
+            quality_variants=qv_list,
+            subtitles=subs_list,
         )
 
 
@@ -1155,6 +1193,27 @@ class TelegramChannelStorage:
             if visibility in {"public", "link_only"}:
                 rec.visibility = visibility  # type: ignore[assignment]
 
+            await self._persist_index_unlocked(bot)
+            return rec
+
+    async def attach_subtitle_track(
+        self,
+        bot: Bot,
+        code: str,
+        media_idx: int,
+        track_dict: dict[str, Any],
+    ) -> PublicationRecord:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            if media_idx < 0 or media_idx >= len(rec.items):
+                raise StorageError("Медиафайл не найден.")
+            item = rec.items[media_idx]
+            tid = str(track_dict.get("id", "")).strip()
+            item.subtitles = [s for s in (item.subtitles or []) if isinstance(s, dict) and s.get("id") != tid]
+            item.subtitles.append(track_dict)
             await self._persist_index_unlocked(bot)
             return rec
 

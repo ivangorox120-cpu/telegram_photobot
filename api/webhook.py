@@ -23,6 +23,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, MenuButton
 from bot.app import create_bot, create_dispatcher
 from bot.config import Settings
 from bot.links import decode_publication_code
+from bot.services.subtitles import SubtitleService
 from bot.services.storage import (
     PermissionDeniedError,
     PublicationLimitError,
@@ -157,6 +158,31 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
                 "mime_type": item.mime_type,
                 "media_type": item.media_type,
                 "filename": item.filename,
+                "width": int(getattr(item, "width", 0) or 0),
+                "height": int(getattr(item, "height", 0) or 0),
+                "quality_variants": [
+                    {
+                        "label": str(qv["label"]),
+                        "height": int(qv.get("height", 0) or 0),
+                        "url": f"/media/{rec.code}/{idx}?quality={qv['label']}",
+                        "mime_type": str(qv.get("mime_type", item.mime_type) or item.mime_type),
+                        "is_default": bool(qv.get("is_default", False)),
+                    }
+                    for qv in (getattr(item, "quality_variants", None) or [])
+                    if isinstance(qv, dict) and qv.get("label") and qv.get("file_id")
+                ],
+                "subtitles": [
+                    {
+                        "id": str(st["id"]),
+                        "lang": str(st.get("lang", "en")),
+                        "label": str(st.get("label", st.get("lang", "en"))),
+                        "source": str(st.get("source", "original")),
+                        "source_lang": str(st.get("source_lang", "")),
+                        "url": f"/api/albums/{rec.code}/media/{idx}/subtitles/{st['id']}.vtt",
+                    }
+                    for st in (getattr(item, "subtitles", None) or [])
+                    if isinstance(st, dict) and st.get("id") and st.get("vtt_text")
+                ],
             }
             for idx, item in enumerate(rec.items)
         ],
@@ -176,6 +202,7 @@ class _AsyncRuntime:
         self._file_path_cache: dict[str, tuple[str, float]] = {}
         self._media_bytes_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self.bot_username: str = ""
+        self.subtitle_service: SubtitleService | None = None
 
     def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, Settings, Bot, Dispatcher]:
         if not self._started:
@@ -216,6 +243,22 @@ class _AsyncRuntime:
                     self.settings = settings
                     self.bot = bot
                     self.dp = dp
+                    self.subtitle_service = SubtitleService(
+                        subtitle_service_url=settings.subtitle_service_url,
+                        subtitle_service_token=settings.subtitle_service_token,
+                        hf_api_token=settings.hf_api_token,
+                        hf_asr_model=settings.hf_asr_model,
+                        builtin_translate_enabled=settings.builtin_translate_enabled,
+                        openai_api_key=settings.openai_api_key,
+                        openai_base_url=settings.openai_base_url,
+                        asr_model=settings.asr_model,
+                        translate_model=settings.translate_model,
+                        gemini_api_key=settings.gemini_api_key,
+                        gemini_model=settings.gemini_model,
+                        libretranslate_url=settings.libretranslate_url,
+                        libretranslate_api_key=settings.libretranslate_api_key,
+                        cache_dir=settings.subtitle_cache_dir,
+                    )
                     self._started = True
 
         assert self.loop and self.settings and self.bot and self.dp
@@ -275,7 +318,14 @@ class _AsyncRuntime:
                     self._media_bytes_cache.popitem(last=False)
 
     def fetch_media_bytes(
-        self, code: str, key: str, *, download: bool = False, thumb: bool = False, viewer_id: int | None = None
+        self,
+        code: str,
+        key: str,
+        *,
+        download: bool = False,
+        thumb: bool = False,
+        quality: str = "",
+        viewer_id: int | None = None,
     ) -> tuple[bytes, str] | None:
         _, settings, bot, dp = self.ensure_started()
         if decode_publication_code(code, settings.link_secret) is None:
@@ -300,10 +350,21 @@ class _AsyncRuntime:
             if item is None:
                 return None
 
-            target_fid = item.thumb_file_id if (thumb and item.thumb_file_id) else item.file_id
-            target_mime = (item.thumb_mime_type or "image/jpeg") if (thumb and item.thumb_file_id) else (item.mime_type or "image/jpeg")
-            if thumb and not item.thumb_file_id:
-                return None
+            if thumb:
+                if not item.thumb_file_id:
+                    return None
+                target_fid = item.thumb_file_id
+                target_mime = item.thumb_mime_type or "image/jpeg"
+            else:
+                target_fid = item.file_id
+                target_mime = item.mime_type or "image/jpeg"
+                if quality:
+                    q_norm = quality.strip().lower()
+                    for qv in (getattr(item, "quality_variants", None) or []):
+                        if isinstance(qv, dict) and str(qv.get("label", "")).strip().lower() == q_norm and qv.get("file_id"):
+                            target_fid = str(qv["file_id"])
+                            target_mime = str(qv.get("mime_type", target_mime) or target_mime)
+                            break
 
             now = time.monotonic()
             cached = self._file_path_cache.get(target_fid)
@@ -429,9 +490,10 @@ class handler(BaseHTTPRequestHandler):
                 try:
                     download = query.get("download", ["0"])[0] == "1"
                     thumb = query.get("thumb", ["0"])[0] == "1"
+                    quality = query.get("quality", [""])[0].strip()
                     viewer = self._auth_user(required=False)
                     media = _RUNTIME.fetch_media_bytes(
-                        parts[0], parts[1], download=download, thumb=thumb, viewer_id=viewer.id if viewer else None
+                        parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
                     )
                     if media is not None:
                         data, mime_type = media
@@ -629,6 +691,62 @@ class handler(BaseHTTPRequestHandler):
                     self._send_json(200, _album_to_detail(rec, viewer.id if viewer else None))
                     return
 
+                if raw_path.startswith("/api/subtitles/jobs/"):
+                    job_id = raw_path.removeprefix("/api/subtitles/jobs/").strip("/")
+                    _, _, _, _ = _RUNTIME.ensure_started()
+                    sub_svc = _RUNTIME.subtitle_service
+                    job = sub_svc.get_job(job_id) if sub_svc else None
+                    if job is None:
+                        self._send_json(404, {"ok": False, "error": "job_not_found"})
+                        return
+                    album_code_q = query.get("code", [""])[0].strip()
+                    media_idx_q = int(query.get("idx", ["0"])[0] or 0) if query.get("idx", ["0"])[0].isdigit() else 0
+                    self._send_json(200, {"ok": True, "job": job.to_dict(album_code_q, media_idx_q)})
+                    return
+
+                if raw_path.startswith("/api/albums/") and "/media/" in raw_path and "/subtitles" in raw_path:
+                    _, _, bot_s, dp_s = _RUNTIME.ensure_started()
+                    storage_s: TelegramChannelStorage = dp_s["storage"]
+                    sub_svc = _RUNTIME.subtitle_service
+                    rest = raw_path.removeprefix("/api/albums/")
+                    code_part, tail = rest.split("/media/", 1)
+                    tail_parts = tail.split("/")
+                    if len(tail_parts) < 2 or not tail_parts[0].isdigit() or tail_parts[1] != "subtitles":
+                        self._send_json(400, {"ok": False, "error": "bad_subtitles_path"})
+                        return
+                    media_idx = int(tail_parts[0])
+                    rec_s = _RUNTIME.run(storage_s.get_publication_by_code(bot_s, code_part))
+                    if rec_s is None or media_idx < 0 or media_idx >= len(rec_s.items):
+                        self._send_json(404, {"ok": False, "error": "media_not_found"})
+                        return
+                    m_item = rec_s.items[media_idx]
+                    assert sub_svc is not None
+                    if len(tail_parts) == 2:
+                        tracks = sub_svc.list_tracks(code_part, media_idx, m_item)
+                        self._send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "tracks": tracks,
+                                "provider": sub_svc.get_provider_status(),
+                            },
+                        )
+                        return
+                    if len(tail_parts) == 3 and tail_parts[2].endswith(".vtt"):
+                        tid = tail_parts[2].removesuffix(".vtt")
+                        tr = sub_svc.get_track_vtt(code_part, media_idx, m_item, tid)
+                        if tr is None:
+                            self._send_json(404, {"ok": False, "error": "subtitle_track_not_found"})
+                            return
+                        vtt_bytes = tr.vtt_text.encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/vtt; charset=utf-8")
+                        self.send_header("Content-Length", str(len(vtt_bytes)))
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        self.wfile.write(vtt_bytes)
+                        return
+
                 if raw_path.startswith("/media/"):
                     parts = raw_path.removeprefix("/media/").split("/")
                     if len(parts) != 2:
@@ -636,9 +754,10 @@ class handler(BaseHTTPRequestHandler):
                         return
                     download = query.get("download", ["0"])[0] == "1"
                     thumb = query.get("thumb", ["0"])[0] == "1"
+                    quality = query.get("quality", [""])[0].strip()
                     viewer = self._auth_user(required=False)
                     media = _RUNTIME.fetch_media_bytes(
-                        parts[0], parts[1], download=download, thumb=thumb, viewer_id=viewer.id if viewer else None
+                        parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
                     )
                     if media is None:
                         self._send_json(404, {"ok": False, "error": "media_not_found"})
@@ -747,6 +866,123 @@ class handler(BaseHTTPRequestHandler):
             return
 
         try:
+            if path.startswith("/api/albums/") and "/media/" in path and path.endswith("/subtitles/upload"):
+                _, _, bot_s, dp_s = _RUNTIME.ensure_started()
+                storage_s: TelegramChannelStorage = dp_s["storage"]
+                sub_svc = _RUNTIME.subtitle_service
+                assert sub_svc is not None
+                rest = path.removeprefix("/api/albums/").removesuffix("/subtitles/upload")
+                code_part, idx_part = rest.split("/media/", 1)
+                idx_part = idx_part.strip("/")
+                if not idx_part.isdigit():
+                    self._send_json(400, {"ok": False, "error": "bad_media_index"})
+                    return
+                media_idx = int(idx_part)
+                rec_s = _RUNTIME.run(storage_s.get_publication_by_code(bot_s, code_part))
+                if rec_s is None or media_idx < 0 or media_idx >= len(rec_s.items):
+                    self._send_json(404, {"ok": False, "error": "media_not_found"})
+                    return
+                payload = self._read_json_body()
+                raw_vtt = str(payload.get("vtt_text", "") or "").strip()
+                if len(raw_vtt) > 400_000:
+                    self._send_json(400, {"ok": False, "error": "Файл субтитров слишком большой (макс. 400 КБ)."})
+                    return
+                lang = str(payload.get("lang", "en") or "en").strip().lower()
+                label = str(payload.get("label", "") or "").strip()
+                m_item = rec_s.items[media_idx]
+                try:
+                    track = sub_svc.save_uploaded_track(
+                        album_code=code_part,
+                        media_idx=media_idx,
+                        media_item=m_item,
+                        raw_text=raw_vtt,
+                        lang=lang,
+                        label=label,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                # Сохраняем компактные субтитры в индекс, если размер <= 64 КБ
+                if len(track.vtt_text.encode("utf-8")) <= 64 * 1024:
+                    try:
+                        _RUNTIME.run(
+                            storage_s.attach_subtitle_track(
+                                bot_s,
+                                code_part,
+                                media_idx,
+                                {
+                                    "id": track.id,
+                                    "lang": track.lang,
+                                    "label": track.label,
+                                    "source": track.source,
+                                    "source_lang": track.source_lang,
+                                    "vtt_text": track.vtt_text,
+                                },
+                            )
+                        )
+                    except Exception:
+                        pass
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "track": track.to_meta(code_part, media_idx),
+                        "tracks": sub_svc.list_tracks(code_part, media_idx, m_item),
+                        "provider": sub_svc.get_provider_status(),
+                    },
+                )
+                return
+
+            if path.startswith("/api/albums/") and "/media/" in path and path.endswith("/subtitles/generate"):
+                _, _, bot_s, dp_s = _RUNTIME.ensure_started()
+                storage_s: TelegramChannelStorage = dp_s["storage"]
+                sub_svc = _RUNTIME.subtitle_service
+                assert sub_svc is not None
+                rest = path.removeprefix("/api/albums/").removesuffix("/subtitles/generate")
+                code_part, idx_part = rest.split("/media/", 1)
+                idx_part = idx_part.strip("/")
+                if not idx_part.isdigit():
+                    self._send_json(400, {"ok": False, "error": "bad_media_index"})
+                    return
+                media_idx = int(idx_part)
+                rec_s = _RUNTIME.run(storage_s.get_publication_by_code(bot_s, code_part))
+                if rec_s is None or media_idx < 0 or media_idx >= len(rec_s.items):
+                    self._send_json(404, {"ok": False, "error": "media_not_found"})
+                    return
+                m_item = rec_s.items[media_idx]
+                payload = self._read_json_body()
+                mode = str(payload.get("mode", "translate")).strip().lower()
+                source_lang = str(payload.get("source_lang", "auto")).strip().lower()
+                target_lang = str(payload.get("target_lang", "ru")).strip().lower()
+
+                async def _start_job() -> Any:
+                    async def _fetch_bytes() -> tuple[bytes, str] | None:
+                        return await asyncio.to_thread(
+                            _RUNTIME.fetch_media_bytes, code_part, str(media_idx), download=False, thumb=False
+                        )
+
+                    return sub_svc.request_subtitles(
+                        album_code=code_part,
+                        media_idx=media_idx,
+                        media_item=m_item,
+                        fetch_media_coro_factory=_fetch_bytes,
+                        mode=mode,
+                        source_lang=source_lang,
+                        target_lang=target_lang,
+                    )
+
+                job = _RUNTIME.run(_start_job())
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "job": job.to_dict(code_part, media_idx),
+                        "tracks": sub_svc.list_tracks(code_part, media_idx, m_item),
+                        "provider": sub_svc.get_provider_status(),
+                    },
+                )
+                return
+
             if path.startswith("/api/albums/") and path.endswith("/view"):
                 code = path.removeprefix("/api/albums/").removesuffix("/view").strip("/")
                 _, _, bot, dp = _RUNTIME.ensure_started()
