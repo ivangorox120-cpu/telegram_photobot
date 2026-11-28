@@ -3192,13 +3192,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       --fp-safe-left: env(safe-area-inset-left, 0px);
       --fp-safe-right: env(safe-area-inset-right, 0px);
     }}
-    html, body {{
-      overflow-x: hidden !important;
-      max-width: 100vw;
-      min-height: var(--fp-vh, 100dvh);
+    html {{
+      height: auto;
+      overflow-y: auto;
+      overflow-x: clip;
+      -webkit-overflow-scrolling: touch;
     }}
     body {{
-      padding-bottom: calc(74px + var(--fp-safe-bottom, 0px));
+      height: auto;
+      min-height: var(--fp-vh, 100dvh);
+      max-width: 100vw;
+      overflow-y: visible;
+      overflow-x: clip;
+      touch-action: pan-y;
+      padding-bottom: calc(96px + var(--fp-safe-bottom, 0px));
+    }}
+    .container {{
+      padding-bottom: calc(36px + var(--fp-safe-bottom, 0px));
+      overflow-x: clip;
+    }}
+    #viewUpload .panel {{
+      margin-bottom: 16px;
     }}
     .header {{
       padding-top: calc(10px + var(--fp-safe-top, 0px));
@@ -3480,7 +3494,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v39</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v40</div>
       </div>
     </section>
 
@@ -3697,12 +3711,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 app.requestFullscreen();
               }}
             }} catch (_) {{}}
-            // Запрещаем случайное закрытие свайпом вниз во время прокрутки ленты
-            try {{
-              if (typeof app.disableVerticalSwipes === "function") {{
-                app.disableVerticalSwipes();
-              }}
-            }} catch (_) {{}}
+            // Вертикальную прокрутку страницы не блокируем (в fullscreen закрытие идёт через кнопку Telegram)
             // Скрываем лишние нижние кнопки Telegram, если они были активны
             try {{ if (app.MainButton && typeof app.MainButton.hide === "function") app.MainButton.hide(); }} catch (_) {{}}
             try {{ if (app.SecondaryButton && typeof app.SecondaryButton.hide === "function") app.SecondaryButton.hide(); }} catch (_) {{}}
@@ -4060,6 +4069,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (name !== "album") {{
           cancelPendingView();
           releaseAlbumVideos();
+          if ($("lightbox").classList.contains("open")) {{
+            $("lightbox").classList.remove("open");
+          }}
+          document.body.classList.remove("lightbox-open", "landscape-video-fs");
+          if (name === "upload" || name === "profile" || name === "admin" || name === "saved" || name === "mine") {{
+            window.scrollTo(0, 0);
+          }}
         }}
         if (name === "feed" || name === "saved" || name === "upload" || name === "mine") {{
           syncUrlForAlbum("", 0);
