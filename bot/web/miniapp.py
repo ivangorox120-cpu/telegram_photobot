@@ -56,7 +56,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0d" />
-  <title>FrankPhoto Mini App</title>
+  <title>FrankPhoto</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {{
@@ -3068,6 +3072,150 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .yt-switch.on::after {{
       transform: translateX(18px);
     }}
+
+    /* ===== v38: Pinterest Masonry лента и локальный WebGL-улучшитель видео до 4K ===== */
+    .grid.masonry-grid {{
+      display: flex !important;
+      align-items: flex-start;
+      gap: 10px;
+      width: 100%;
+    }}
+    .masonry-col {{
+      flex: 1 1 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+    .grid.masonry-grid .card {{
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: var(--surface);
+      box-shadow: none;
+      overflow: hidden;
+      animation: fpCardIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+      contain: layout style;
+    }}
+    [data-theme="light"] .grid.masonry-grid .card {{
+      border-color: rgba(15, 18, 25, 0.08);
+    }}
+    @keyframes fpCardIn {{
+      from {{ opacity: 0; transform: translateY(8px); }}
+      to {{ opacity: 1; transform: translateY(0); }}
+    }}
+    .grid.masonry-grid .card-cover {{
+      position: relative;
+      width: 100%;
+      aspect-ratio: var(--card-aspect, 4 / 5);
+      background: var(--surface-2);
+      overflow: hidden;
+      border-radius: 16px 16px 0 0;
+    }}
+    .grid.masonry-grid .card-cover img,
+    .grid.masonry-grid .card-cover video.card-video-thumb {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 0;
+      transition: opacity 0.26s ease;
+    }}
+    .grid.masonry-grid .card-cover img.is-loaded,
+    .grid.masonry-grid .card-cover video.card-video-thumb.is-loaded {{
+      opacity: 1;
+    }}
+    .grid.masonry-grid .card-body {{
+      padding: 8px 10px 10px;
+    }}
+    .grid.masonry-grid .card-title {{
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      white-space: normal;
+      overflow: hidden;
+    }}
+    .grid.masonry-grid .card-sub {{
+      margin-top: 5px;
+      font-size: 11px;
+    }}
+    .grid.masonry-grid .card-stats {{
+      gap: 6px;
+    }}
+
+    /* Локальный WebGL canvas поверх видео (оригинальный звук не затрагивается) */
+    .fp-video-enhance-canvas {{
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      z-index: 2;
+      display: none;
+      background: transparent;
+    }}
+    .fp-video-enhance-canvas.active {{
+      display: block;
+    }}
+    .fp-video-wrap.is-enhanced video {{
+      opacity: 0.001;
+    }}
+    .fp-enhance-badge {{
+      position: absolute;
+      top: 10px;
+      left: 56px;
+      z-index: 8;
+      display: none;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(14, 14, 18, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #a7f3d0;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+    }}
+    .fp-enhance-badge.visible {{
+      display: inline-flex;
+    }}
+
+    /* ===== v39: Интерфейс самостоятельного приложения, fullscreen и safe-area Telegram ===== */
+    :root {{
+      --fp-vh: 100dvh;
+      --fp-safe-top: env(safe-area-inset-top, 0px);
+      --fp-safe-bottom: env(safe-area-inset-bottom, 0px);
+      --fp-safe-left: env(safe-area-inset-left, 0px);
+      --fp-safe-right: env(safe-area-inset-right, 0px);
+    }}
+    html, body {{
+      overflow-x: hidden !important;
+      max-width: 100vw;
+      min-height: var(--fp-vh, 100dvh);
+    }}
+    body {{
+      padding-bottom: calc(74px + var(--fp-safe-bottom, 0px));
+    }}
+    .header {{
+      padding-top: calc(10px + var(--fp-safe-top, 0px));
+      padding-left: calc(14px + var(--fp-safe-left, 0px));
+      padding-right: calc(14px + var(--fp-safe-right, 0px));
+    }}
+    body.tg-fullscreen .header {{
+      padding-top: calc(8px + var(--fp-safe-top, 0px));
+    }}
+    .tabbar {{
+      padding-bottom: calc(8px + var(--fp-safe-bottom, 0px));
+      padding-left: calc(8px + var(--fp-safe-left, 0px));
+      padding-right: calc(8px + var(--fp-safe-right, 0px));
+    }}
+    body.tg-native-back #headerBackBtn {{
+      display: none !important;
+    }}
   </style>
 </head>
 <body>
@@ -3332,7 +3480,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v36</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v39</div>
       </div>
     </section>
 
@@ -3477,25 +3625,170 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       const INITIAL_CODE = "{safe_code}";
       const BOT_USERNAME = "{safe_bot}";
       const MINIAPP_SHORT_NAME = "{safe_short}";
+      /**
+       * PlatformBridge — адаптер платформы (Telegram Mini App / обычный браузер / будущая Android-оболочка).
+       * Вся работа с window.Telegram.WebApp изолирована здесь, чтобы приложение работало и без Telegram.
+       */
+      const PlatformBridge = (() => {{
+        let backHandler = null;
+        let backBound = false;
+
+        function tg() {{
+          return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        }}
+        function androidHost() {{
+          return window.FrankPhotoAndroid || null;
+        }}
+        function isTelegram() {{
+          const app = tg();
+          return Boolean(app && (app.initData || app.platform && app.platform !== "unknown"));
+        }}
+        function syncViewportVars() {{
+          const root = document.documentElement;
+          const app = tg();
+          const vh = (app && Number(app.viewportStableHeight || app.viewportHeight)) || window.innerHeight || 0;
+          if (vh > 100) root.style.setProperty("--fp-vh", `${{Math.round(vh)}}px`);
+
+          let topInset = 0;
+          let bottomInset = 0;
+          let leftInset = 0;
+          let rightInset = 0;
+          if (app) {{
+            const sa = app.safeAreaInset || {{}};
+            const csa = app.contentSafeAreaInset || {{}};
+            topInset = (Number(sa.top) || 0) + (Number(csa.top) || 0);
+            bottomInset = Math.max(Number(sa.bottom) || 0, Number(csa.bottom) || 0);
+            leftInset = Math.max(Number(sa.left) || 0, Number(csa.left) || 0);
+            rightInset = Math.max(Number(sa.right) || 0, Number(csa.right) || 0);
+            document.body.classList.toggle("tg-fullscreen", Boolean(app.isFullscreen));
+          }}
+          if (topInset > 0) root.style.setProperty("--fp-safe-top", `${{Math.round(topInset)}}px`);
+          else root.style.removeProperty("--fp-safe-top");
+          if (bottomInset > 0) root.style.setProperty("--fp-safe-bottom", `${{Math.round(bottomInset)}}px`);
+          else root.style.removeProperty("--fp-safe-bottom");
+          if (leftInset > 0) root.style.setProperty("--fp-safe-left", `${{Math.round(leftInset)}}px`);
+          else root.style.removeProperty("--fp-safe-left");
+          if (rightInset > 0) root.style.setProperty("--fp-safe-right", `${{Math.round(rightInset)}}px`);
+          else root.style.removeProperty("--fp-safe-right");
+        }}
+        function syncThemeColors(theme) {{
+          const bg = theme === "light" ? "#f5f6f8" : "#0b0b0d";
+          const metaTheme = document.querySelector('meta[name="theme-color"]');
+          if (metaTheme) metaTheme.setAttribute("content", bg);
+          const app = tg();
+          if (app) {{
+            try {{ if (typeof app.setHeaderColor === "function") app.setHeaderColor(bg); }} catch (_) {{}}
+            try {{ if (typeof app.setBackgroundColor === "function") app.setBackgroundColor(bg); }} catch (_) {{}}
+            try {{ if (typeof app.setBottomBarColor === "function") app.setBottomBarColor(bg); }} catch (_) {{}}
+          }}
+          const ah = androidHost();
+          if (ah && typeof ah.setSystemBarColor === "function") {{
+            try {{ ah.setSystemBarColor(bg); }} catch (_) {{}}
+          }}
+        }}
+        function initApp() {{
+          const app = tg();
+          if (app) {{
+            try {{ app.ready(); }} catch (_) {{}}
+            try {{ app.expand(); }} catch (_) {{}}
+            // Официальный полноэкранный режим Telegram Mini Apps (Bot API 8.0+), если поддерживается клиентом
+            try {{
+              if (typeof app.requestFullscreen === "function" && !app.isFullscreen) {{
+                app.requestFullscreen();
+              }}
+            }} catch (_) {{}}
+            // Запрещаем случайное закрытие свайпом вниз во время прокрутки ленты
+            try {{
+              if (typeof app.disableVerticalSwipes === "function") {{
+                app.disableVerticalSwipes();
+              }}
+            }} catch (_) {{}}
+            // Скрываем лишние нижние кнопки Telegram, если они были активны
+            try {{ if (app.MainButton && typeof app.MainButton.hide === "function") app.MainButton.hide(); }} catch (_) {{}}
+            try {{ if (app.SecondaryButton && typeof app.SecondaryButton.hide === "function") app.SecondaryButton.hide(); }} catch (_) {{}}
+            if (typeof app.onEvent === "function") {{
+              ["viewportChanged", "safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged", "fullscreenFailed"].forEach((ev) => {{
+                try {{ app.onEvent(ev, syncViewportVars); }} catch (_) {{}}
+              }});
+            }}
+          }}
+          syncViewportVars();
+          window.addEventListener("resize", syncViewportVars);
+        }}
+        function extractInitData() {{
+          const app = tg();
+          if (app && app.initData) return app.initData;
+          try {{
+            const hash = (window.location.hash || "").replace(/^#/, "");
+            if (hash) {{
+              const params = new URLSearchParams(hash);
+              const raw = params.get("tgWebAppData");
+              if (raw) return raw;
+            }}
+          }} catch (_) {{}}
+          return "";
+        }}
+        function syncBackButton(needBack, onClickFn) {{
+          backHandler = onClickFn || backHandler;
+          const app = tg();
+          if (app && app.BackButton && isTelegram()) {{
+            try {{
+              if (!backBound && typeof app.BackButton.onClick === "function") {{
+                backBound = true;
+                app.BackButton.onClick(() => {{ if (typeof backHandler === "function") backHandler(); }});
+              }}
+              if (needBack) {{
+                app.BackButton.show();
+                document.body.classList.add("tg-native-back");
+              }} else {{
+                app.BackButton.hide();
+                document.body.classList.remove("tg-native-back");
+              }}
+              return;
+            }} catch (_) {{}}
+          }}
+          document.body.classList.remove("tg-native-back");
+        }}
+        function openLink(url) {{
+          const app = tg();
+          if (app) {{
+            if (url.startsWith("https://t.me/") && typeof app.openTelegramLink === "function") {{
+              app.openTelegramLink(url);
+              return;
+            }}
+            if (typeof app.openLink === "function") {{
+              app.openLink(url);
+              return;
+            }}
+          }}
+          window.open(url, "_blank", "noopener");
+        }}
+        function getStartParam() {{
+          const app = tg();
+          if (app && app.initDataUnsafe && app.initDataUnsafe.start_param) {{
+            return String(app.initDataUnsafe.start_param).trim();
+          }}
+          return "";
+        }}
+        return {{
+          tg,
+          isTelegram,
+          initApp,
+          syncViewportVars,
+          syncThemeColors,
+          extractInitData,
+          syncBackButton,
+          openLink,
+          getStartParam,
+        }};
+      }})();
+
       function getTelegramWebApp() {{
-        return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        return PlatformBridge.tg();
       }}
 
       function extractInitData() {{
-        const tgApp = getTelegramWebApp();
-        if (tgApp && tgApp.initData) {{
-          return tgApp.initData;
-        }}
-        // Резервное извлечение подписанного tgWebAppData прямо из URL-хэша Telegram WebView
-        try {{
-          const hash = (window.location.hash || "").replace(/^#/, "");
-          if (hash) {{
-            const params = new URLSearchParams(hash);
-            const raw = params.get("tgWebAppData");
-            if (raw) return raw;
-          }}
-        }} catch (_) {{}}
-        return "";
+        return PlatformBridge.extractInitData();
       }}
 
       const iconSvg = (name, cls = "ic") =>
@@ -3553,6 +3846,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         btn.innerHTML = theme === "light"
           ? `${{iconSvg("moon")}} Тёмная`
           : `${{iconSvg("sun")}} Светлая`;
+        PlatformBridge.syncThemeColors(theme);
       }}
       applyTheme(localStorage.getItem("photobot_theme") || "dark");
       function renderNotifToggle(enabled) {{
@@ -3733,17 +4027,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       function syncTelegramBackButton() {{
-        const tgApp = getTelegramWebApp();
-        if (!tgApp || !tgApp.BackButton) return;
         const needBack = $("lightbox").classList.contains("open")
           || state.currentView === "album"
           || state.currentView === "author"
           || state.currentView === "admin"
           || state.currentView === "profile";
-        try {{
-          if (needBack) tgApp.BackButton.show();
-          else tgApp.BackButton.hide();
-        }} catch (_) {{}}
+        PlatformBridge.syncBackButton(needBack, handleBackNavigation);
       }}
 
       function switchView(name, title) {{
@@ -3782,60 +4071,205 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         syncTelegramBackButton();
       }}
 
-      function renderCards(container, emptyEl, items, allowDelete) {{
-        container.innerHTML = "";
-        if (!items.length) {{
-          emptyEl.style.display = "flex";
+      const ASPECT_CACHE_KEY = "fp_cover_aspect_v1";
+      let _aspectCacheMem = null;
+      function loadAspectCache() {{
+        if (_aspectCacheMem) return _aspectCacheMem;
+        try {{ _aspectCacheMem = JSON.parse(localStorage.getItem(ASPECT_CACHE_KEY) || "{{}}") || {{}}; }}
+        catch (_) {{ _aspectCacheMem = {{}}; }}
+        return _aspectCacheMem;
+      }}
+      function getCachedAspect(code) {{
+        const c = loadAspectCache();
+        const v = Number(c[code]);
+        return Number.isFinite(v) && v >= 0.45 && v <= 2.2 ? v : 0;
+      }}
+      function saveCachedAspect(code, aspect) {{
+        if (!code || !Number.isFinite(aspect) || aspect < 0.45 || aspect > 2.2) return;
+        const c = loadAspectCache();
+        const rounded = Math.round(aspect * 1000) / 1000;
+        if (Math.abs((c[code] || 0) - rounded) < 0.015) return;
+        c[code] = rounded;
+        const keys = Object.keys(c);
+        if (keys.length > 400) {{
+          for (let i = 0; i < keys.length - 320; i++) delete c[keys[i]];
+        }}
+        try {{ localStorage.setItem(ASPECT_CACHE_KEY, JSON.stringify(c)); }} catch (_) {{}}
+      }}
+      function clampAspect(raw, fallback = 0.82) {{
+        const v = Number(raw);
+        if (!Number.isFinite(v) || v <= 0) return fallback;
+        return Math.max(0.46, Math.min(2.15, v));
+      }}
+      function getMasonryColCount() {{
+        const w = window.innerWidth || 390;
+        if (w >= 980) return 4;
+        if (w >= 640) return 3;
+        return 2;
+      }}
+
+      const _lazyMediaObserver = (typeof IntersectionObserver !== "undefined")
+        ? new IntersectionObserver((entries) => {{
+            entries.forEach((entry) => {{
+              if (!entry.isIntersecting) return;
+              const el = entry.target;
+              const ds = el.dataset.src;
+              if (ds) {{
+                el.src = ds;
+                delete el.dataset.src;
+              }}
+              _lazyMediaObserver.unobserve(el);
+            }});
+          }}, {{ rootMargin: "320px 0px" }})
+        : null;
+
+      function createMasonryCard(item, allowDelete) {{
+        const card = document.createElement("article");
+        card.className = "card";
+        card.dataset.albumCode = item.code || "";
+        const serverAspect = Number(item.cover_aspect) || 0;
+        const cachedAspect = serverAspect || getCachedAspect(item.code);
+        const defaultAspect = item.cover_type === "audio" ? 1.0 : (item.cover_type === "video" ? 0.78 : 0.82);
+        const initAspect = clampAspect(cachedAspect, defaultAspect);
+        card.dataset.aspect = String(initAspect);
+
+        let coverInner = "";
+        if (item.cover_type === "audio") {{
+          coverInner = `<div class="media-placeholder">${{iconSvg("music", "ic ic-xl")}}<span>Музыка</span></div>`;
+        }} else if (item.cover_type === "video" && !item.cover_has_thumb) {{
+          coverInner = `<video class="card-video-thumb" data-src="${{item.cover_url}}#t=0.1" muted playsinline preload="metadata"></video><span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>`;
+        }} else {{
+          const playBadge = (item.cover_type === "video" || item.has_video) ? `<span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>` : "";
+          coverInner = `<img data-src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" />${{playBadge}}`;
+        }}
+
+        card.innerHTML = `
+          <div class="card-cover" style="--card-aspect:${{initAspect}};">
+            ${{coverInner}}
+            ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
+            ${{item.count > 1 ? `<span class="badge-count">${{item.count}} файл.</span>` : ""}}
+          </div>
+          <div class="card-body">
+            ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
+            ${{(item.hashtags && item.hashtags.length) ? `<div style="font-size:11px;color:var(--muted);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${{item.hashtags.slice(0, 3).map((t) => "#" + escapeHtml(t)).join(" ")}}</div>` : ""}}
+            <h3 class="card-title"></h3>
+            <div class="card-sub">
+              <span class="card-author"></span>
+              <span class="card-stats">
+                <span class="stat-pair">${{iconSvg("eye", "ic ic-sm")}}<span data-views-code="${{item.code}}">${{item.views_count || 0}}</span></span>
+                <span class="stat-pair">${{iconSvg("thumb-up", "ic ic-sm")}}${{item.likes_count || 0}}</span>
+                <span class="stat-pair">${{iconSvg("comment", "ic ic-sm")}}${{item.comments_count || 0}}</span>
+              </span>
+            </div>
+          </div>
+        `;
+        card.querySelector(".card-title").textContent = item.title || (item.count > 1 ? "Альбом" : "Фотография");
+        card.querySelector(".card-author").textContent = item.author_name || "Автор";
+
+        const coverEl = card.querySelector(".card-cover");
+        const imgEl = card.querySelector(".card-cover img");
+        if (imgEl) {{
+          imgEl.addEventListener("load", () => {{
+            imgEl.classList.add("is-loaded");
+            if (imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {{
+              const realA = clampAspect(imgEl.naturalWidth / imgEl.naturalHeight, initAspect);
+              if (Math.abs(realA - initAspect) > 0.03) {{
+                coverEl.style.setProperty("--card-aspect", String(realA));
+                card.dataset.aspect = String(realA);
+              }}
+              saveCachedAspect(item.code, realA);
+            }}
+          }}, {{ once: true }});
+          imgEl.addEventListener("error", () => imgEl.classList.add("is-loaded"), {{ once: true }});
+          if (_lazyMediaObserver) _lazyMediaObserver.observe(imgEl);
+          else if (imgEl.dataset.src) {{ imgEl.src = imgEl.dataset.src; delete imgEl.dataset.src; }}
+        }}
+
+        const cardVid = card.querySelector("video.card-video-thumb");
+        if (cardVid) {{
+          cardVid.addEventListener("loadedmetadata", () => {{
+            if (cardVid.videoWidth > 0 && cardVid.videoHeight > 0) {{
+              const realA = clampAspect(cardVid.videoWidth / cardVid.videoHeight, initAspect);
+              coverEl.style.setProperty("--card-aspect", String(realA));
+              card.dataset.aspect = String(realA);
+              saveCachedAspect(item.code, realA);
+            }}
+          }}, {{ once: true }});
+          cardVid.addEventListener("loadeddata", () => {{
+            cardVid.classList.add("is-loaded");
+            try {{ if (cardVid.currentTime < 0.05) cardVid.currentTime = Math.min(0.15, cardVid.duration || 0.15); }} catch (_) {{}}
+          }}, {{ once: true }});
+          if (_lazyMediaObserver) _lazyMediaObserver.observe(cardVid);
+          else if (cardVid.dataset.src) {{ cardVid.src = cardVid.dataset.src; delete cardVid.dataset.src; }}
+        }}
+
+        card.addEventListener("click", () => openAlbum(item.code));
+        return card;
+      }}
+
+      function renderCards(container, emptyEl, items, allowDelete, opts = {{}}) {{
+        const append = Boolean(opts && opts.append);
+        const colCount = getMasonryColCount();
+        container.classList.add("masonry-grid");
+
+        if (!append) {{
+          container.innerHTML = "";
+          container._masonryHeights = new Array(colCount).fill(0);
+          container._masonryCols = [];
+          container._masonryCount = colCount;
+          container._masonryItems = Array.isArray(items) ? [...items] : [];
+          container._masonryAllowDelete = Boolean(allowDelete);
+          container._masonryEmptyEl = emptyEl;
+          for (let c = 0; c < colCount; c++) {{
+            const col = document.createElement("div");
+            col.className = "masonry-col";
+            container.appendChild(col);
+            container._masonryCols.push(col);
+          }}
+        }} else {{
+          if (!container._masonryCols || container._masonryCount !== colCount) {{
+            const allItems = (container._masonryItems || []).concat(items || []);
+            renderCards(container, emptyEl, allItems, allowDelete, {{ append: false }});
+            return;
+          }}
+          container._masonryItems = (container._masonryItems || []).concat(items || []);
+        }}
+
+        const totalItems = (container._masonryItems || []).length;
+        if (!totalItems) {{
+          if (emptyEl) emptyEl.style.display = "flex";
           return;
         }}
-        emptyEl.style.display = "none";
+        if (emptyEl) emptyEl.style.display = "none";
 
-        items.forEach((item) => {{
-          const card = document.createElement("article");
-          card.className = "card";
-          card.innerHTML = `
-            <div class="card-cover">
-              ${{item.cover_type === "audio"
-                ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-xl")}}<span>Музыка</span></div>`
-                : item.cover_type === "video"
-                  ? (item.cover_has_thumb
-                      ? `<img src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" /><span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>`
-                      : `<video class="card-video-thumb" src="${{item.cover_url}}#t=0.1" muted playsinline preload="metadata"></video><span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>`)
-                  : `<img src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" />${{item.has_video ? `<span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>` : ""}}`}}
-              ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
-              ${{item.count > 1 ? `<span class="badge-count">${{item.count}} файл.</span>` : ""}}
-            </div>
-            <div class="card-body">
-              ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
-              ${{(item.hashtags && item.hashtags.length) ? `<div style="font-size:11px;color:var(--muted);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${{item.hashtags.slice(0, 3).map((t) => "#" + escapeHtml(t)).join(" ")}}</div>` : ""}}
-              <h3 class="card-title"></h3>
-              <div class="card-sub">
-                <span class="card-author"></span>
-                <span class="card-stats">
-                  <span class="stat-pair">${{iconSvg("eye", "ic ic-sm")}}<span data-views-code="${{item.code}}">${{item.views_count || 0}}</span></span>
-                  <span class="stat-pair">${{iconSvg("thumb-up", "ic ic-sm")}}${{item.likes_count || 0}}</span>
-                  <span class="stat-pair">${{iconSvg("comment", "ic ic-sm")}}${{item.comments_count || 0}}</span>
-                  <span class="stat-pair">${{iconSvg("download", "ic ic-sm")}}<span data-downloads-code="${{item.code}}">${{item.downloads_count || 0}}</span></span>
-                  <span class="stat-pair">${{iconSvg("share", "ic ic-sm")}}<span data-shares-code="${{item.code}}">${{item.shares_count || 0}}</span></span>
-                </span>
-              </div>
-            </div>
-          `;
-          card.querySelector(".card-title").textContent = item.title || (item.count > 1 ? "Альбом" : "Фотография");
-          card.querySelector(".card-author").textContent = item.author_name || "Автор";
-
-
-
-          const cardVid = card.querySelector("video.card-video-thumb");
-          if (cardVid) {{
-            cardVid.addEventListener("loadeddata", () => {{
-              try {{ if (cardVid.currentTime < 0.05) cardVid.currentTime = Math.min(0.15, cardVid.duration || 0.15); }} catch (_) {{}}
-            }}, {{ once: true }});
+        const cols = container._masonryCols;
+        const heights = container._masonryHeights;
+        (items || []).forEach((item) => {{
+          const card = createMasonryCard(item, allowDelete);
+          const aspect = Number(card.dataset.aspect) || 0.82;
+          // Оценочная относительная высота карточки = (1 / aspect) + компактный подвал
+          const estHeight = (1 / Math.max(0.45, aspect)) + 0.34;
+          let bestCol = 0;
+          for (let i = 1; i < heights.length; i++) {{
+            if (heights[i] < heights[bestCol]) bestCol = i;
           }}
-          card.addEventListener("click", () => openAlbum(item.code));
-          container.appendChild(card);
+          cols[bestCol].appendChild(card);
+          heights[bestCol] += estHeight;
         }});
       }}
+
+      let _lastMasonryCols = getMasonryColCount();
+      window.addEventListener("resize", () => {{
+        const nextCols = getMasonryColCount();
+        if (nextCols === _lastMasonryCols) return;
+        _lastMasonryCols = nextCols;
+        ["feedGrid", "savedGrid", "mineGrid", "authorPostsGrid", "similarGrid"].forEach((id) => {{
+          const el = $(id);
+          if (el && Array.isArray(el._masonryItems) && el._masonryItems.length) {{
+            renderCards(el, el._masonryEmptyEl, el._masonryItems, el._masonryAllowDelete, {{ append: false }});
+          }}
+        }});
+      }});
 
       function renderFilteredFeed() {{
         const q = state.searchQuery.trim().toLowerCase();
@@ -3995,6 +4429,364 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return `${{m}}:${{r < 10 ? "0" : ""}}${{r}}`;
       }}
 
+      const VIDEO_ENHANCE_MODES = ["auto", "max", "performance", "off"];
+      function getVideoEnhancePref() {{
+        try {{
+          const m = localStorage.getItem("fp_video_enhance_mode");
+          return VIDEO_ENHANCE_MODES.includes(m) ? m : "auto";
+        }} catch (_) {{ return "auto"; }}
+      }}
+      function setVideoEnhancePref(mode) {{
+        try {{ localStorage.setItem("fp_video_enhance_mode", mode); }} catch (_) {{}}
+      }}
+      function enhanceModeLabel(mode) {{
+        if (mode === "max") return "Макс. качество (до 4K)";
+        if (mode === "performance") return "Производительность";
+        if (mode === "off") return "Выключено";
+        return "Авто";
+      }}
+
+      function createVideoEnhancer(videoEl, canvasEl, badgeEl) {{
+        const stateObj = {{
+          mode: getVideoEnhancePref(),
+          gl: null,
+          program: null,
+          texture: null,
+          supported: false,
+          maxTexSize: 2048,
+          running: false,
+          rafId: 0,
+          vfcId: 0,
+          adaptiveTier: 0, // 0 = full target, 1 = stepped down once, 2 = lightweight, 3 = paused due to low FPS
+          srcW: 0,
+          srcH: 0,
+          targetW: 0,
+          targetH: 0,
+          lastFps: 0,
+          statusText: "Ожидание видео…",
+          engineText: "WebGL GPU (CAS + сглаживание артефактов)",
+        }};
+
+        function initWebGL() {{
+          if (stateObj.gl) return true;
+          try {{
+            const opts = {{ alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: false }};
+            const gl = canvasEl.getContext("webgl2", opts) || canvasEl.getContext("webgl", opts);
+            if (!gl) {{
+              stateObj.supported = false;
+              stateObj.engineText = "WebGL недоступен (оригинал)";
+              stateObj.statusText = "Устройство не поддерживает WebGL — используется исходный плеер.";
+              return false;
+            }}
+            const vsSrc = "attribute vec2 a_pos; varying vec2 v_uv; void main() {{ v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }}";
+            const fsSrc = [
+              "precision mediump float;",
+              "uniform sampler2D u_tex;",
+              "uniform vec2 u_texel;",
+              "uniform float u_sharp;",
+              "uniform float u_denoise;",
+              "varying vec2 v_uv;",
+              "float luma(vec3 c) {{ return dot(c, vec3(0.299, 0.587, 0.114)); }}",
+              "void main() {{",
+              "  vec3 c = texture2D(u_tex, v_uv).rgb;",
+              "  vec3 n = texture2D(u_tex, v_uv + vec2(0.0, -u_texel.y)).rgb;",
+              "  vec3 s = texture2D(u_tex, v_uv + vec2(0.0,  u_texel.y)).rgb;",
+              "  vec3 w = texture2D(u_tex, v_uv + vec2(-u_texel.x, 0.0)).rgb;",
+              "  vec3 e = texture2D(u_tex, v_uv + vec2( u_texel.x, 0.0)).rgb;",
+              "  vec3 mn = min(min(min(n, s), min(w, e)), c);",
+              "  vec3 mx = max(max(max(n, s), max(w, e)), c);",
+              "  vec3 avg = (n + s + w + e) * 0.25;",
+              "  float diff = abs(luma(c) - luma(avg));",
+              "  vec3 base = mix(c, avg, u_denoise * smoothstep(0.08, 0.01, diff));",
+              "  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);",
+              "  vec3 weight = -sqrt(amp) * mix(0.06, 0.22, u_sharp);",
+              "  vec3 outColor = (base + (n + s + w + e) * weight) / (1.0 + 4.0 * weight);",
+              "  gl_FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);",
+              "}}"
+            ].join(" ");
+
+            const compile = (type, srcText) => {{
+              const sh = gl.createShader(type);
+              gl.shaderSource(sh, srcText);
+              gl.compileShader(sh);
+              if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {{
+                gl.deleteShader(sh);
+                return null;
+              }}
+              return sh;
+            }};
+            const vs = compile(gl.VERTEX_SHADER, vsSrc);
+            const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+            if (!vs || !fs) return false;
+            const prog = gl.createProgram();
+            gl.attachShader(prog, vs);
+            gl.attachShader(prog, fs);
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+
+            const buf = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+            const posLoc = gl.getAttribLocation(prog, "a_pos");
+            gl.enableVertexAttribArray(posLoc);
+            gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+            const tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+            stateObj.gl = gl;
+            stateObj.program = prog;
+            stateObj.texture = tex;
+            stateObj.maxTexSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
+            stateObj.supported = true;
+            return true;
+          }} catch (_) {{
+            stateObj.supported = false;
+            stateObj.engineText = "WebGL недоступен (оригинал)";
+            return false;
+          }}
+        }}
+
+        function computeTargetDims() {{
+          const sw = Number(videoEl.videoWidth || 0);
+          const sh = Number(videoEl.videoHeight || 0);
+          stateObj.srcW = sw;
+          stateObj.srcH = sh;
+          if (!sw || !sh) return {{ active: false, tw: 0, th: 0, sharp: 0, denoise: 0, badge: "" }};
+          if (stateObj.mode === "off") {{
+            stateObj.targetW = sw;
+            stateObj.targetH = sh;
+            stateObj.statusText = "Обработка выключена (исходное видео).";
+            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+          }}
+          if (sw >= 3840 || sh >= 2160) {{
+            stateObj.targetW = sw;
+            stateObj.targetH = sh;
+            stateObj.statusText = "Видео уже в 4K — повторное масштабирование не требуется.";
+            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "4K" }};
+          }}
+          if (!stateObj.supported) {{
+            stateObj.targetW = sw;
+            stateObj.targetH = sh;
+            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+          }}
+          if (stateObj.adaptiveTier >= 3) {{
+            stateObj.targetW = sw;
+            stateObj.targetH = sh;
+            stateObj.statusText = "Обработка приостановлена из-за высокой нагрузки на устройство.";
+            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+          }}
+
+          const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
+          const memGb = Number(navigator.deviceMemory || (isMobile ? 4 : 8));
+          const cores = Number(navigator.hardwareConcurrency || 4);
+          const dpr = Math.min(2.5, Number(window.devicePixelRatio || 1));
+          const maxCap = Math.min(3840, stateObj.maxTexSize);
+
+          let maxLongSide = 1920;
+          let sharp = 0.55;
+          let denoise = 0.22;
+          if (stateObj.mode === "max") {{
+            maxLongSide = Math.min(3840, maxCap);
+            sharp = 0.78;
+            denoise = 0.28;
+          }} else if (stateObj.mode === "performance") {{
+            maxLongSide = Math.min(1920, maxCap);
+            sharp = 0.38;
+            denoise = 0.14;
+          }} else {{
+            // Автоматический режим: адаптируется под GPU, RAM и экран устройства
+            const capable4K = !isMobile || (memGb >= 6 && cores >= 6 && stateObj.maxTexSize >= 4096);
+            maxLongSide = capable4K ? Math.min(3840, maxCap) : Math.min(2560, maxCap);
+            if (isMobile && memGb <= 3) maxLongSide = Math.min(1920, maxCap);
+            sharp = 0.56;
+            denoise = 0.22;
+          }}
+
+          if (stateObj.adaptiveTier === 1) {{
+            maxLongSide = Math.min(maxLongSide, 1920);
+            sharp *= 0.85;
+          }} else if (stateObj.adaptiveTier === 2) {{
+            maxLongSide = Math.min(maxLongSide, 1280);
+            sharp *= 0.65;
+            denoise = 0.08;
+          }}
+
+          const srcLong = Math.max(sw, sh);
+          // Разумный предел локального апскейла (до 2.5x–3x от исходника, не выше maxLongSide)
+          const desiredLong = Math.min(maxLongSide, Math.max(srcLong, Math.round(srcLong * (stateObj.mode === "max" ? 3.0 : (isMobile ? 1.8 * Math.min(1.5, dpr) : 2.5)))));
+          const scale = desiredLong / srcLong;
+          const tw = Math.max(sw, Math.min(maxCap, Math.round(sw * scale)));
+          const th = Math.max(sh, Math.min(maxCap, Math.round(sh * scale)));
+          stateObj.targetW = tw;
+          stateObj.targetH = th;
+
+          const longOut = Math.max(tw, th);
+          const badge = longOut >= 3200 ? "4K GPU" : (longOut >= 1900 ? "HD+ GPU" : "GPU");
+          stateObj.statusText = stateObj.adaptiveTier > 0
+            ? `Адаптивное снижение нагрузки: ${{tw}}×${{th}}`
+            : `Локальная GPU-обработка активна: ${{sw}}×${{sh}} → ${{tw}}×${{th}}`;
+          return {{ active: true, tw, th, sharp, denoise, badge }};
+        }}
+
+        function hideCanvas() {{
+          canvasEl.classList.remove("active");
+          videoEl.parentElement && videoEl.parentElement.classList.remove("is-enhanced");
+          if (badgeEl) badgeEl.classList.remove("visible");
+        }}
+
+        let frameCount = 0;
+        let windowStart = performance.now();
+        let drawTimeSum = 0;
+
+        function renderFrame() {{
+          if (!stateObj.running) return;
+          if (videoEl.paused || videoEl.ended || videoEl.readyState < 2) {{
+            stateObj.running = false;
+            return;
+          }}
+          const cfg = computeTargetDims();
+          if (!cfg.active || !stateObj.gl) {{
+            hideCanvas();
+            stateObj.running = false;
+            return;
+          }}
+          const t0 = performance.now();
+          const gl = stateObj.gl;
+          if (canvasEl.width !== cfg.tw || canvasEl.height !== cfg.th) {{
+            canvasEl.width = cfg.tw;
+            canvasEl.height = cfg.th;
+          }}
+          try {{
+            gl.viewport(0, 0, cfg.tw, cfg.th);
+            gl.useProgram(stateObj.program);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, stateObj.texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoEl);
+            gl.uniform1i(gl.getUniformLocation(stateObj.program, "u_tex"), 0);
+            gl.uniform2f(gl.getUniformLocation(stateObj.program, "u_texel"), 1.0 / Math.max(1, stateObj.srcW), 1.0 / Math.max(1, stateObj.srcH));
+            gl.uniform1f(gl.getUniformLocation(stateObj.program, "u_sharp"), cfg.sharp);
+            gl.uniform1f(gl.getUniformLocation(stateObj.program, "u_denoise"), cfg.denoise);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            canvasEl.classList.add("active");
+            videoEl.parentElement && videoEl.parentElement.classList.add("is-enhanced");
+            if (badgeEl && cfg.badge) {{
+              badgeEl.textContent = cfg.badge;
+              badgeEl.classList.add("visible");
+            }}
+          }} catch (_) {{
+            stateObj.supported = false;
+            hideCanvas();
+            stateObj.running = false;
+            return;
+          }}
+
+          const dt = performance.now() - t0;
+          frameCount++;
+          drawTimeSum += dt;
+          const elapsed = performance.now() - windowStart;
+          if (elapsed >= 2000) {{
+            const fps = (frameCount * 1000) / elapsed;
+            const avgDraw = drawTimeSum / Math.max(1, frameCount);
+            stateObj.lastFps = Math.round(fps);
+            if ((fps < 20 || avgDraw > 28) && stateObj.adaptiveTier < 3) {{
+              stateObj.adaptiveTier += 1;
+              if (activeSettingsCtrl && activeSettingsCtrl.video === videoEl) renderVideoSettingsSheet();
+            }}
+            frameCount = 0;
+            drawTimeSum = 0;
+            windowStart = performance.now();
+          }}
+          scheduleNext();
+        }}
+
+        function scheduleNext() {{
+          if (!stateObj.running) return;
+          if (typeof videoEl.requestVideoFrameCallback === "function") {{
+            stateObj.vfcId = videoEl.requestVideoFrameCallback(() => renderFrame());
+          }} else {{
+            stateObj.rafId = requestAnimationFrame(renderFrame);
+          }}
+        }}
+
+        function start() {{
+          if (stateObj.mode === "off") {{ hideCanvas(); return; }}
+          if (!initWebGL()) {{ hideCanvas(); return; }}
+          const cfg = computeTargetDims();
+          if (!cfg.active) {{ hideCanvas(); return; }}
+          if (stateObj.running) return;
+          stateObj.running = true;
+          frameCount = 0;
+          drawTimeSum = 0;
+          windowStart = performance.now();
+          renderFrame();
+        }}
+
+        function stop() {{
+          stateObj.running = false;
+          if (stateObj.rafId) {{ cancelAnimationFrame(stateObj.rafId); stateObj.rafId = 0; }}
+          if (stateObj.vfcId && typeof videoEl.cancelVideoFrameCallback === "function") {{
+            try {{ videoEl.cancelVideoFrameCallback(stateObj.vfcId); }} catch (_) {{}}
+            stateObj.vfcId = 0;
+          }}
+        }}
+
+        canvasEl.addEventListener("webglcontextlost", (e) => {{
+          e.preventDefault();
+          stop();
+          hideCanvas();
+          stateObj.supported = false;
+          stateObj.statusText = "Контекст GPU сброшен — используется исходный плеер.";
+        }});
+
+        videoEl.addEventListener("play", () => start());
+        videoEl.addEventListener("pause", () => stop());
+        videoEl.addEventListener("ended", () => stop());
+        videoEl.addEventListener("loadedmetadata", () => {{
+          computeTargetDims();
+          if (!videoEl.paused) start();
+        }});
+
+        return {{
+          getMode() {{ return stateObj.mode; }},
+          setMode(nextMode) {{
+            if (!VIDEO_ENHANCE_MODES.includes(nextMode)) return;
+            stateObj.mode = nextMode;
+            stateObj.adaptiveTier = 0;
+            setVideoEnhancePref(nextMode);
+            if (nextMode === "off") {{
+              stop();
+              hideCanvas();
+            }} else {{
+              computeTargetDims();
+              if (!videoEl.paused && !videoEl.ended) start();
+            }}
+          }},
+          getSummary() {{
+            if (stateObj.mode === "off") return "Выкл";
+            if (stateObj.srcW >= 3840 || stateObj.srcH >= 2160) return "Уже 4K";
+            if (stateObj.targetW >= 3200 || stateObj.targetH >= 2000) return `${{enhanceModeLabel(stateObj.mode)}} · 4K`;
+            return enhanceModeLabel(stateObj.mode);
+          }},
+          getInfo() {{
+            computeTargetDims();
+            return {{
+              mode: stateObj.mode,
+              supported: stateObj.supported,
+              src: stateObj.srcW && stateObj.srcH ? `${{stateObj.srcW}}×${{stateObj.srcH}}` : "определяется…",
+              target: stateObj.targetW && stateObj.targetH ? `${{stateObj.targetW}}×${{stateObj.targetH}}` : "—",
+              fps: stateObj.lastFps,
+              statusText: stateObj.statusText,
+              engineText: stateObj.engineText,
+            }};
+          }},
+        }};
+      }}
+
       const VIDEO_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
       const SUB_LANGS = [
         {{ code: "ru", name: "Русский" }},
@@ -4133,6 +4925,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const titles = {{
           main: "Настройки видео",
           quality: "Качество видео",
+          enhance: "Автоматическое улучшение качества",
           speed: "Скорость воспроизведения",
           subtitles: "Субтитры",
           ai_translate: "ИИ-перевод субтитров",
@@ -4152,6 +4945,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (activeSettingsView === "main") {{
           const rows = [
             {{ label: "Качество", val: ctrl.getQualitySummary(), view: "quality" }},
+            {{ label: "Улучшение качества (4K)", val: ctrl.enhancer ? ctrl.enhancer.getSummary() : "Выкл", view: "enhance" }},
             {{ label: "Скорость воспроизведения", val: `${{ctrl.getSpeed()}}x`, view: "speed" }},
             {{ label: "Субтитры", val: ctrl.getSubtitlesSummary(), view: "subtitles" }},
             {{ label: "ИИ-перевод субтитров", val: ctrl.getAiTranslateSummary(), view: "ai_translate" }},
@@ -4197,6 +4991,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             }});
             card.appendChild(btn);
           }});
+          return;
+        }}
+
+        if (activeSettingsView === "enhance") {{
+          const enh = ctrl.enhancer;
+          const info = enh ? enh.getInfo() : {{ mode: "off", src: "—", target: "—", statusText: "Недоступно", engineText: "—" }};
+          const modes = [
+            {{ id: "auto", label: "Автоматическое улучшение", desc: "Подбирает алгоритм и масштаб до 4K под GPU устройства" }},
+            {{ id: "max", label: "Максимальное качество", desc: "Приоритет чёткости и масштабирования до 4K" }},
+            {{ id: "performance", label: "Производительность", desc: "Лёгкое улучшение чёткости без нагрузки на батарею" }},
+            {{ id: "off", label: "Выключено", desc: "Исходное видео без GPU-обработки" }},
+          ];
+          modes.forEach((m) => {{
+            const active = info.mode === m.id;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "yt-sheet-row";
+            btn.innerHTML = `<span><div>${{escapeHtml(m.label)}}</div><div style="font-size:11.5px;color:rgba(255,255,255,0.55);margin-top:2px;">${{escapeHtml(m.desc)}}</div></span><span class="yt-sheet-row-sub">${{active ? iconSvg("check", "ic") : ""}}</span>`;
+            btn.addEventListener("click", () => {{
+              if (enh) enh.setMode(m.id);
+              renderVideoSettingsSheet();
+            }});
+            card.appendChild(btn);
+          }});
+          const statBox = document.createElement("div");
+          statBox.className = `yt-sheet-note ${{info.mode !== "off" && info.supported ? "ok" : ""}}`;
+          statBox.innerHTML = `<div><b>Исходник:</b> ${{escapeHtml(info.src)}} · <b>Обработка:</b> ${{escapeHtml(info.target)}}${{info.fps ? ` · ${{info.fps}} FPS` : ""}}</div><div style="margin-top:4px;">${{escapeHtml(info.statusText)}}</div><div style="margin-top:4px;opacity:0.8;">Локальная GPU-обработка (${{escapeHtml(info.engineText)}}). Видео не отправляется в облако, звук не изменяется.</div>`;
+          card.appendChild(statBox);
           return;
         }}
 
@@ -4247,7 +5069,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }} else {{
             const emptyNote = document.createElement("div");
             emptyNote.className = "yt-sheet-note";
-            emptyNote.textContent = "Для этого видео пока нет готовых субтитров.";
+            emptyNote.textContent = ctrl.subJobStatus === "processing"
+              ? "Автоматически создаём субтитры для этого видео…"
+              : (ctrl.subJobStatus === "no_speech"
+                  ? "В этом видео не обнаружена речь для субтитров."
+                  : "Для этого видео пока нет готовых субтитров.");
             card.appendChild(emptyNote);
           }}
 
@@ -4499,6 +5325,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         wrap.appendChild(v);
 
+        const enhCanvas = document.createElement("canvas");
+        enhCanvas.className = "fp-video-enhance-canvas";
+        wrap.appendChild(enhCanvas);
+
+        const enhBadge = document.createElement("span");
+        enhBadge.className = "fp-enhance-badge";
+        wrap.appendChild(enhBadge);
+
+        const enhancer = createVideoEnhancer(v, enhCanvas, enhBadge);
+
         const subStatusPill = document.createElement("div");
         subStatusPill.className = "fp-sub-status-pill";
         wrap.appendChild(subStatusPill);
@@ -4575,6 +5411,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const ctrl = {{
           video: v,
           wrap,
+          enhancer,
           item,
           albumCode,
           mediaIndex,
@@ -4734,11 +5571,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               showToast((err && err.message) || "Ошибка загрузки субтитров");
             }}
           }},
-          async fetchSubtitlesMeta() {{
+          async fetchSubtitlesMeta(autoPoll = true) {{
             if (!albumCode) return;
             const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles`);
             if (res && Array.isArray(res.tracks)) this.availableTracks = res.tracks;
             if (res && res.provider) this.providerStatus = res.provider;
+            if (res && res.active_job && autoPoll) {{
+              if (res.active_job.status === "processing") {{
+                this.subJobStatus = "processing";
+                this.subStatusMessage = res.active_job.message || "Автоматическая генерация субтитров…";
+                if (!pollTimer) {{
+                  this.handleJobState(res.active_job, true);
+                }}
+              }} else if (res.active_job.status === "no_speech") {{
+                this.subJobStatus = "no_speech";
+                this.subStatusMessage = res.active_job.message || "В этом видео не обнаружена речь для субтитров.";
+              }}
+            }}
+            if (this.availableTracks.length && this.aiPrefs.enabled && !this.activeTrackId && autoPoll) {{
+              this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+            }}
           }},
           async uploadSubtitleFile(vttText, lang = "en", label = "") {{
             if (!albumCode) return;
@@ -4815,27 +5667,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (activeSettingsCtrl === this) renderVideoSettingsSheet();
             }}
           }},
-          async handleJobState(job) {{
+          async handleJobState(job, silentAuto = false) {{
             this.subJobStatus = job.status || "";
             this.subStatusMessage = job.message || "";
             if (job.original_track_id) this.originalTrackId = job.original_track_id;
             if (job.status === "processing") {{
-              this.setStatusPill(job.message || "Обработка субтитров…");
+              if (!silentAuto || this.aiPrefs.enabled) {{
+                this.setStatusPill(job.message || "Создание субтитров…");
+              }}
               pollTimer = setTimeout(async () => {{
+                pollTimer = null;
                 try {{
                   const res = await apiFetch(`/api/subtitles/jobs/${{encodeURIComponent(job.job_id)}}?code=${{encodeURIComponent(albumCode)}}&idx=${{mediaIndex}}`);
-                  if (res && res.job) await this.handleJobState(res.job);
+                  if (res && res.job) await this.handleJobState(res.job, silentAuto);
                 }} catch (_) {{}}
-              }}, 1800);
+              }}, 2000);
             }} else if (job.status === "ready") {{
               this.setStatusPill("");
-              await this.fetchSubtitlesMeta();
+              await this.fetchSubtitlesMeta(false);
               const targetTrack = this.availableTracks.find((t) => t.id === job.track_id) ||
                 (job.track_url ? {{ id: job.track_id, url: job.track_url, label: langNameByCode(this.aiPrefs.targetLang), lang: this.aiPrefs.targetLang }} : null);
               if (targetTrack) {{
                 if (targetTrack.source === "ai_translated") this.translatedTrackId = targetTrack.id;
                 else this.originalTrackId = targetTrack.id;
-                await this.selectSubtitleTrack(targetTrack);
+                if (!silentAuto) {{
+                  await this.selectSubtitleTrack(targetTrack);
+                }} else if (this.aiPrefs.enabled) {{
+                  this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+                }}
               }}
             }} else {{
               this.setStatusPill("");
@@ -4851,6 +5710,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         ctrl.applySubStyle();
         ctrl.syncSettingsBadge();
         v._fpCtrl = ctrl;
+        if (albumCode) {{
+          ctrl.fetchSubtitlesMeta(true).catch(() => {{}});
+        }}
 
         const syncPlayUI = () => {{
           const playing = !v.paused && !v.ended;
@@ -5229,7 +6091,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("feedEmptyText").textContent = state.feedTab === "following"
           ? "Вы пока ни на кого не подписаны или у авторов нет публикаций."
           : (state.activeTag ? `По хештегу #${{state.activeTag}} публикаций не найдено.` : "Пока нет публикаций. Нажмите «Загрузить», чтобы добавить первую.");
-        renderCards($("feedGrid"), $("feedEmpty"), state.feed, false);
+        renderCards($("feedGrid"), $("feedEmpty"), append ? incoming : state.feed, false, {{ append }});
         if (!append) loadHashtagsBar();
         if (state.user) {{
           try {{
@@ -7000,10 +7862,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       async function boot() {{
-        const tgApp = getTelegramWebApp();
-        if (tgApp && tgApp.BackButton && typeof tgApp.BackButton.onClick === "function") {{
-          try {{ tgApp.BackButton.onClick(handleBackNavigation); }} catch (_) {{}}
-        }}
+        PlatformBridge.initApp();
+        PlatformBridge.syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
         const urlParams = new URLSearchParams(window.location.search);
         const rawStart = extractStartParam();
         const urlPhoto = urlParams.get("photo");

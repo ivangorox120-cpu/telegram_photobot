@@ -751,7 +751,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v36",
+            "Версия: v39",
         ]:
             self.assertIn(token, html_doc)
 
@@ -788,7 +788,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v36", html_doc)
+        self.assertIn("Версия: v39", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -838,7 +838,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v36",
+            "Версия: v39",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -922,7 +922,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v36"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v39"]:
             self.assertIn(marker, html_doc)
 
 
@@ -971,7 +971,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v36", html_doc)
+        self.assertIn("Версия: v39", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1051,7 +1051,7 @@ class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
         self.assertIn("albumDownloads", html)
         self.assertIn("albumShares", html)
         self.assertIn("uploadVideoModal", html)
-        self.assertIn("Версия: v36", html)
+        self.assertIn("Версия: v39", html)
 
 
 class TestV35YouTubePlayerAndModes(unittest.TestCase):
@@ -1099,7 +1099,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn("00:00:01.000 --> 00:00:03.250", rebuilt)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            svc_unconf = SubtitleService(cache_dir=tmpdir, builtin_translate_enabled=False)
+            svc_unconf = SubtitleService(cache_dir=tmpdir, builtin_translate_enabled=False, local_whisper_enabled=False)
             prov = svc_unconf.get_provider_status()
             self.assertFalse(prov["asr_configured"])
             self.assertFalse(prov["translate_configured"])
@@ -1177,7 +1177,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
     def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v36", html)
+        self.assertIn("Версия: v39", html)
         self.assertIn("landscape-video-fs", html)
         self.assertIn("handleOrientationChange", html)
         self.assertIn("attachVideoPlayersTo", html)
@@ -1252,6 +1252,118 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v36", html)
+        self.assertIn("Версия: v39", html)
         self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
         self.assertIn("/subtitles/upload", html)
+
+    def test_v37_auto_subtitles_local_whisper_and_no_speech_cache(self) -> None:
+        import tempfile
+        from bot.services.subtitles import SubtitleService
+        from bot.web.miniapp import render_miniapp_html
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svc = SubtitleService(cache_dir=tmpdir, local_whisper_enabled=True)
+            svc._is_local_whisper_available = lambda: True  # type: ignore[method-assign]
+            prov = svc.get_provider_status()
+            self.assertTrue(prov["asr_configured"])
+            self.assertEqual(prov["asr_provider"], "local_whisper")
+            self.assertTrue(prov["translate_configured"])
+            self.assertEqual(prov["translate_provider"], "frankphoto_builtin")
+
+            # Auto-subtitles generation via local_whisper
+            item = MediaItem(file_id="f_auto", file_unique_id="u_auto_1", mime_type="video/mp4", media_type="video")
+            svc._transcribe_via_local_whisper = lambda b, m, sl: ("WEBVTT\n\n00:00:00.200 --> 00:00:02.100\nAuto generated line\n", "en")  # type: ignore[method-assign]
+
+            async def _run_auto():
+                async def _fetch():
+                    return (b"fake-mp4-bytes", "video/mp4")
+                j = svc.ensure_auto_subtitles(
+                    album_code="AUTO1",
+                    media_idx=0,
+                    media_item=item,
+                    fetch_media_coro_factory=_fetch,
+                )
+                assert j is not None
+                await asyncio.sleep(0.05)
+                return j
+
+            job = asyncio.run(_run_auto())
+            self.assertEqual(job.status, "ready")
+            tracks = svc.list_tracks("AUTO1", 0, item)
+            self.assertEqual(len(tracks), 1)
+            self.assertEqual(tracks[0]["lang"], "en")
+
+            # Music/silent clip -> cached as no_speech so it never re-runs Whisper
+            silent_item = MediaItem(file_id="f_sil", file_unique_id="u_sil_1", mime_type="video/mp4", media_type="video")
+            calls = {"n": 0}
+            def _silent_transcribe(b, m, sl):
+                calls["n"] += 1
+                return ("WEBVTT\n", "en")
+            svc._transcribe_via_local_whisper = _silent_transcribe  # type: ignore[method-assign]
+
+            async def _run_silent():
+                async def _fetch():
+                    return (b"fake-silent-mp4", "video/mp4")
+                j1 = svc.ensure_auto_subtitles(album_code="SIL1", media_idx=0, media_item=silent_item, fetch_media_coro_factory=_fetch)
+                await asyncio.sleep(0.05)
+                j2 = svc.ensure_auto_subtitles(album_code="SIL1", media_idx=0, media_item=silent_item, fetch_media_coro_factory=_fetch)
+                return j1, j2
+
+            j1, j2 = asyncio.run(_run_silent())
+            self.assertEqual(j1.status, "no_speech")
+            self.assertEqual(j2.status, "no_speech")
+            self.assertEqual(calls["n"], 1)
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v39", html)
+        self.assertIn("ctrl.fetchSubtitlesMeta(true)", html)
+
+    def test_v38_pinterest_masonry_aspect_detection_and_webgl_4k_enhancer(self) -> None:
+        from bot.services.storage import detect_image_dimensions
+        from bot.web.miniapp import render_miniapp_html
+
+        # 1. Pure-Python PNG dimension detection (vertical 600x1000, horizontal 1920x1080, square 500x500)
+        def _fake_png(w: int, h: int) -> bytes:
+            return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+
+        self.assertEqual(detect_image_dimensions(_fake_png(600, 1000)), (600, 1000))
+        self.assertEqual(detect_image_dimensions(_fake_png(1920, 1080)), (1920, 1080))
+        self.assertEqual(detect_image_dimensions(_fake_png(500, 500)), (500, 500))
+        # GIF detection
+        gif_bytes = b"GIF89a" + (320).to_bytes(2, "little") + (480).to_bytes(2, "little") + b"\x00" * 10
+        self.assertEqual(detect_image_dimensions(gif_bytes), (320, 480))
+
+        # 2. Mini App HTML/JS v38 checks: Pinterest Masonry + local WebGL 4K GPU enhancer
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v39", html)
+        self.assertIn("masonry-grid", html)
+        self.assertIn("masonry-col", html)
+        self.assertIn("--card-aspect", html)
+        self.assertIn("IntersectionObserver", html)
+        self.assertIn("createVideoEnhancer", html)
+        self.assertIn("Автоматическое улучшение качества", html)
+        self.assertIn("VIDEO_ENHANCE_MODES", html)
+        self.assertIn("fp-video-enhance-canvas", html)
+        self.assertIn("Видео уже в 4K", html)
+
+    def test_v39_standalone_app_platform_bridge_and_bot_launch(self) -> None:
+        from pathlib import Path
+        from bot.web.miniapp import render_miniapp_html
+
+        start_src = Path("bot/handlers/start.py").read_text(encoding="utf-8")
+        self.assertIn("Открыть FrankPhoto", start_src)
+        self.assertIn("Открыть публикацию в FrankPhoto", start_src)
+        self.assertIn("photo=", start_src)
+
+        wh_src = Path("api/webhook.py").read_text(encoding="utf-8")
+        self.assertIn('text="Открыть FrankPhoto"', wh_src)
+        self.assertIn('path_lower == "/manifest.json"', wh_src)
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v39", html)
+        self.assertIn("PlatformBridge", html)
+        self.assertIn("requestFullscreen", html)
+        self.assertIn("disableVerticalSwipes", html)
+        self.assertIn("contentSafeAreaInset", html)
+        self.assertIn('rel="manifest" href="/manifest.json"', html)
+        self.assertIn("tg-native-back", html)

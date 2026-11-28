@@ -1,7 +1,8 @@
-"""Упрощённый обработчик бота: в чате отображается только кнопка открытия Mini App."""
+"""Упрощённый обработчик бота: мгновенный запуск FrankPhoto Mini App и прямые ссылки на публикации."""
 
 from __future__ import annotations
 
+import re
 from urllib.parse import quote
 
 from aiogram import F, Router
@@ -25,7 +26,18 @@ def _signed_miniapp_url(message: Message, settings: Settings, start_code: str = 
     """Формирует URL Mini App с криптографически подписанным токеном текущего пользователя."""
     if not settings.public_base_url.startswith("https://"):
         return ""
-    base = f"{settings.public_base_url}/a/{quote(start_code, safe='')}" if start_code else f"{settings.public_base_url}/app"
+    clean_code = start_code.strip()
+    photo_idx = ""
+    m = re.match(r"^(.+)_p(\d+)$", clean_code)
+    if m:
+        clean_code = m.group(1)
+        photo_idx = m.group(2)
+
+    base = (
+        f"{settings.public_base_url}/a/{quote(clean_code, safe='')}"
+        if clean_code
+        else f"{settings.public_base_url}/app"
+    )
     params: list[str] = []
     if message.from_user:
         user = TelegramWebAppUser(
@@ -36,19 +48,20 @@ def _signed_miniapp_url(message: Message, settings: Settings, start_code: str = 
         )
         token = create_signed_user_token(user, settings.bot_token)
         params.append(f"tg_auth={quote(token, safe='')}")
-    if start_code:
-        params.append(f"startapp={quote(start_code, safe='')}")
+    if start_code.strip():
+        params.append(f"startapp={quote(start_code.strip(), safe='')}")
+    if photo_idx:
+        params.append(f"photo={photo_idx}")
     return f"{base}?{'&'.join(params)}" if params else base
 
 
 async def _send_open_miniapp_only(
     message: Message, settings: Settings, *, start_code: str = ""
 ) -> None:
-    """Убирает старую Reply-клавиатуру и отправляет единственную кнопку открытия Mini App."""
+    """Убирает старую Reply-клавиатуру и отправляет кнопку запуска FrankPhoto."""
     app_url = _signed_miniapp_url(message, settings, start_code=start_code)
-    # Сначала скрываем старую Reply-клавиатуру, если она осталась у пользователя
-    cleanup = await message.answer("⏳", reply_markup=ReplyKeyboardRemove())
     try:
+        cleanup = await message.answer("…", reply_markup=ReplyKeyboardRemove())
         await cleanup.delete()
     except Exception:
         pass
@@ -57,9 +70,14 @@ async def _send_open_miniapp_only(
         await message.answer("⚠️ URL Mini App не настроен.")
         return
 
-    btn_text = "Открыть альбом в Mini App" if start_code else "Открыть Mini App"
+    btn_text = "Открыть публикацию в FrankPhoto" if start_code else "Открыть FrankPhoto"
+    prompt_text = (
+        "Нажмите кнопку ниже, чтобы открыть публикацию:"
+        if start_code
+        else "FrankPhoto готов к работе — откройте приложение:"
+    )
     await message.answer(
-        "Нажмите кнопку ниже, чтобы открыть приложение:",
+        prompt_text,
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text=btn_text, web_app=WebAppInfo(url=app_url))]
@@ -90,6 +108,6 @@ async def cmd_start(message: Message, state: FSMContext, settings: Settings) -> 
 
 @router.message(F.text)
 async def cmd_any_text(message: Message, state: FSMContext, settings: Settings) -> None:
-    """На любое текстовое сообщение (включая старые кнопки меню) показываем только Mini App."""
+    """На любое текстовое сообщение показываем кнопку запуска FrankPhoto."""
     await state.clear()
     await _send_open_miniapp_only(message, settings)

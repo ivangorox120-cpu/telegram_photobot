@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import importlib.util
+import threading
 import json
 import logging
 import os
@@ -239,6 +241,8 @@ class SubtitleService:
         hf_api_token: str = "",
         hf_asr_model: str = "openai/whisper-large-v3-turbo",
         builtin_translate_enabled: bool = True,
+        local_whisper_enabled: bool = True,
+        local_whisper_model: str = "tiny",
         openai_api_key: str = "",
         openai_base_url: str = "https://api.openai.com/v1",
         asr_model: str = "whisper-1",
@@ -254,6 +258,11 @@ class SubtitleService:
         self.hf_api_token = hf_api_token.strip()
         self.hf_asr_model = hf_asr_model.strip() or "openai/whisper-large-v3-turbo"
         self.builtin_translate_enabled = bool(builtin_translate_enabled)
+        self.local_whisper_enabled = bool(local_whisper_enabled)
+        self.local_whisper_model = local_whisper_model.strip() or "tiny"
+        self._whisper_lock = threading.Lock()
+        self._whisper_model_instance: Any = None
+        self._no_speech_keys: set[str] = set()
         self.openai_api_key = openai_api_key.strip()
         self.openai_base_url = (openai_base_url.strip() or "https://api.openai.com/v1").rstrip("/")
         self.asr_model = asr_model.strip() or "whisper-1"
@@ -278,10 +287,12 @@ class SubtitleService:
     def get_provider_status(self) -> dict[str, Any]:
         if self.subtitle_service_url:
             asr_provider = "frankphoto_service"
-        elif self.hf_api_token:
-            asr_provider = "huggingface"
         elif self.openai_api_key:
             asr_provider = "openai"
+        elif self.hf_api_token:
+            asr_provider = "huggingface"
+        elif self._is_local_whisper_available():
+            asr_provider = "local_whisper"
         else:
             asr_provider = ""
 
@@ -307,6 +318,84 @@ class SubtitleService:
             "dubbing_enabled": False,
             "supported_languages": list(SUPPORTED_LANGUAGES),
         }
+
+    def _is_local_whisper_available(self) -> bool:
+        if not self.local_whisper_enabled:
+            return False
+        try:
+            return importlib.util.find_spec("faster_whisper") is not None
+        except Exception:
+            return False
+
+    def _no_speech_path(self, mkey: str) -> Path:
+        return self.cache_dir / f"{mkey}.nospeech"
+
+    def _is_no_speech_cached(self, mkey: str) -> bool:
+        if mkey in self._no_speech_keys:
+            return True
+        if self._no_speech_path(mkey).exists():
+            self._no_speech_keys.add(mkey)
+            return True
+        return False
+
+    def _mark_no_speech(self, mkey: str) -> None:
+        self._no_speech_keys.add(mkey)
+        try:
+            self._no_speech_path(mkey).write_text("1", encoding="utf-8")
+        except Exception:
+            pass
+
+    def get_active_job_for_media(self, album_code: str, media_idx: int, media_item: Any) -> SubtitleJob | None:
+        mkey = self.media_key(album_code, media_idx, media_item)
+        for key, jid in list(self._active_by_key.items()):
+            if key.startswith(f"{mkey}:"):
+                job = self._jobs.get(jid)
+                if job and job.status == "processing":
+                    return job
+        if self._is_no_speech_cached(mkey):
+            return SubtitleJob(
+                job_id=f"nospeech-{mkey[:8]}",
+                cache_key=f"{mkey}:orig:auto",
+                status="no_speech",
+                code="no_speech",
+                message="В этом видео не обнаружена речь для субтитров.",
+            )
+        return None
+
+    def ensure_auto_subtitles(
+        self,
+        *,
+        album_code: str,
+        media_idx: int,
+        media_item: Any,
+        fetch_media_coro_factory: Any,
+    ) -> SubtitleJob | None:
+        """Автоматически запускает генерацию оригинальных субтитров для видео в фоне, если их ещё нет."""
+        if getattr(media_item, "media_type", "") != "video":
+            return None
+        mkey = self.media_key(album_code, media_idx, media_item)
+        self._sync_embedded_tracks(mkey, media_item)
+        if self._find_original_track(mkey, "auto") is not None:
+            return None
+        if self._is_no_speech_cached(mkey):
+            return SubtitleJob(
+                job_id=f"nospeech-{mkey[:8]}",
+                cache_key=f"{mkey}:orig:auto",
+                status="no_speech",
+                code="no_speech",
+                message="В этом видео не обнаружена речь для субтитров.",
+            )
+        if not self.get_provider_status()["asr_configured"]:
+            return None
+        return self.request_subtitles(
+            album_code=album_code,
+            media_idx=media_idx,
+            media_item=media_item,
+            fetch_media_coro_factory=fetch_media_coro_factory,
+            mode="original",
+            source_lang="auto",
+            target_lang="ru",
+        )
 
     @staticmethod
     def media_key(album_code: str, media_idx: int, media_item: Any) -> str:
@@ -502,6 +591,18 @@ class SubtitleService:
                 self._jobs[job.job_id] = job
                 return job
 
+        # 1.5. Если ранее уже проверили видео и речи в нём нет — не тратим ресурсы повторно
+        if orig is None and self._is_no_speech_cached(mkey):
+            job = SubtitleJob(
+                job_id=f"nospeech-{uuid.uuid4().hex[:8]}",
+                cache_key=f"{mkey}:{mode}:{src}:{tgt}",
+                status="no_speech",
+                code="no_speech",
+                message="В этом видео не обнаружена речь для субтитров.",
+            )
+            self._jobs[job.job_id] = job
+            return job
+
         # 2. Проверяем наличие провайдеров ДО запуска фоновой задачи (никакой имитации!)
         status_info = self.get_provider_status()
         if orig is None and not status_info["asr_configured"]:
@@ -570,7 +671,12 @@ class SubtitleService:
                     )
                     cues = parse_vtt(vtt_orig)
                     if not cues:
-                        raise RuntimeError("В видео не обнаружена распознаваемая речь для субтитров.")
+                        self._mark_no_speech(mkey)
+                        job.status = "no_speech"
+                        job.code = "no_speech"
+                        job.message = "В этом видео не обнаружена речь для субтитров."
+                        job.updated_at = time.time()
+                        return
                     norm_vtt = format_vtt(cues)
                     det = normalize_lang_code(detected_lang or (src if src != "auto" else "en"))
                     cur_orig = SubtitleTrack(
@@ -642,9 +748,13 @@ class SubtitleService:
         """Реальное распознавание речи в WebVTT: собственный сервис FrankPhoto -> Hugging Face -> OpenAI."""
         if self.subtitle_service_url:
             return self._transcribe_via_frankphoto_service(media_bytes, mime_type, source_lang)
-        if self.hf_api_token and not self.openai_api_key:
+        if self.openai_api_key:
+            pass
+        elif self.hf_api_token:
             return self._transcribe_via_huggingface(media_bytes, mime_type, source_lang)
-        if not self.openai_api_key:
+        elif self._is_local_whisper_available():
+            return self._transcribe_via_local_whisper(media_bytes, mime_type, source_lang)
+        else:
             raise RuntimeError("Провайдер распознавания речи не настроен.")
         ext = "mp4"
         if "webm" in (mime_type or "").lower():
@@ -956,3 +1066,52 @@ class SubtitleService:
         if batch:
             out.extend(_flush(batch))
         return out
+
+    def _transcribe_via_local_whisper(
+        self,
+        media_bytes: bytes,
+        mime_type: str,
+        source_lang: str,
+    ) -> tuple[str, str]:
+        """Встроенное бесплатное распознавание речи через локальный faster-whisper (int8, CPU)."""
+        ext = "mp4"
+        if "webm" in (mime_type or "").lower():
+            ext = "webm"
+        elif "quicktime" in (mime_type or "").lower():
+            ext = "mov"
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tf:
+                tf.write(media_bytes)
+                tmp_path = Path(tf.name)
+            with self._whisper_lock:
+                if self._whisper_model_instance is None:
+                    from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+
+                    logger.info("Загрузка встроенной модели faster-whisper (%s, int8, cpu)…", self.local_whisper_model)
+                    self._whisper_model_instance = WhisperModel(
+                        self.local_whisper_model,
+                        device="cpu",
+                        compute_type="int8",
+                        cpu_threads=1,
+                    )
+                kwargs: dict[str, Any] = {"vad_filter": True, "beam_size": 1}
+                if source_lang and source_lang != "auto":
+                    kwargs["language"] = source_lang
+                segments, info = self._whisper_model_instance.transcribe(str(tmp_path), **kwargs)
+                cues: list[SubtitleCue] = []
+                for seg in segments:
+                    txt = (getattr(seg, "text", "") or "").strip()
+                    if not txt:
+                        continue
+                    st = float(getattr(seg, "start", 0.0) or 0.0)
+                    en = float(getattr(seg, "end", st + 1.0) or (st + 1.0))
+                    cues.append(SubtitleCue(start=st, end=max(en, st + 0.2), text=txt))
+                detected = str(getattr(info, "language", "") or ("" if source_lang == "auto" else source_lang))
+            return format_vtt(cues), detected
+        finally:
+            if tmp_path and tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except Exception:
+                    pass

@@ -81,14 +81,18 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], li
 def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
     cover_type = "photo"
     cover_has_thumb = False
+    cover_src_item: MediaItem | None = None
     if rec.cover_item:
         cover_url = f"/media/{rec.code}/cover"
+        cover_src_item = rec.cover_item
     else:
         first_photo_idx = next((i for i, it in enumerate(rec.items) if it.media_type == "photo"), None)
         if first_photo_idx is not None:
             cover_url = f"/media/{rec.code}/{first_photo_idx}"
+            cover_src_item = rec.items[first_photo_idx]
         elif rec.items:
             first_item = rec.items[0]
+            cover_src_item = first_item
             cover_type = first_item.media_type
             if cover_type == "video" and first_item.thumb_file_id:
                 cover_url = f"/media/{rec.code}/0?thumb=1"
@@ -97,6 +101,9 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
                 cover_url = f"/media/{rec.code}/0"
         else:
             cover_url = f"/media/{rec.code}/0"
+    cov_w = int(getattr(cover_src_item, "width", 0) or 0) if cover_src_item else 0
+    cov_h = int(getattr(cover_src_item, "height", 0) or 0) if cover_src_item else 0
+    cov_aspect = round(max(0.45, min(2.2, cov_w / cov_h)), 4) if (cov_w > 0 and cov_h > 0) else 0.0
     counts = rec.reaction_counts()
     return {
         "code": rec.code,
@@ -110,6 +117,9 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "cover_url": cover_url,
         "cover_type": cover_type,
         "cover_has_thumb": cover_has_thumb,
+        "cover_width": cov_w,
+        "cover_height": cov_h,
+        "cover_aspect": cov_aspect,
         "has_video": any(it.media_type == "video" for it in rec.items),
         "created_at": rec.created_at,
         "visibility": rec.visibility,
@@ -230,7 +240,7 @@ class _AsyncRuntime:
                             try:
                                 await bot.set_chat_menu_button(
                                     menu_button=MenuButtonWebApp(
-                                        text="Открыть галерею",
+                                        text="Открыть FrankPhoto",
                                         web_app=WebAppInfo(url=f"{settings.public_base_url}/app"),
                                     )
                                 )
@@ -249,6 +259,8 @@ class _AsyncRuntime:
                         hf_api_token=settings.hf_api_token,
                         hf_asr_model=settings.hf_asr_model,
                         builtin_translate_enabled=settings.builtin_translate_enabled,
+                        local_whisper_enabled=settings.local_whisper_enabled,
+                        local_whisper_model=settings.local_whisper_model,
                         openai_api_key=settings.openai_api_key,
                         openai_base_url=settings.openai_base_url,
                         asr_model=settings.asr_model,
@@ -316,6 +328,33 @@ class _AsyncRuntime:
                     if len(self._media_bytes_cache) <= 1:
                         break
                     self._media_bytes_cache.popitem(last=False)
+
+    def schedule_auto_subtitles_for_items(self, rec: Any, start_idx: int = 0) -> None:
+        """Автоматически запускает фоновую генерацию субтитров для каждого нового видео в альбоме."""
+        if not self.subtitle_service or not self.loop:
+            return
+        sub_svc = self.subtitle_service
+        if not sub_svc.get_provider_status().get("asr_configured"):
+            return
+        for idx in range(max(0, start_idx), len(rec.items)):
+            item = rec.items[idx]
+            if getattr(item, "media_type", "") != "video":
+                continue
+
+            async def _kick(album_code: str = rec.code, media_idx: int = idx, media_item: Any = item) -> None:
+                async def _fetch_bytes() -> tuple[bytes, str] | None:
+                    return await asyncio.to_thread(
+                        self.fetch_media_bytes, album_code, str(media_idx), download=False, thumb=False
+                    )
+
+                sub_svc.ensure_auto_subtitles(
+                    album_code=album_code,
+                    media_idx=media_idx,
+                    media_item=media_item,
+                    fetch_media_coro_factory=_fetch_bytes,
+                )
+
+            asyncio.run_coroutine_threadsafe(_kick(), self.loop)
 
     def fetch_media_bytes(
         self,
@@ -520,6 +559,21 @@ class handler(BaseHTTPRequestHandler):
         path_lower = raw_path.lower()
         query = parse_qs(parsed.query)
 
+        if path_lower == "/manifest.json":
+            self._send_json(
+                200,
+                {
+                    "name": "FrankPhoto",
+                    "short_name": "FrankPhoto",
+                    "start_url": "/app",
+                    "display": "standalone",
+                    "background_color": "#0b0b0d",
+                    "theme_color": "#0b0b0d",
+                    "orientation": "any",
+                },
+            )
+            return
+
         if path_lower in {"/api/webhook", "/health"}:
             self._send_json(200, {"status": "ok", "service": "telegram-photobot", "mode": "miniapp+webhook"})
             return
@@ -723,12 +777,34 @@ class handler(BaseHTTPRequestHandler):
                     assert sub_svc is not None
                     if len(tail_parts) == 2:
                         tracks = sub_svc.list_tracks(code_part, media_idx, m_item)
+                        active_job = sub_svc.get_active_job_for_media(code_part, media_idx, m_item)
+                        if (
+                            not tracks
+                            and active_job is None
+                            and getattr(m_item, "media_type", "") == "video"
+                            and query.get("auto", ["1"])[0] != "0"
+                        ):
+                            async def _ensure_auto() -> Any:
+                                async def _fetch_bytes() -> tuple[bytes, str] | None:
+                                    return await asyncio.to_thread(
+                                        _RUNTIME.fetch_media_bytes, code_part, str(media_idx), download=False, thumb=False
+                                    )
+
+                                return sub_svc.ensure_auto_subtitles(
+                                    album_code=code_part,
+                                    media_idx=media_idx,
+                                    media_item=m_item,
+                                    fetch_media_coro_factory=_fetch_bytes,
+                                )
+
+                            active_job = _RUNTIME.run(_ensure_auto())
                         self._send_json(
                             200,
                             {
                                 "ok": True,
                                 "tracks": tracks,
                                 "provider": sub_svc.get_provider_status(),
+                                "active_job": active_job.to_dict(code_part, media_idx) if active_job else None,
                             },
                         )
                         return
@@ -1182,6 +1258,7 @@ class handler(BaseHTTPRequestHandler):
                     timeout=180.0,
                 )
                 _RUNTIME.warm_media_cache(rec.items, photo_files)
+                _RUNTIME.schedule_auto_subtitles_for_items(rec, 0)
                 self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
@@ -1213,6 +1290,7 @@ class handler(BaseHTTPRequestHandler):
                     timeout=180.0,
                 )
                 _RUNTIME.warm_media_cache(rec.items[-len(photo_files):], photo_files)
+                _RUNTIME.schedule_auto_subtitles_for_items(rec, max(0, len(rec.items) - len(photo_files)))
                 self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 

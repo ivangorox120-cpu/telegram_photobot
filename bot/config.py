@@ -55,6 +55,8 @@ class Settings:
     hf_api_token: str = ""
     hf_asr_model: str = "openai/whisper-large-v3-turbo"
     builtin_translate_enabled: bool = True
+    local_whisper_enabled: bool = True
+    local_whisper_model: str = "tiny"
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     asr_model: str = "whisper-1"
@@ -135,6 +137,8 @@ class Settings:
             hf_api_token=os.getenv("HF_API_TOKEN", "").strip(),
             hf_asr_model=os.getenv("HF_ASR_MODEL", "").strip() or "openai/whisper-large-v3-turbo",
             builtin_translate_enabled=os.getenv("BUILTIN_TRANSLATE_ENABLED", "1").strip().lower() not in {"0", "false", "no"},
+            local_whisper_enabled=os.getenv("LOCAL_WHISPER_ENABLED", "1").strip().lower() not in {"0", "false", "no"},
+            local_whisper_model=os.getenv("LOCAL_WHISPER_MODEL", "").strip() or "tiny",
             openai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             openai_base_url=(os.getenv("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/"),
             asr_model=os.getenv("ASR_MODEL", "").strip() or "whisper-1",

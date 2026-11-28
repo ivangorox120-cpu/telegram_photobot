@@ -112,6 +112,67 @@ def _extract_sent_file_ids(sent: Any) -> tuple[str, str]:
     return "", ""
 
 
+def detect_image_dimensions(raw: bytes) -> tuple[int, int]:
+    """Определяет (width, height) для PNG, JPEG, GIF и WebP без внешних библиотек."""
+    if not raw or len(raw) < 16:
+        return 0, 0
+    # PNG: 8-byte signature + IHDR
+    if raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) >= 24:
+        w = int.from_bytes(raw[16:20], "big")
+        h = int.from_bytes(raw[20:24], "big")
+        return (w, h) if w > 0 and h > 0 else (0, 0)
+    # GIF87a / GIF89a
+    if raw[:6] in (b"GIF87a", b"GIF89a") and len(raw) >= 10:
+        w = int.from_bytes(raw[6:8], "little")
+        h = int.from_bytes(raw[8:10], "little")
+        return (w, h) if w > 0 and h > 0 else (0, 0)
+    # WebP (RIFF....WEBP)
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and len(raw) >= 30:
+        chunk = raw[12:16]
+        if chunk == b"VP8X" and len(raw) >= 30:
+            w = 1 + int.from_bytes(raw[24:27], "little")
+            h = 1 + int.from_bytes(raw[27:30], "little")
+            return (w, h) if w > 0 and h > 0 else (0, 0)
+        if chunk == b"VP8 " and len(raw) >= 30:
+            w = int.from_bytes(raw[26:28], "little") & 0x3FFF
+            h = int.from_bytes(raw[28:30], "little") & 0x3FFF
+            return (w, h) if w > 0 and h > 0 else (0, 0)
+        if chunk == b"VP8L" and len(raw) >= 25:
+            b0, b1, b2, b3 = raw[21], raw[22], raw[23], raw[24]
+            w = 1 + (((b1 & 0x3F) << 8) | b0)
+            h = 1 + (((b3 & 0x0F) << 10) | (b2 << 2) | ((b1 & 0xC0) >> 6))
+            return (w, h) if w > 0 and h > 0 else (0, 0)
+    # JPEG (SOF0..SOF3, SOF5..SOF7, SOF9..SOF11, SOF13..SOF15)
+    if raw[:2] == b"\xff\xd8":
+        i = 2
+        n = len(raw)
+        while i + 4 < n:
+            if raw[i] != 0xFF:
+                i += 1
+                continue
+            while i < n and raw[i] == 0xFF:
+                i += 1
+            if i >= n:
+                break
+            marker = raw[i]
+            i += 1
+            if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                continue
+            if i + 2 > n:
+                break
+            seg_len = int.from_bytes(raw[i : i + 2], "big")
+            if seg_len < 2 or i + seg_len > n:
+                break
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                if i + 7 <= n:
+                    h = int.from_bytes(raw[i + 3 : i + 5], "big")
+                    w = int.from_bytes(raw[i + 5 : i + 7], "big")
+                    return (w, h) if w > 0 and h > 0 else (0, 0)
+                break
+            i += seg_len
+    return 0, 0
+
+
 def infer_media_type(mime_type: str) -> Literal["photo", "video", "audio"]:
     m = (mime_type or "").lower()
     if m.startswith("video/"):
@@ -912,6 +973,9 @@ class TelegramChannelStorage:
                                 thumb_mime = t_mime or "image/jpeg"
                         except Exception:
                             pass
+                w_px, h_px = detect_image_dimensions(raw_bytes) if mtype == "photo" else (0, 0)
+                if (not w_px or not h_px) and thumbnails and idx in thumbnails:
+                    w_px, h_px = detect_image_dimensions(thumbnails[idx][1])
                 return sent.message_id, MediaItem(
                     file_id=fid,
                     file_unique_id=fuid,
@@ -922,6 +986,8 @@ class TelegramChannelStorage:
                     filename=filename or f"media_{idx + 1}",
                     thumb_file_id=thumb_fid,
                     thumb_mime_type=thumb_mime,
+                    width=w_px,
+                    height=h_px,
                 )
 
         try:
@@ -941,12 +1007,15 @@ class TelegramChannelStorage:
                     disable_notification=True,
                 )
                 c_fid, c_fuid = _extract_sent_file_ids(sent_cov)
+                cw_px, ch_px = detect_image_dimensions(c_bytes)
                 cover_item = MediaItem(
                     file_id=c_fid,
                     file_unique_id=c_fuid,
                     is_document=True,
                     mime_type=c_mime or "image/jpeg",
                     msg_id=sent_cov.message_id,
+                    width=cw_px,
+                    height=ch_px,
                 )
         except ValidationError:
             raise
@@ -1035,6 +1104,10 @@ class TelegramChannelStorage:
                                 thumb_mime = t_mime or "image/jpeg"
                         except Exception:
                             pass
+                mtype_a = infer_media_type(safe_mime)
+                aw_px, ah_px = detect_image_dimensions(raw_bytes) if mtype_a == "photo" else (0, 0)
+                if (not aw_px or not ah_px) and thumbnails and idx in thumbnails:
+                    aw_px, ah_px = detect_image_dimensions(thumbnails[idx][1])
                 added_items.append(
                     MediaItem(
                         file_id=fid,
@@ -1042,10 +1115,12 @@ class TelegramChannelStorage:
                         is_document=True,
                         mime_type=safe_mime,
                         msg_id=sent.message_id,
-                        media_type=infer_media_type(safe_mime),
+                        media_type=mtype_a,
                         filename=filename or f"media_{idx + 1}",
                         thumb_file_id=thumb_fid,
                         thumb_mime_type=thumb_mime,
+                        width=aw_px,
+                        height=ah_px,
                     )
                 )
         except (ValidationError, StorageError):
