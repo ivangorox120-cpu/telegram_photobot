@@ -15,7 +15,7 @@ from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler
 from collections import OrderedDict
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo
@@ -551,18 +551,18 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if path_lower.startswith("/a/") or path_lower.startswith("/album/"):
-            code = raw_path.split("/", 2)[-1].strip()
-            _RUNTIME.ensure_started()
-            self._send_html(render_miniapp_html(code, _RUNTIME.bot_username))
+            code = unquote(raw_path.split("/", 2)[-1]).strip().strip("/")
+            _, settings, _, _ = _RUNTIME.ensure_started()
+            self._send_html(render_miniapp_html(code, _RUNTIME.bot_username, settings.miniapp_short_name))
             return
 
-        _RUNTIME.ensure_started()
+        _, settings, _, _ = _RUNTIME.ensure_started()
         init_code = (
             query.get("tgWebAppStartParam", [""])[0]
             or query.get("startapp", [""])[0]
             or query.get("album", [""])[0]
         ).strip()
-        self._send_html(render_miniapp_html(init_code, _RUNTIME.bot_username))
+        self._send_html(render_miniapp_html(init_code, _RUNTIME.bot_username, settings.miniapp_short_name))
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)

@@ -43,6 +43,7 @@ class Settings:
     storage_channel_id: int
     link_secret: bytes
     public_base_url: str = ""
+    miniapp_short_name: str = ""
     max_publications_per_user: int = 0
     max_caption_length: int = 900
     max_album_photos: int = 10
@@ -105,6 +106,7 @@ class Settings:
             storage_channel_id=storage_channel_id,
             link_secret=link_secret,
             public_base_url=public_base_url,
+            miniapp_short_name=os.getenv("MINIAPP_SHORT_NAME", "").strip().strip("/"),
             max_publications_per_user=max_publications,
             max_caption_length=max_caption,
             rate_limit_seconds=rate_limit,

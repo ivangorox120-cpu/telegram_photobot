@@ -12,10 +12,11 @@ import html
 from bot.web.icon_system import build_svg_sprite, icon_tag
 
 
-def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") -> str:
+def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", miniapp_short_name: str = "") -> str:
     """Возвращает self-contained HTML/CSS/JS интерфейс Telegram Photo Mini App."""
     safe_code = html.escape(initial_album_code, quote=True)
     safe_bot = html.escape(bot_username.lstrip("@"), quote=True)
+    safe_short = html.escape(miniapp_short_name.strip().strip("/"), quote=True)
     sprite = build_svg_sprite()
 
     ic_home = icon_tag("home")
@@ -1547,6 +1548,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
     <!-- 4. Страница альбома -->
     <section id="viewAlbum" class="view">
+      <div id="albumLoading" class="empty" style="display:none;padding:64px 16px;">Загрузка публикации…</div>
+      <div id="albumErrorBox" class="empty" style="display:none;padding:56px 16px;">
+        <div id="albumErrorText" style="font-size:15px;color:var(--text);">Публикация не найдена или была удалена.</div>
+        <button id="albumErrorHomeBtn" class="btn primary" type="button" style="margin-top:8px;">Открыть галерею</button>
+      </div>
+      <div id="albumContentWrap">
       <div id="albumStage" class="album-stage">
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
         <button id="stagePrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
@@ -1593,6 +1600,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         </form>
         <div id="commentsList"></div>
       </div>
+      </div>
     </section>
 
     <!-- 5. Профиль и настройки -->
@@ -1622,7 +1630,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v24</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v25</div>
       </div>
     </section>
   </main>
@@ -1729,6 +1737,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
     (function () {{
       const INITIAL_CODE = "{safe_code}";
       const BOT_USERNAME = "{safe_bot}";
+      const MINIAPP_SHORT_NAME = "{safe_short}";
       function getTelegramWebApp() {{
         return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
       }}
@@ -1934,6 +1943,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (name !== "reel") {{
           $("reelTrack").querySelectorAll("video").forEach((v) => v.pause());
         }}
+        if (name === "gallery" || name === "feed" || name === "upload" || name === "mine") {{
+          syncUrlForAlbum("", 0);
+        }}
         syncTelegramBackButton();
       }}
 
@@ -2104,9 +2116,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
 
       function buildDirectLink(albumCode, photoIdx) {{
         const hasPhoto = Number.isInteger(photoIdx) && photoIdx >= 0;
+        const param = hasPhoto ? `${{albumCode}}_p${{photoIdx}}` : albumCode;
         if (BOT_USERNAME) {{
-          const param = hasPhoto ? `${{albumCode}}_p${{photoIdx}}` : albumCode;
-          return `https://t.me/${{BOT_USERNAME}}?start=${{encodeURIComponent(param)}}`;
+          if (MINIAPP_SHORT_NAME) {{
+            return `https://t.me/${{BOT_USERNAME}}/${{encodeURIComponent(MINIAPP_SHORT_NAME)}}?startapp=${{encodeURIComponent(param)}}`;
+          }}
+          return `https://t.me/${{BOT_USERNAME}}?startapp=${{encodeURIComponent(param)}}`;
         }}
         return hasPhoto
           ? `${{window.location.origin}}/a/${{encodeURIComponent(albumCode)}}?photo=${{photoIdx}}`
@@ -2448,18 +2463,45 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         renderMineView();
       }}
 
+      function syncUrlForAlbum(code, photoIdx) {{
+        try {{
+          if (code) {{
+            const suffix = Number.isInteger(photoIdx) && photoIdx > 0 ? `?photo=${{photoIdx}}` : "";
+            window.history.replaceState(null, "", `/a/${{encodeURIComponent(code)}}${{suffix}}`);
+          }} else {{
+            window.history.replaceState(null, "", "/app");
+          }}
+        }} catch (_) {{}}
+      }}
+
       async function openAlbum(code, photoIdx = 0) {{
         if (state.currentView !== "album") state.previousTab = state.currentView || "gallery";
+        $("albumErrorBox").style.display = "none";
         let data = state.albumCache.get(code);
         if (!data) {{
-          data = await apiFetch(`/api/album/${{encodeURIComponent(code)}}`);
-          state.albumCache.set(code, data);
+          $("albumContentWrap").style.display = "none";
+          $("albumLoading").style.display = "flex";
+          switchView("album", "Загрузка…");
+          try {{
+            data = await apiFetch(`/api/album/${{encodeURIComponent(code)}}`);
+            state.albumCache.set(code, data);
+          }} catch (err) {{
+            $("albumLoading").style.display = "none";
+            $("albumContentWrap").style.display = "none";
+            $("albumErrorText").textContent = (err && err.message) || "Публикация не найдена или была удалена.";
+            $("albumErrorBox").style.display = "flex";
+            $("headerTitle").textContent = "Не найдено";
+            return;
+          }}
         }}
+        $("albumLoading").style.display = "none";
+        $("albumContentWrap").style.display = "block";
         state.currentAlbum = data;
         const maxIdx = Math.max(0, (data.photos || []).filter((p) => p.media_type !== "audio").length - 1);
         state.currentPhotoIdx = Math.max(0, Math.min(Number(photoIdx) || 0, maxIdx));
         state.replyToId = "";
         $("replyBanner").classList.remove("open");
+        syncUrlForAlbum(code, state.currentPhotoIdx);
         switchView("album", data.title || "Альбом");
         renderAlbumPage();
       }}
@@ -3467,6 +3509,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         switchView("profile", "Профиль");
       }});
 
+      $("albumErrorHomeBtn").addEventListener("click", () => {{
+        $("albumErrorBox").style.display = "none";
+        switchView("gallery", "Галерея");
+      }});
+
       function extractStartParam() {{
         const tgApp = getTelegramWebApp();
         if (tgApp && tgApp.initDataUnsafe && tgApp.initDataUnsafe.start_param) {{
@@ -3489,7 +3536,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
             }}
           }}
         }} catch (_) {{}}
-        return (INITIAL_CODE || "").trim();
+        if ((INITIAL_CODE || "").trim()) return String(INITIAL_CODE).trim();
+        const pathMatch = /^\/(?:a|album)\/([^\/?#]+)/i.exec(window.location.pathname || "");
+        if (pathMatch && pathMatch[1]) {{
+          try {{ return decodeURIComponent(pathMatch[1]).trim(); }} catch (_) {{ return pathMatch[1].trim(); }}
+        }}
+        return "";
       }}
 
       async function boot() {{
@@ -3497,24 +3549,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         if (tgApp && tgApp.BackButton && typeof tgApp.BackButton.onClick === "function") {{
           try {{ tgApp.BackButton.onClick(handleBackNavigation); }} catch (_) {{}}
         }}
-        await loadAuthAndFeed();
         const urlParams = new URLSearchParams(window.location.search);
         const rawStart = extractStartParam();
         const urlPhoto = urlParams.get("photo");
         if (rawStart) {{
           let targetCode = rawStart;
-          let targetPhoto = urlPhoto !== null ? parseInt(urlPhoto, 10) : -1;
+          let targetPhoto = urlPhoto !== null ? parseInt(urlPhoto, 10) : 0;
           const pMatch = /^(.+)_p(\d+)$/.exec(rawStart);
           if (pMatch) {{
             targetCode = pMatch[1];
             targetPhoto = parseInt(pMatch[2], 10);
           }}
-          try {{
-            await openAlbum(targetCode, Math.max(0, targetPhoto));
-          }} catch (err) {{
-            showToast(err.message || "Публикация не найдена");
-          }}
+          // Сразу открываем нужный пост без показа главной страницы; авторизация и фоновая лента грузятся параллельно
+          await authenticateTelegram(false);
+          await openAlbum(targetCode, Math.max(0, Number.isFinite(targetPhoto) ? targetPhoto : 0));
+          refreshLists().catch(() => {{}});
+          return;
         }}
+        await loadAuthAndFeed();
       }}
 
       if (document.readyState === "loading") {{

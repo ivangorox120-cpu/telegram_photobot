@@ -757,6 +757,24 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v24",
+            "Версия: v25",
         ]:
             self.assertIn(token, html_doc)
+
+
+class TestV25DirectMiniAppLinks(unittest.TestCase):
+    def test_direct_startapp_link_and_server_initial_code(self) -> None:
+        from bot.web.miniapp import render_miniapp_html
+
+        html_main = render_miniapp_html("a_10_2_deadbeef", bot_username="FrankPhoto_bot")
+        self.assertIn('const INITIAL_CODE = "a_10_2_deadbeef";', html_main)
+        self.assertIn('const BOT_USERNAME = "FrankPhoto_bot";', html_main)
+        self.assertIn('const MINIAPP_SHORT_NAME = "";', html_main)
+        self.assertIn("?startapp=${encodeURIComponent(param)}", html_main)
+        self.assertNotIn("?start=${encodeURIComponent(param)}", html_main)
+        self.assertIn("syncUrlForAlbum", html_main)
+        self.assertIn("albumErrorBox", html_main)
+        self.assertIn("tgWebAppStartParam", html_main)
+
+        html_short = render_miniapp_html("", bot_username="FrankPhoto_bot", miniapp_short_name="app")
+        self.assertIn('const MINIAPP_SHORT_NAME = "app";', html_short)
