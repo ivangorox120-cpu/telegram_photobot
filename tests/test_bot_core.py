@@ -982,3 +982,73 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
         self.assertIn("Версия: v29", html_doc)
+
+
+class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
+    async def test_downloads_shares_cooldown_persistence_and_video_thumb(self) -> None:
+        from api.webhook import _album_to_card, _album_to_detail
+        from bot.services.recommender import _engagement_quality
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = FakeBot()
+        st = TelegramChannelStorage(channel_id=-1001, link_secret="sec30")
+        prof = UserProfile(id=501, display_name="Иван", username="ivan")
+        rec = await st.publish_uploaded_files(
+            bot,
+            prof,
+            files=[("clip.mp4", b"fake-mp4-bytes", "video/mp4")],
+            thumbnails={0: ("thumb_0.jpg", b"fake-jpeg-thumb", "image/jpeg")},
+        )
+        self.assertEqual(rec.effective_title(), "Видео")
+        self.assertEqual(rec.items[0].media_type, "video")
+        self.assertTrue(bool(rec.items[0].thumb_file_id))
+
+        card = _album_to_card(rec)
+        self.assertEqual(card["cover_type"], "video")
+        self.assertTrue(card["cover_has_thumb"])
+        self.assertEqual(card["cover_url"], f"/media/{rec.code}/0?thumb=1")
+        self.assertEqual(card["downloads_count"], 0)
+        self.assertEqual(card["shares_count"], 0)
+
+        detail = _album_to_detail(rec, viewer_id=501)
+        self.assertEqual(detail["photos"][0]["thumb_url"], f"/media/{rec.code}/0?thumb=1")
+
+        # Download counter + anti-inflation cooldown
+        q_before = _engagement_quality(rec)
+        dl1, counted1 = await st.record_download(bot, rec.code, "u:777", viewer_id=777)
+        dl2, counted2 = await st.record_download(bot, rec.code, "u:777", viewer_id=777)
+        dl3, counted3 = await st.record_download(bot, rec.code, "u:888", viewer_id=888)
+        self.assertEqual((dl1, counted1), (1, True))
+        self.assertEqual((dl2, counted2), (1, False))
+        self.assertEqual((dl3, counted3), (2, True))
+
+        # Share counter + anti-inflation cooldown
+        sh1, sc1 = await st.record_share(bot, rec.code, "u:777", viewer_id=777)
+        sh2, sc2 = await st.record_share(bot, rec.code, "u:777", viewer_id=777)
+        self.assertEqual((sh1, sc1), (1, True))
+        self.assertEqual((sh2, sc2), (1, False))
+
+        # Shares & downloads positively impact recommender quality
+        self.assertGreater(_engagement_quality(rec), q_before)
+
+        # Persistence across reload
+        st2 = TelegramChannelStorage(channel_id=-1001, link_secret="sec30")
+        reloaded = await st2.get_publication_by_code(bot, rec.code)
+        self.assertIsNotNone(reloaded)
+        assert reloaded is not None
+        self.assertEqual(reloaded.downloads, 2)
+        self.assertEqual(reloaded.shares, 1)
+        self.assertEqual(reloaded.items[0].thumb_file_id, rec.items[0].thumb_file_id)
+
+        # Mini App HTML checks
+        html = render_miniapp_html("", "FrankPhoto_bot", "")
+        self.assertNotIn("Листать", html)
+        self.assertNotIn("openVerticalFeedBtn", html)
+        self.assertNotIn("viewReel", html)
+        self.assertNotIn("video-fs-btn", html)
+        self.assertIn("video-sound-btn", html)
+        self.assertIn("albumDownloads", html)
+        self.assertIn("albumShares", html)
+        self.assertIn("uploadVideoModal", html)
+        self.assertIn("Версия: v30", html)

@@ -82,6 +82,17 @@ class UserProfile:
         )
 
 
+def _extract_sent_thumb_id(sent: Any) -> str:
+    """Извлекает file_id встроенной миниатюры видео/документа из ответа Telegram, если она есть."""
+    for attr in ("video", "document", "animation"):
+        obj = getattr(sent, attr, None)
+        if obj is not None:
+            th = getattr(obj, "thumbnail", None) or getattr(obj, "thumb", None)
+            if th is not None and getattr(th, "file_id", None):
+                return str(th.file_id)
+    return ""
+
+
 def _extract_sent_file_ids(sent: Any) -> tuple[str, str]:
     """Извлекает (file_id, file_unique_id) из любого типа ответа Telegram (document/video/audio/sticker/animation/voice/photo)."""
     for attr in ("document", "video", "audio", "animation", "sticker", "voice", "video_note"):
@@ -119,6 +130,8 @@ class MediaItem:
     msg_id: int = 0
     media_type: Literal["photo", "video", "audio"] = "photo"
     filename: str = ""
+    thumb_file_id: str = ""
+    thumb_mime_type: str = "image/jpeg"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -137,6 +150,8 @@ class MediaItem:
             msg_id=int(data.get("msg_id", 0)),
             media_type=mt,  # type: ignore[arg-type]
             filename=str(data.get("filename", "")),
+            thumb_file_id=str(data.get("thumb_file_id", "")),
+            thumb_mime_type=str(data.get("thumb_mime_type", "image/jpeg") or "image/jpeg"),
         )
 
 
@@ -256,12 +271,21 @@ class PublicationRecord:
     view_events: list[int] = field(default_factory=list)
     clicks: int = 0
     shares: int = 0
+    downloads: int = 0
     reports: list[dict[str, Any]] = field(default_factory=list)
     moderated_hidden: bool = False
     comments: list[CommentRecord] = field(default_factory=list)
 
     def effective_title(self) -> str:
-        return self.title or self.caption or ("Альбом" if self.count > 1 else "Фотография")
+        if self.title or self.caption:
+            return self.title or self.caption
+        if self.count > 1:
+            return "Альбом"
+        if self.items and self.items[0].media_type == "video":
+            return "Видео"
+        if self.items and self.items[0].media_type == "audio":
+            return "Аудио"
+        return "Фотография"
 
     def reaction_counts(self) -> dict[str, int]:
         counts = {emoji: 0 for emoji in ALLOWED_REACTIONS}
@@ -303,6 +327,7 @@ class PublicationRecord:
             "view_events": list(self.view_events[-200:]),
             "clicks": int(self.clicks),
             "shares": int(self.shares),
+            "downloads": int(self.downloads),
             "reports": list(self.reports[-30:]),
             "moderated_hidden": bool(self.moderated_hidden),
             "comments": [c.to_dict() for c in self.comments],
@@ -350,6 +375,7 @@ class PublicationRecord:
             view_events=[int(x) for x in (data.get("view_events") or []) if isinstance(x, (int, float))][-200:],
             clicks=max(0, int(data.get("clicks", 0) or 0)),
             shares=max(0, int(data.get("shares", 0) or 0)),
+            downloads=max(0, int(data.get("downloads", 0) or 0)),
             reports=[r for r in (data.get("reports") or []) if isinstance(r, dict)][-30:],
             moderated_hidden=bool(data.get("moderated_hidden", False)),
             comments=comments,
@@ -390,6 +416,8 @@ class TelegramChannelStorage:
         self._notifications: dict[str, list[NotificationRecord]] = {}
         self._last_comment_at: dict[int, float] = {}
         self._view_cooldown: dict[tuple[str, str], float] = {}
+        self._download_cooldown: dict[tuple[str, str], float] = {}
+        self._share_cooldown: dict[tuple[str, str], float] = {}
         self._following: dict[str, list[int]] = {}
         self._interests: dict[str, UserInterestProfile] = {}
         self._hidden_posts: dict[str, list[str]] = {}
@@ -777,6 +805,7 @@ class TelegramChannelStorage:
         hashtags: str | list[str] | None = None,
         cover_index: int = 0,
         custom_cover: tuple[str, bytes, str] | None = None,
+        thumbnails: dict[int, tuple[str, bytes, str]] | None = None,
         allow_download: bool = True,
         visibility: Literal["public", "link_only"] = "public",
     ) -> PublicationRecord:
@@ -831,14 +860,34 @@ class TelegramChannelStorage:
                 if not fid:
                     raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
                 safe_mime = mime_type or "image/jpeg"
+                mtype = infer_media_type(safe_mime)
+                thumb_fid = _extract_sent_thumb_id(sent)
+                thumb_mime = "image/jpeg"
+                if thumbnails and idx in thumbnails:
+                    t_name, t_bytes, t_mime = thumbnails[idx]
+                    if t_bytes and len(t_bytes) <= 5 * 1024 * 1024:
+                        try:
+                            sent_th = await bot.send_document(
+                                chat_id=self.channel_id,
+                                document=BufferedInputFile(t_bytes, filename=t_name or f"thumb_{idx + 1}.jpg"),
+                                disable_notification=True,
+                            )
+                            tf, _ = _extract_sent_file_ids(sent_th)
+                            if tf:
+                                thumb_fid = tf
+                                thumb_mime = t_mime or "image/jpeg"
+                        except Exception:
+                            pass
                 return sent.message_id, MediaItem(
                     file_id=fid,
                     file_unique_id=fuid,
                     is_document=True,
                     mime_type=safe_mime,
                     msg_id=sent.message_id,
-                    media_type=infer_media_type(safe_mime),
+                    media_type=mtype,
                     filename=filename or f"media_{idx + 1}",
+                    thumb_file_id=thumb_fid,
+                    thumb_mime_type=thumb_mime,
                 )
 
         try:
@@ -904,6 +953,8 @@ class TelegramChannelStorage:
         user_id: int,
         code: str,
         files: list[tuple[str, bytes, str]],
+        *,
+        thumbnails: dict[int, tuple[str, bytes, str]] | None = None,
     ) -> PublicationRecord:
         """Добавляет следующую порцию фото к существующему альбому (для безлимитной загрузки)."""
         if not files:
@@ -933,6 +984,23 @@ class TelegramChannelStorage:
                     raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
                 added_mids.append(sent.message_id)
                 safe_mime = mime_type or "image/jpeg"
+                thumb_fid = _extract_sent_thumb_id(sent)
+                thumb_mime = "image/jpeg"
+                if thumbnails and idx in thumbnails:
+                    t_name, t_bytes, t_mime = thumbnails[idx]
+                    if t_bytes and len(t_bytes) <= 5 * 1024 * 1024:
+                        try:
+                            sent_th = await bot.send_document(
+                                chat_id=self.channel_id,
+                                document=BufferedInputFile(t_bytes, filename=t_name or f"thumb_{idx + 1}.jpg"),
+                                disable_notification=True,
+                            )
+                            tf, _ = _extract_sent_file_ids(sent_th)
+                            if tf:
+                                thumb_fid = tf
+                                thumb_mime = t_mime or "image/jpeg"
+                        except Exception:
+                            pass
                 added_items.append(
                     MediaItem(
                         file_id=fid,
@@ -942,6 +1010,8 @@ class TelegramChannelStorage:
                         msg_id=sent.message_id,
                         media_type=infer_media_type(safe_mime),
                         filename=filename or f"media_{idx + 1}",
+                        thumb_file_id=thumb_fid,
+                        thumb_mime_type=thumb_mime,
                     )
                 )
         except (ValidationError, StorageError):
@@ -1283,6 +1353,60 @@ class TelegramChannelStorage:
                 prof.seen_at[code] = float(unix_now)
             await self._persist_index_unlocked(bot)
             return int(rec.views), True
+
+    async def record_download(
+        self, bot: Bot, code: str, viewer_key: str, *, viewer_id: int | None = None
+    ) -> tuple[int, bool]:
+        """Учитывает реальное скачивание оригинала публикации (с защитой от повторных кликов за 60с)."""
+        await self.ensure_loaded(bot)
+        clean_key = (viewer_key or "anon").strip()[:80] or "anon"
+        now = time.monotonic()
+        cooldown = 60.0
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            cd_key = (clean_key, code)
+            last_ts = self._download_cooldown.get(cd_key, 0.0)
+            if last_ts and (now - last_ts) < cooldown:
+                return int(rec.downloads), False
+            self._download_cooldown[cd_key] = now
+            if len(self._download_cooldown) > 4000:
+                cutoff = now - cooldown
+                self._download_cooldown = {k: v for k, v in self._download_cooldown.items() if v >= cutoff}
+            rec.downloads = int(rec.downloads) + 1
+            if viewer_id is not None and viewer_id > 0:
+                ip = self._interests.setdefault(str(viewer_id), UserInterestProfile())
+                ip.record_signal("download", tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
+            await self._persist_index_unlocked(bot)
+            return int(rec.downloads), True
+
+    async def record_share(
+        self, bot: Bot, code: str, viewer_key: str, *, viewer_id: int | None = None
+    ) -> tuple[int, bool]:
+        """Учитывает нажатие «Поделиться» и получение ссылки (с защитой от накрутки за 60с)."""
+        await self.ensure_loaded(bot)
+        clean_key = (viewer_key or "anon").strip()[:80] or "anon"
+        now = time.monotonic()
+        cooldown = 60.0
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            cd_key = (clean_key, code)
+            last_ts = self._share_cooldown.get(cd_key, 0.0)
+            if last_ts and (now - last_ts) < cooldown:
+                return int(rec.shares), False
+            self._share_cooldown[cd_key] = now
+            if len(self._share_cooldown) > 4000:
+                cutoff = now - cooldown
+                self._share_cooldown = {k: v for k, v in self._share_cooldown.items() if v >= cutoff}
+            rec.shares = int(rec.shares) + 1
+            if viewer_id is not None and viewer_id > 0:
+                ip = self._interests.setdefault(str(viewer_id), UserInterestProfile())
+                ip.record_signal("share", tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
+            await self._persist_index_unlocked(bot)
+            return int(rec.shares), True
 
     async def toggle_save(
         self, bot: Bot, user_id: int, code: str, *, actor_name: str = "Пользователь"

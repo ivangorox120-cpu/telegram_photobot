@@ -330,10 +330,11 @@ def _engagement_quality(rec: Any) -> float:
     saves = len(rec.saves)
     comments = len(rec.comments)
     shares = int(getattr(rec, "shares", 0) or 0)
+    downloads = int(getattr(rec, "downloads", 0) or 0)
     clicks = int(getattr(rec, "clicks", 0) or 0)
     views = max(0, int(getattr(rec, "views", 0) or 0))
 
-    positive = likes * 3.0 + saves * 4.0 + comments * 2.2 + shares * 3.0 + clicks * 0.4
+    positive = likes * 3.0 + saves * 4.0 + comments * 2.2 + shares * 3.2 + downloads * 2.4 + clicks * 0.4
     net = positive - dislikes * 2.8
     # Сглаженная эффективность (высокий engagement rate при малых просмотрах тоже даёт высокий балл)
     rate_score = net / math.pow(views + 6.0, 0.58)

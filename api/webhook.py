@@ -79,6 +79,7 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], li
 
 def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
     cover_type = "photo"
+    cover_has_thumb = False
     if rec.cover_item:
         cover_url = f"/media/{rec.code}/cover"
     else:
@@ -86,8 +87,13 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         if first_photo_idx is not None:
             cover_url = f"/media/{rec.code}/{first_photo_idx}"
         elif rec.items:
-            cover_url = f"/media/{rec.code}/0"
-            cover_type = rec.items[0].media_type
+            first_item = rec.items[0]
+            cover_type = first_item.media_type
+            if cover_type == "video" and first_item.thumb_file_id:
+                cover_url = f"/media/{rec.code}/0?thumb=1"
+                cover_has_thumb = True
+            else:
+                cover_url = f"/media/{rec.code}/0"
         else:
             cover_url = f"/media/{rec.code}/0"
     counts = rec.reaction_counts()
@@ -102,6 +108,8 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "count": len(rec.items) or rec.count,
         "cover_url": cover_url,
         "cover_type": cover_type,
+        "cover_has_thumb": cover_has_thumb,
+        "has_video": any(it.media_type == "video" for it in rec.items),
         "created_at": rec.created_at,
         "visibility": rec.visibility,
         "allow_download": rec.allow_download,
@@ -109,6 +117,8 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "dislikes_count": counts.get("👎", 0),
         "saves_count": len(rec.saves),
         "views_count": int(rec.views),
+        "downloads_count": int(rec.downloads),
+        "shares_count": int(rec.shares),
         "comments_count": len(rec.comments),
         "score": rec.popularity_score(),
     }
@@ -134,12 +144,15 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "my_reaction": my_reaction,
         "saves_count": len(rec.saves),
         "views_count": int(rec.views),
+        "downloads_count": int(rec.downloads),
+        "shares_count": int(rec.shares),
         "is_saved": is_saved,
         "comments": [c.to_public_dict(viewer_id) for c in rec.comments],
         "photos": [
             {
                 "index": idx,
                 "url": f"/media/{rec.code}/{idx}",
+                "thumb_url": f"/media/{rec.code}/{idx}?thumb=1" if item.thumb_file_id else "",
                 "original_url": f"/media/{rec.code}/{idx}?download=1" if rec.allow_download else "",
                 "mime_type": item.mime_type,
                 "media_type": item.media_type,
@@ -262,7 +275,7 @@ class _AsyncRuntime:
                     self._media_bytes_cache.popitem(last=False)
 
     def fetch_media_bytes(
-        self, code: str, key: str, *, download: bool = False, viewer_id: int | None = None
+        self, code: str, key: str, *, download: bool = False, thumb: bool = False, viewer_id: int | None = None
     ) -> tuple[bytes, str] | None:
         _, settings, bot, dp = self.ensure_started()
         if decode_publication_code(code, settings.link_secret) is None:
@@ -287,27 +300,32 @@ class _AsyncRuntime:
             if item is None:
                 return None
 
+            target_fid = item.thumb_file_id if (thumb and item.thumb_file_id) else item.file_id
+            target_mime = (item.thumb_mime_type or "image/jpeg") if (thumb and item.thumb_file_id) else (item.mime_type or "image/jpeg")
+            if thumb and not item.thumb_file_id:
+                return None
+
             now = time.monotonic()
-            cached = self._file_path_cache.get(item.file_id)
+            cached = self._file_path_cache.get(target_fid)
             file_path = cached[0] if cached and cached[1] > now else None
             if not file_path:
-                tg_file = await bot.get_file(item.file_id)
+                tg_file = await bot.get_file(target_fid)
                 if not tg_file.file_path:
                     return None
                 file_path = tg_file.file_path
-                self._file_path_cache[item.file_id] = (file_path, now + FILE_PATH_CACHE_TTL)
+                self._file_path_cache[target_fid] = (file_path, now + FILE_PATH_CACHE_TTL)
 
-            if item.file_id in self._media_bytes_cache:
-                self._media_bytes_cache.move_to_end(item.file_id)
-                return self._media_bytes_cache[item.file_id]
+            if target_fid in self._media_bytes_cache:
+                self._media_bytes_cache.move_to_end(target_fid)
+                return self._media_bytes_cache[target_fid]
 
             buf = io.BytesIO()
             await bot.download_file(file_path, destination=buf)
-            result = (buf.getvalue(), item.mime_type or "image/jpeg")
+            result = (buf.getvalue(), target_mime)
             if len(result[0]) <= 20 * 1024 * 1024:
-                self._media_bytes_cache[item.file_id] = result
-                self._media_bytes_cache.move_to_end(item.file_id)
-                while len(self._media_bytes_cache) > 6:
+                self._media_bytes_cache[target_fid] = result
+                self._media_bytes_cache.move_to_end(target_fid)
+                while len(self._media_bytes_cache) > 12:
                     self._media_bytes_cache.popitem(last=False)
             return result
 
@@ -577,13 +595,28 @@ class handler(BaseHTTPRequestHandler):
                         self._send_json(400, {"ok": False, "error": "bad_media_path"})
                         return
                     download = query.get("download", ["0"])[0] == "1"
+                    thumb = query.get("thumb", ["0"])[0] == "1"
                     viewer = self._auth_user(required=False)
                     media = _RUNTIME.fetch_media_bytes(
-                        parts[0], parts[1], download=download, viewer_id=viewer.id if viewer else None
+                        parts[0], parts[1], download=download, thumb=thumb, viewer_id=viewer.id if viewer else None
                     )
                     if media is None:
                         self._send_json(404, {"ok": False, "error": "media_not_found"})
                         return
+                    if download:
+                        try:
+                            _, _, bot_dl, dp_dl = _RUNTIME.ensure_started()
+                            storage_dl: TelegramChannelStorage = dp_dl["storage"]
+                            if viewer is not None:
+                                dl_key = f"u:{viewer.id}"
+                            else:
+                                ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
+                                dl_key = f"g:{ip or 'anon'}"
+                            _RUNTIME.run(
+                                storage_dl.record_download(bot_dl, parts[0], dl_key, viewer_id=viewer.id if viewer else None)
+                            )
+                        except Exception:
+                            pass
                     data, mime_type = media
                     total_len = len(data)
                     ext = _mime_to_ext(mime_type)
@@ -691,6 +724,23 @@ class handler(BaseHTTPRequestHandler):
                     storage.record_view(bot, code, viewer_key, source=src, viewer_id=viewer.id if viewer else None)
                 )
                 self._send_json(200, {"ok": True, "views_count": views_count, "counted": counted})
+                return
+
+            if path.startswith("/api/albums/") and path.endswith("/share"):
+                code = path.removeprefix("/api/albums/").removesuffix("/share").strip("/")
+                _, _, bot, dp = _RUNTIME.ensure_started()
+                storage: TelegramChannelStorage = dp["storage"]
+                viewer = self._auth_user(required=False)
+                if viewer is not None:
+                    viewer_key = f"u:{viewer.id}"
+                else:
+                    hdr_key = (self.headers.get("X-Viewer-Key") or "").strip()[:64]
+                    ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
+                    viewer_key = f"g:{hdr_key or ip or 'anon'}"
+                shares_count, counted = _RUNTIME.run(
+                    storage.record_share(bot, code, viewer_key, viewer_id=viewer.id if viewer else None)
+                )
+                self._send_json(200, {"ok": True, "shares_count": shares_count, "counted": counted})
                 return
 
             user = self._auth_user(required=True)
@@ -817,6 +867,7 @@ class handler(BaseHTTPRequestHandler):
 
                 photo_files: list[tuple[str, bytes, str]] = []
                 custom_cover: tuple[str, bytes, str] | None = None
+                thumbnails: dict[int, tuple[str, bytes, str]] = {}
                 for field_name, fname, data, mime in files:
                     ext = Path(fname).suffix.lower()
                     if mime.lower() in ("", "application/octet-stream"):
@@ -828,6 +879,10 @@ class handler(BaseHTTPRequestHandler):
                         custom_cover = (fname, data, mime)
                     elif field_name == "photos":
                         photo_files.append((fname, data, mime))
+                    elif field_name.startswith("thumb_"):
+                        idx_s = field_name.removeprefix("thumb_")
+                        if idx_s.isdigit():
+                            thumbnails[int(idx_s)] = (fname, data, mime)
 
                 cover_idx = int(fields.get("cover_index", "0") or "0")
                 allow_dl = fields.get("allow_download", "1") != "0"
@@ -844,6 +899,7 @@ class handler(BaseHTTPRequestHandler):
                         hashtags=fields.get("hashtags", ""),
                         cover_index=cover_idx,
                         custom_cover=custom_cover,
+                        thumbnails=thumbnails,
                         allow_download=allow_dl,
                         visibility=vis,
                     ),
@@ -862,6 +918,7 @@ class handler(BaseHTTPRequestHandler):
                 raw_body = self.rfile.read(length)
                 _, files = _parse_multipart(content_type, raw_body)
                 photo_files: list[tuple[str, bytes, str]] = []
+                thumbnails: dict[int, tuple[str, bytes, str]] = {}
                 for field_name, fname, data, mime in files:
                     ext = Path(fname).suffix.lower()
                     if mime.lower() in ("", "application/octet-stream"):
@@ -871,8 +928,12 @@ class handler(BaseHTTPRequestHandler):
                         raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
                     if field_name == "photos":
                         photo_files.append((fname, data, mime))
+                    elif field_name.startswith("thumb_"):
+                        idx_s = field_name.removeprefix("thumb_")
+                        if idx_s.isdigit():
+                            thumbnails[int(idx_s)] = (fname, data, mime)
                 rec = _RUNTIME.run(
-                    storage.append_uploaded_files(bot, user.id, code, photo_files),
+                    storage.append_uploaded_files(bot, user.id, code, photo_files, thumbnails=thumbnails),
                     timeout=180.0,
                 )
                 _RUNTIME.warm_media_cache(rec.items[-len(photo_files):], photo_files)

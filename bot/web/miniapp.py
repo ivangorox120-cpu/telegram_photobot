@@ -31,7 +31,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     ic_arrow_right = icon_tag("arrow-right")
     ic_share = icon_tag("share")
     ic_download = icon_tag("download")
-    ic_fullscreen = icon_tag("fullscreen")
     ic_upload = icon_tag("upload", "ic ic-lg")
     ic_empty = icon_tag("gallery", "ic ic-xl")
     ic_sun = icon_tag("sun")
@@ -41,7 +40,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     ic_lock = icon_tag("lock", "ic ic-sm")
     ic_globe = icon_tag("globe", "ic ic-sm")
     ic_link = icon_tag("link", "ic ic-sm")
-    ic_feed = icon_tag("feed")
     ic_gallery = icon_tag("gallery")
     ic_gamepad = icon_tag("gamepad", "ic ic-sm")
     ic_move = icon_tag("move", "ic ic-sm")
@@ -207,7 +205,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
     .view {{ display: none; }}
     .view.active {{ display: block; animation: fadeIn 0.14s cubic-bezier(0.22, 1, 0.36, 1); }}
-    #viewReel.view.active {{ animation: none; }}
 
     @keyframes fadeIn {{
       from {{ opacity: 0; }}
@@ -415,22 +412,1251 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       object-fit: contain;
       background: #000;
     }}
-    .video-fs-btn {{
+    .video-sound-btn {{
       position: absolute;
       top: 12px;
       left: 12px;
-      z-index: 6;
+      z-index: 8;
       width: 38px;
       height: 38px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(12, 12, 14, 0.72);
+      background: rgba(12, 12, 14, 0.74);
       color: #fff;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       backdrop-filter: blur(8px);
+      transition: transform 0.14s ease, background 0.14s ease;
+    }}
+    .video-sound-btn:active {{ transform: scale(0.92); }}
+    .card-cover video.card-video-thumb {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #0d0d10;
+      pointer-events: none;
+    }}
+    .video-play-badge {{
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      z-index: 4;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(11, 11, 14, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }}
+    .thumb-btn {{ position: relative; }}
+    .thumb-btn video.thumb-video-preview {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }}
+    .thumb-play-dot {{
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(11, 11, 14, 0.76);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }}
+    .upload-play-btn {{
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(11, 11, 14, 0.76);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      z-index: 3;
+    }}
+    .upload-thumb-err {{
+      position: absolute;
+      inset: 0;
+      background: rgba(12, 12, 16, 0.84);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px;
+      text-align: center;
+      font-size: 11px;
+      color: #f87171;
+      z-index: 4;
+    }}
+    .upload-thumb-retry {{
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }}
+    .upload-thumb-status {{
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(11, 11, 14, 0.76);
+      color: #e4e4e7;
+      font-size: 10.5px;
+      z-index: 3;
+    }}
+    .card-stats {{
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }}
+    .album-stats-inline {{
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--muted);
+    }}
+    .dots-bar {{
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 0 2px;
+    }}
+    .dot {{
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      opacity: 0.55;
+      transform: scaleX(1);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+      cursor: pointer;
+    }}
+    .dot.active {{
+      opacity: 1;
+      background: var(--accent);
+      transform: scaleX(2.1);
+    }}
+    .upload-video-preview {{
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      display: block;
+      background: #000;
+    }}
+
+    .album-stage img {{
+      max-width: 100%;
+      max-height: 60dvh;
+      object-fit: contain;
+      display: block;
+      cursor: zoom-in;
+    }}
+
+    .stage-counter {{
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(11, 11, 13, 0.78);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }}
+
+    .stage-nav {{
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      background: rgba(20, 20, 24, 0.78);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }}
+
+    .stage-prev {{ left: 10px; }}
+    .stage-next {{ right: 10px; }}
+
+    .thumbs-row {{
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 10px 2px 4px;
+      scrollbar-width: none;
+    }}
+    .thumbs-row::-webkit-scrollbar {{ display: none; }}
+
+    .thumb-wrap {{ position: relative; flex: 0 0 auto; }}
+
+    .thumb-btn {{
+      width: 58px;
+      height: 58px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px solid transparent;
+      padding: 0;
+      background: var(--surface);
+      opacity: 0.58;
+      cursor: pointer;
+    }}
+
+    .thumb-btn.active {{ opacity: 1; border-color: var(--accent); }}
+    .thumb-btn img {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
+
+    .thumb-del-x {{
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      background: #1b1b20;
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }}
+
+    .album-info, .comments-box, .panel {{
+      margin-top: 12px;
+      padding: 14px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }}
+
+    .panel {{
+      margin-top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }}
+
+    .album-info-head {{
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }}
+
+    .album-name {{ margin: 0; font-size: 18px; font-weight: 600; }}
+    .album-desc {{ margin: 8px 0 0; font-size: 14px; color: var(--muted); line-height: 1.45; white-space: pre-wrap; }}
+
+    .album-author-row {{
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--muted);
+    }}
+
+    .actions-row {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }}
+
+    .btn {{
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+
+    .btn.primary {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+
+    .btn.danger {{
+      border-color: rgba(255, 90, 95, 0.45);
+      color: var(--danger);
+    }}
+
+    /* Реакции (единый стиль SVG-иконок) */
+    .reactions-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }}
+
+    .react-pill {{
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }}
+
+    .react-pill.active {{
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-fg);
+    }}
+
+    /* Комментарии */
+    .comments-title {{
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }}
+
+    .comment-form {{ display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }}
+
+    .reply-banner {{
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      font-size: 12px;
+      color: var(--muted);
+    }}
+    .reply-banner.open {{ display: flex; }}
+
+    .comment-input-row {{ display: flex; gap: 8px; }}
+
+    .input, .textarea {{
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+    }}
+
+    .textarea {{ min-height: 76px; resize: vertical; }}
+
+    .comment-item {{
+      display: flex;
+      gap: 10px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }}
+
+    .comment-body {{ flex: 1; min-width: 0; }}
+    .comment-meta {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }}
+    .comment-author {{ font-weight: 600; color: var(--text); }}
+    .comment-reply-quote {{ margin-top: 3px; font-size: 11.5px; color: var(--muted); }}
+    .comment-text {{ margin-top: 4px; font-size: 13.5px; line-height: 1.4; word-break: break-word; }}
+    .comment-actions {{ margin-top: 5px; display: flex; gap: 12px; font-size: 12px; }}
+
+    .link-btn {{
+      background: none;
+      border: none;
+      color: var(--muted);
+      padding: 0;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }}
+
+    /* Загрузка */
+    .field-label {{ font-size: 12.5px; color: var(--muted); margin-bottom: 5px; display: block; }}
+
+    .upload-drop {{
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 24px 14px;
+      border-radius: 14px;
+      border: 1.5px dashed var(--border-strong);
+      background: var(--bg);
+      cursor: pointer;
+      text-align: center;
+    }}
+
+    .upload-list {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }}
+
+    .upload-item {{
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }}
+
+    .upload-item img {{ width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; }}
+
+    .upload-item-bar {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px;
+      gap: 4px;
+      background: var(--surface-2);
+    }}
+
+    .mini-btn {{
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 4px 7px;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }}
+
+    .mini-btn.active {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+
+    /* Нижняя навигация */
+    .tabbar {{
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+      background: var(--overlay);
+      backdrop-filter: blur(14px);
+      border-top: 1px solid var(--border);
+    }}
+
+    .tab-btn {{
+      background: none;
+      border: none;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      padding: 2px 0;
+      cursor: pointer;
+    }}
+
+    .tab-btn.active {{ color: var(--text); font-weight: 600; }}
+
+    /* Настройки в профиле */
+    .setting-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }}
+
+    /* Модалки и Lightbox */
+    .modal-backdrop {{
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      opacity: 0;
+      pointer-events: none;
+      visibility: hidden;
+      transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.16s ease;
+    }}
+    .modal-backdrop.open {{
+      opacity: 1;
+      pointer-events: auto;
+      visibility: visible;
+    }}
+
+    .modal-card {{
+      width: 100%;
+      max-width: 400px;
+      border-radius: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transform: scale(0.96) translateY(6px);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    .modal-backdrop.open .modal-card {{
+      transform: scale(1) translateY(0);
+    }}
+
+    body.lightbox-open {{
+      overflow: hidden !important;
+      touch-action: none;
+    }}
+    .lightbox {{
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 200;
+      background: #000000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }}
+    .lightbox.open {{ display: flex; }}
+    .lightbox img {{
+      width: 100%;
+      height: 100%;
+      max-width: 100vw;
+      max-height: 100dvh;
+      object-fit: contain;
+      display: block;
+      user-select: none;
+    }}
+    @media (orientation: landscape) {{
+      .lightbox {{
+        padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+      }}
+      .lightbox-counter {{
+        top: max(10px, env(safe-area-inset-top));
+        left: max(14px, env(safe-area-inset-left));
+      }}
+      #lightboxClose {{
+        top: max(10px, env(safe-area-inset-top)) !important;
+        right: max(14px, env(safe-area-inset-right)) !important;
+      }}
+    }}
+    .lightbox-counter {{
+      position: fixed;
+      top: max(18px, env(safe-area-inset-top));
+      left: 16px;
+      z-index: 130;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(15, 15, 18, 0.82);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }}
+    .comment-reactions {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }}
+    .comment-react-pill {{
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 11.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }}
+    .comment-react-pill.active {{
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-fg);
+    }}
+
+    .toast {{
+      position: fixed;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: var(--accent);
+      color: var(--accent-fg);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 150;
+    }}
+    .toast.show {{ opacity: 1; transform: translateX(-50%) translateY(0); }}
+    .header-right {{ display: flex; align-items: center; gap: 8px; }}
+    .bell-wrap {{ position: relative; }}
+    .bell-badge {{
+      position: absolute;
+      top: -3px;
+      right: -3px;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }}
+    .bell-badge.show {{ display: inline-flex; }}
+    .toggle-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 13.5px;
+    }}
+    .seg-row {{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }}
+    .seg-btn {{
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--muted);
+      border-radius: 12px;
+      padding: 9px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+    }}
+    .seg-btn.active {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+    .protected-img {{
+      -webkit-touch-callout: none !important;
+      -webkit-user-select: none !important;
+      user-select: none !important;
+      pointer-events: none !important;
+    }}
+    .stage-shield {{
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      background: transparent;
+      display: none;
+      cursor: zoom-in;
+    }}
+    .stage-shield.active {{
+      display: block;
+    }}
+    .rich-link {{
+      color: #5ea8ff;
+      text-decoration: underline;
+      word-break: break-all;
+    }}
+    .edit-photos-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 6px;
+    }}
+    .edit-photo-tile {{
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 1 / 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }}
+    .stage-video {{
+      max-width: 100%;
+      max-height: 60dvh;
+      width: 100%;
+      background: #000;
+      display: none;
+    }}
+    .audio-list {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }}
+    .audio-card {{
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .audio-card-head {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 500;
+    }}
+    .audio-card audio {{
+      width: 100%;
+      height: 36px;
+    }}
+    .media-placeholder {{
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12px;
+      padding: 8px;
+      text-align: center;
+    }}
+    .edit-photo-tile img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }}
+    .notif-item {{
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      cursor: pointer;
+    }}
+    .notif-item.unread {{ font-weight: 600; }}
+    .notif-date {{ font-size: 11px; color: var(--muted); margin-top: 3px; }}
+    .badge-vis {{
+      position: absolute;
+      left: 8px;
+      top: 8px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(11, 11, 13, 0.78);
+      color: #fff;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }}
+
+    .empty {{
+      text-align: center;
+      padding: 44px 16px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }}
+
+    /* === v17: 3-mode UX (Галерея / Вертикальная Лента TikTok / Альбомы) === */
+    .sort-bar {{
+      display: flex;
+      gap: 6px;
+      margin-bottom: 12px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }}
+    .sort-bar::-webkit-scrollbar {{ display: none; }}
+    .sort-chip {{
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }}
+    .sort-chip.active {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+    .gallery-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }}
+    @media (min-width: 680px) {{
+      .gallery-grid {{
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+      }}
+    }}
+    @media (min-width: 1024px) {{
+      .gallery-grid {{
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }}
+    }}
+    .gallery-tile {{
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }}
+    .gallery-tile img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.2s ease;
+    }}
+    .gallery-tile:active img {{ transform: scale(0.97); }}
+    .gallery-tile-game {{
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      max-width: calc(100% - 12px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(11, 11, 13, 0.72);
+      color: #fff;
+    }}
+    .card-game-tag {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 8px;
+      margin-bottom: 5px;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+    @keyframes fadeIn {{
+      from {{ opacity: 0; }}
+      to {{ opacity: 1; }}
+    }}
+
+    /* Поиск */
+    .search-box {{
+      position: relative;
+      margin-bottom: 12px;
+    }}
+
+    .search-box .search-ic {{
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      pointer-events: none;
+    }}
+
+    .search-input {{
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 10px 12px 10px 38px;
+      font-size: 14px;
+      outline: none;
+    }}
+
+    .search-input:focus {{
+      border-color: var(--border-strong);
+    }}
+
+    /* Сетка карточек */
+    .grid {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }}
+
+    @media (min-width: 640px) {{
+      .grid {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+    }}
+
+    .card {{
+      position: relative;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease;
+    }}
+
+    .card:active {{ transform: scale(0.985); }}
+
+    .card-cover {{
+      position: relative;
+      aspect-ratio: 4 / 5;
+      background: var(--surface-2);
+      overflow: hidden;
+    }}
+
+    .card-cover img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }}
+
+    .badge-count {{
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(11, 11, 13, 0.78);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 11px;
+      font-weight: 500;
+    }}
+
+    .card-delete-x {{
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 5;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(15, 15, 18, 0.84);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }}
+
+    .card-body {{ padding: 10px 11px 11px; }}
+
+    .card-title {{
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }}
+
+    .card-sub {{
+      margin-top: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }}
+
+    .card-author {{
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+
+    .card-stats {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }}
+
+    .stat-pair {{
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }}
+
+    /* Страница альбома */
+    .album-stage {{
+      position: relative;
+      background: #050506;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      min-height: 280px;
+      max-height: 62dvh;
+    }}
+    .carousel-track {{
+      display: flex;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      touch-action: pan-y;
+      will-change: transform;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    .carousel-track::-webkit-scrollbar {{ display: none; }}
+    .carousel-slide {{
+      position: relative;
+      flex: 0 0 100%;
+      width: 100%;
+      min-height: 280px;
+      max-height: 62dvh;
+      scroll-snap-align: center;
+      scroll-snap-stop: always;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #050506;
+    }}
+    .carousel-slide img {{
+      max-width: 100%;
+      max-height: 62dvh;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      display: block;
+      cursor: zoom-in;
+    }}
+    .carousel-slide video {{
+      max-width: 100%;
+      max-height: 62dvh;
+      width: 100%;
+      background: #000;
+      display: block;
+    }}
+    .lightbox .carousel-slide {{
+      min-height: 100dvh;
+      max-height: 100dvh;
+      background: #000;
+    }}
+    .lightbox .carousel-slide img,
+    .lightbox .carousel-slide video {{
+      width: 100%;
+      height: 100%;
+      max-width: 100vw;
+      max-height: 100dvh;
+      object-fit: contain;
+      background: #000;
+    }}
+    .video-sound-btn {{
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 8;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(12, 12, 14, 0.74);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: transform 0.14s ease, background 0.14s ease;
+    }}
+    .video-sound-btn:active {{ transform: scale(0.92); }}
+    .card-cover video.card-video-thumb {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #0d0d10;
+      pointer-events: none;
+    }}
+    .video-play-badge {{
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      z-index: 4;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: rgba(11, 11, 14, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }}
+    .thumb-btn {{ position: relative; }}
+    .thumb-btn video.thumb-video-preview {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }}
+    .thumb-play-dot {{
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(11, 11, 14, 0.76);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }}
+    .upload-play-btn {{
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(11, 11, 14, 0.76);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      z-index: 3;
+    }}
+    .upload-thumb-err {{
+      position: absolute;
+      inset: 0;
+      background: rgba(12, 12, 16, 0.84);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px;
+      text-align: center;
+      font-size: 11px;
+      color: #f87171;
+      z-index: 4;
+    }}
+    .upload-thumb-retry {{
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }}
+    .upload-thumb-status {{
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(11, 11, 14, 0.76);
+      color: #e4e4e7;
+      font-size: 10.5px;
+      z-index: 3;
+    }}
+    .card-stats {{
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }}
+    .album-stats-inline {{
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--muted);
     }}
     .dots-bar {{
       display: flex;
@@ -1541,7 +2767,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <button type="button" class="sort-chip" data-feed-tab="following">Подписки</button>
         <button type="button" class="sort-chip" data-feed-tab="trending">Популярное</button>
         <button type="button" class="sort-chip" data-feed-tab="fresh">Свежие</button>
-        <button type="button" id="openVerticalFeedBtn" class="sort-chip" style="display:inline-flex;align-items:center;gap:5px;">{ic_feed} Листать</button>
       </div>
       <div class="sort-bar" id="trendWindowBar" style="display:none;margin-top:-4px;">
         <button type="button" class="sort-chip" data-window="1h">За час</button>
@@ -1581,21 +2806,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div id="authorPostsEmpty" class="empty" style="display:none;">
         {ic_empty}
         <div>У этого автора пока нет публичных публикаций.</div>
-      </div>
-    </section>
-
-    <!-- Полноэкранный вертикальный просмотр публикаций (свайп вверх/вниз + зум 2 пальцами) -->
-    <section id="viewReel" class="view">
-      <div id="reelShell" class="reel-shell">
-        <div class="reel-topbar">
-          <button id="reelBackBtn" class="icon-btn" type="button" aria-label="Назад" style="background:rgba(11,11,13,0.65);color:#fff;border-color:rgba(255,255,255,0.18);">{ic_arrow_left}</button>
-          <span id="reelCounter" class="reel-counter">0 / 0</span>
-        </div>
-        <div id="reelTrack" class="reel-track"></div>
-        <div id="reelEmpty" class="empty" style="display:none;color:#fff;margin:auto;">
-          {ic_empty}
-          <div>В ленте пока нет публикаций.</div>
-        </div>
       </div>
     </section>
 
@@ -1707,8 +2917,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <div id="albumTagsBar" class="tags-bar" style="margin-top:8px;margin-bottom:2px;"></div>
         <div class="album-author-row">
           <button id="albumAuthor" class="author-link-btn" type="button"></button>
-          <span style="display:inline-flex;align-items:center;gap:10px;">
+          <span class="album-stats-inline">
             <span id="albumViews" class="stat-pair"></span>
+            <span id="albumDownloads" class="stat-pair"></span>
+            <span id="albumShares" class="stat-pair"></span>
             <span id="albumDate"></span>
           </span>
         </div>
@@ -1784,7 +2996,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v29</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v30</div>
       </div>
     </section>
 
@@ -1906,6 +3118,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     </div>
   </div>
 
+  <!-- Предпросмотр выбранного видео перед публикацией -->
+  <div id="uploadVideoModal" class="modal-backdrop" style="z-index:150;">
+    <div class="modal-card" style="max-width:460px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <h3 class="modal-title" style="margin:0;">Проверка видео</h3>
+        <button id="uploadVideoCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
+      </div>
+      <video id="uploadVideoPlayer" controls playsinline style="width:100%;max-height:62dvh;border-radius:12px;background:#000;display:block;"></video>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -1970,8 +3193,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         currentPhotoIdx: 0,
         previousTab: "feed",
         currentView: "feed",
-        reelIdx: 0,
-        reelObserver: null,
         albumCache: new Map(),
         movePhotoIdx: -1,
         uploadFiles: [],
@@ -2191,12 +3412,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           state.feedScrollY = window.scrollY || 0;
         }}
         state.currentView = name;
-        document.body.classList.toggle("reel-active", name === "reel");
         document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
         const map = {{
           feed: "viewFeed",
           saved: "viewSaved",
-          reel: "viewReel",
           mine: "viewMine",
           upload: "viewUpload",
           album: "viewAlbum",
@@ -2210,9 +3429,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
-        if (name !== "reel" && name !== "album") cancelPendingView();
-        if (name !== "reel") {{
-          $("reelTrack").querySelectorAll("video").forEach((v) => v.pause());
+        if (name !== "album") {{
+          cancelPendingView();
+          releaseAlbumVideos();
         }}
         if (name === "feed" || name === "saved" || name === "upload" || name === "mine") {{
           syncUrlForAlbum("", 0);
@@ -2240,10 +3459,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               ${{item.cover_type === "audio"
                 ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-xl")}}<span>Музыка</span></div>`
                 : item.cover_type === "video"
-                  ? `<div class="media-placeholder">${{iconSvg("video", "ic ic-xl")}}<span>Видео</span></div>`
-                  : `<img src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" />`}}
+                  ? (item.cover_has_thumb
+                      ? `<img src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" /><span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>`
+                      : `<video class="card-video-thumb" src="${{item.cover_url}}#t=0.1" muted playsinline preload="metadata"></video><span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>`)
+                  : `<img src="${{item.cover_url}}" loading="lazy" decoding="async" alt="" />${{item.has_video ? `<span class="video-play-badge">${{iconSvg("play", "ic ic-xs")}}</span>` : ""}}`}}
               ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
-              ${{item.count > 1 ? `<span class="badge-count">${{item.count}} фото</span>` : ""}}
+              ${{item.count > 1 ? `<span class="badge-count">${{item.count}} файл.</span>` : ""}}
             </div>
             <div class="card-body">
               ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
@@ -2255,6 +3476,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                   <span class="stat-pair">${{iconSvg("eye", "ic ic-sm")}}<span data-views-code="${{item.code}}">${{item.views_count || 0}}</span></span>
                   <span class="stat-pair">${{iconSvg("thumb-up", "ic ic-sm")}}${{item.likes_count || 0}}</span>
                   <span class="stat-pair">${{iconSvg("comment", "ic ic-sm")}}${{item.comments_count || 0}}</span>
+                  <span class="stat-pair">${{iconSvg("download", "ic ic-sm")}}<span data-downloads-code="${{item.code}}">${{item.downloads_count || 0}}</span></span>
+                  <span class="stat-pair">${{iconSvg("share", "ic ic-sm")}}<span data-shares-code="${{item.code}}">${{item.shares_count || 0}}</span></span>
                 </span>
               </div>
             </div>
@@ -2387,25 +3610,73 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         renderCards($("savedGrid"), $("savedEmpty"), state.saved, false);
       }}
 
-      function getFilteredPhotos() {{
-        const q = (state.searchQuery || "").trim().toLowerCase();
-        if (!q) return state.photos;
-        return state.photos.filter((p) =>
-          (p.album_title || "").toLowerCase().includes(q)
-          || (p.game || "").toLowerCase().includes(q)
-          || (p.description || "").toLowerCase().includes(q)
-          || (p.author_name || "").toLowerCase().includes(q)
-        );
+      const VIDEO_MUTE_KEY = "frankphoto_video_muted";
+      function getVideoMutedPref() {{
+        try {{ return localStorage.getItem(VIDEO_MUTE_KEY) === "1"; }} catch (_) {{ return false; }}
+      }}
+      function setVideoMutedPref(muted) {{
+        try {{ localStorage.setItem(VIDEO_MUTE_KEY, muted ? "1" : "0"); }} catch (_) {{}}
+        document.querySelectorAll(".video-sound-btn").forEach((btn) => {{
+          btn.innerHTML = iconSvg(muted ? "volume-off" : "volume-on", "ic");
+          btn.setAttribute("aria-label", muted ? "Включить звук" : "Выключить звук");
+        }});
+      }}
+      function pauseAllVideos(exceptEl = null) {{
+        document.querySelectorAll("video").forEach((v) => {{
+          if (v !== exceptEl && !v.paused) {{
+            try {{ v.pause(); }} catch (_) {{}}
+          }}
+        }});
+      }}
+      function releaseAlbumVideos() {{
+        ["stageTrack", "lightboxTrack"].forEach((id) => {{
+          const el = $(id);
+          if (!el) return;
+          el.querySelectorAll("video").forEach((v) => {{
+            try {{
+              v.pause();
+              v.removeAttribute("src");
+              v.load();
+            }} catch (_) {{}}
+          }});
+          if (id === "stageTrack") el.dataset.key = "";
+        }});
+      }}
+      function syncDownloadsInUI(code, count) {{
+        if (!code || typeof count !== "number") return;
+        document.querySelectorAll(`[data-downloads-code="${{code}}"]`).forEach((el) => {{
+          el.textContent = String(count);
+        }});
+        if (state.currentAlbum && state.currentAlbum.code === code) {{
+          state.currentAlbum.downloads_count = count;
+          const dEl = $("albumDownloads");
+          if (dEl) dEl.innerHTML = `${{iconSvg("download", "ic ic-sm")}}${{count}}`;
+        }}
+        [state.feed, state.mine, state.saved].forEach((arr) => {{
+          (arr || []).forEach((it) => {{ if (it.code === code) it.downloads_count = count; }});
+        }});
+      }}
+      function syncSharesInUI(code, count) {{
+        if (!code || typeof count !== "number") return;
+        document.querySelectorAll(`[data-shares-code="${{code}}"]`).forEach((el) => {{
+          el.textContent = String(count);
+        }});
+        if (state.currentAlbum && state.currentAlbum.code === code) {{
+          state.currentAlbum.shares_count = count;
+          const sEl = $("albumShares");
+          if (sEl) sEl.innerHTML = `${{iconSvg("share", "ic ic-sm")}}${{count}}`;
+        }}
+        [state.feed, state.mine, state.saved].forEach((arr) => {{
+          (arr || []).forEach((it) => {{ if (it.code === code) it.shares_count = count; }});
+        }});
       }}
 
-      function buildDirectLink(albumCode, photoIdx) {{
-        const hasPhoto = Number.isInteger(photoIdx) && photoIdx >= 0;
-        const param = hasPhoto ? `${{albumCode}}_p${{photoIdx}}` : albumCode;
+      function buildDirectLink(albumCode, photoIdx = -1) {{
+        const hasPhoto = Number.isInteger(photoIdx) && photoIdx > 0;
+        const startParam = hasPhoto ? `${{albumCode}}_${{photoIdx}}` : albumCode;
         if (BOT_USERNAME) {{
-          if (MINIAPP_SHORT_NAME) {{
-            return `https://t.me/${{BOT_USERNAME}}/${{encodeURIComponent(MINIAPP_SHORT_NAME)}}?startapp=${{encodeURIComponent(param)}}`;
-          }}
-          return `https://t.me/${{BOT_USERNAME}}?startapp=${{encodeURIComponent(param)}}`;
+          const appPath = MINIAPP_SHORT_NAME ? `/${{encodeURIComponent(MINIAPP_SHORT_NAME)}}` : "";
+          return `https://t.me/${{BOT_USERNAME}}${{appPath}}?startapp=${{encodeURIComponent(startParam)}}`;
         }}
         return hasPhoto
           ? `${{window.location.origin}}/a/${{encodeURIComponent(albumCode)}}?photo=${{photoIdx}}`
@@ -2413,327 +3684,40 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       async function shareDirectLink(albumCode, photoIdx, title) {{
-        sendSignal("share", {{ album_code: albumCode }});
         const link = buildDirectLink(albumCode, photoIdx);
         const tgApp = getTelegramWebApp();
+        let shared = false;
         if (navigator.share) {{
           try {{
             await navigator.share({{ title: title || "FrankPhoto", url: link }});
-            return;
-          }} catch (_) {{}}
+            shared = true;
+          }} catch (err) {{
+            if (err && err.name === "AbortError") return;
+          }}
         }}
-        if (navigator.clipboard && navigator.clipboard.writeText) {{
+        if (!shared && navigator.clipboard && navigator.clipboard.writeText) {{
           try {{
             await navigator.clipboard.writeText(link);
             showToast("Ссылка скопирована!");
-            return;
+            shared = true;
           }} catch (_) {{}}
         }}
-        if (tgApp && typeof tgApp.openTelegramLink === "function") {{
+        if (!shared && tgApp && typeof tgApp.openTelegramLink === "function") {{
           tgApp.openTelegramLink(`https://t.me/share/url?url=${{encodeURIComponent(link)}}`);
-          return;
+          shared = true;
         }}
-        showToast(link);
-      }}
-
-      const _preloadedUrls = new Set();
-      function preloadReelNeighbors(items, idx) {{
-        [idx + 1, idx + 2, idx - 1].forEach((n) => {{
-          if (n >= 0 && n < items.length) {{
-            const it = items[n];
-            if (it && it.media_type === "photo" && !_preloadedUrls.has(it.url)) {{
-              _preloadedUrls.add(it.url);
-              const img = new Image();
-              img.decoding = "async";
-              img.src = it.url;
-            }}
-          }}
-        }});
-      }}
-
-      function renderGalleryGrid() {{
-        const grid = $("galleryGrid");
-        const empty = $("galleryEmpty");
-        const items = getFilteredPhotos();
-        grid.innerHTML = "";
-        if (!items.length) {{
-          empty.style.display = "flex";
-          return;
+        if (!shared) {{
+          showToast(link);
+          shared = true;
         }}
-        empty.style.display = "none";
-        const frag = document.createDocumentFragment();
-        items.forEach((p, idx) => {{
-          const tile = document.createElement("div");
-          tile.className = "gallery-tile";
-          tile.innerHTML = `
-            ${{p.media_type === "video"
-              ? `<div class="media-placeholder" style="height:100%;">${{iconSvg("video", "ic ic-lg")}}</div>`
-              : `<img src="${{p.url}}" loading="lazy" decoding="async" alt="" />`}}
-            ${{p.game ? `<span class="gallery-tile-game">${{escapeHtml(p.game)}}</span>` : ""}}
-          `;
-          tile.addEventListener("click", () => openReelAt(idx, items));
-          frag.appendChild(tile);
-        }});
-        grid.appendChild(frag);
-      }}
-
-      function renderReelFeed(items, startIdx = 0) {{
-        const track = $("reelTrack");
-        const empty = $("reelEmpty");
-        const shell = $("reelShell");
-        shell.classList.remove("hud-hidden");
-        if (state.reelObserver) {{
-          state.reelObserver.disconnect();
-          state.reelObserver = null;
-        }}
-        track.innerHTML = "";
-        if (!items || !items.length) {{
-          empty.style.display = "flex";
-          $("reelCounter").textContent = "0 / 0";
-          return;
-        }}
-        empty.style.display = "none";
-        const safeStart = Math.max(0, Math.min(startIdx, items.length - 1));
-        state.reelIdx = safeStart;
-        $("reelCounter").textContent = `${{safeStart + 1}} / ${{items.length}}`;
-
-        const frag = document.createDocumentFragment();
-        items.forEach((p, idx) => {{
-          const slide = document.createElement("div");
-          slide.className = "reel-slide";
-          slide.dataset.reelIdx = String(idx);
-          const canDownload = p.allow_download !== false;
-          const shouldLoadNow = Math.abs(idx - safeStart) <= 2;
-
-          if (p.media_type === "video") {{
-            const v = document.createElement("video");
-            if (shouldLoadNow) v.src = p.url;
-            else v.dataset.src = p.url;
-            v.controls = true;
-            v.playsInline = true;
-            v.preload = "metadata";
-            v.setAttribute("controlsList", canDownload ? "nofullscreen" : "nodownload nofullscreen");
-            if (!canDownload) v.addEventListener("contextmenu", (e) => e.preventDefault());
-            slide.appendChild(v);
-          }} else {{
-            const im = document.createElement("img");
-            if (shouldLoadNow) im.src = p.url;
-            else im.dataset.src = p.url;
-            im.decoding = "async";
-            im.alt = p.album_title || "";
-            im.draggable = canDownload;
-            if (!canDownload) im.classList.add("protected-img");
-            slide.appendChild(im);
-            if (!canDownload) {{
-              const sh = document.createElement("div");
-              sh.className = "stage-shield active";
-              sh.style.cursor = "default";
-              sh.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
-              slide.appendChild(sh);
-            }}
-          }}
-
-          let lastTap = 0;
-          let singleTimer = null;
-          const triggerLike = async () => {{
-            try {{
-              const updated = await apiFetch(`/api/albums/${{encodeURIComponent(p.album_code)}}/react`, {{
-                method: "POST",
-                headers: {{ "Content-Type": "application/json" }},
-                body: JSON.stringify({{ emoji: "👍" }}),
-              }});
-              p.likes_count = (updated.reaction_counts && updated.reaction_counts["👍"]) || 0;
-              p.dislikes_count = (updated.reaction_counts && updated.reaction_counts["👎"]) || 0;
-              p.my_reaction = updated.my_reaction || "";
-              state.albumCache.delete(p.album_code);
-
-            }} catch (err) {{
-              showToast(err.message);
-            }}
-          }};
-
-          // 2-finger pinch-to-zoom + pan for photos
-          const zoomImg = slide.querySelector("img");
-          if (zoomImg) {{
-            let scale = 1, tx = 0, ty = 0;
-            let startDist = 0, startScale = 1, startTx = 0, startTy = 0;
-            let panStartX = 0, panStartY = 0, isPinching = false, isPanning = false;
-            const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-            let zoomRaf = 0;
-            zoomImg.style.willChange = "transform";
-            const applyZoom = (animate) => {{
-              const commit = () => {{
-                zoomRaf = 0;
-                zoomImg.style.transition = animate ? "transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)" : "none";
-                zoomImg.style.transform = `translate3d(${{tx}}px, ${{ty}}px, 0) scale(${{scale}})`;
-                track.style.overflowY = scale > 1.02 ? "hidden" : "auto";
-              }};
-              if (animate) {{
-                if (zoomRaf) cancelAnimationFrame(zoomRaf);
-                commit();
-              }} else if (!zoomRaf) {{
-                zoomRaf = requestAnimationFrame(commit);
-              }}
-            }};
-            slide._resetZoom = () => {{
-              scale = 1; tx = 0; ty = 0;
-              applyZoom(false);
-            }};
-            const dist2 = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-
-            slide.addEventListener("touchstart", (e) => {{
-              if (e.touches.length === 2) {{
-                isPinching = true;
-                isPanning = false;
-                startDist = dist2(e.touches[0], e.touches[1]) || 1;
-                startScale = scale;
-                startTx = tx;
-                startTy = ty;
-                track.style.overflowY = "hidden";
-              }} else if (e.touches.length === 1 && scale > 1.02) {{
-                isPanning = true;
-                panStartX = e.touches[0].clientX - tx;
-                panStartY = e.touches[0].clientY - ty;
-              }}
-            }}, {{ passive: true }});
-
-            slide.addEventListener("touchmove", (e) => {{
-              if (isPinching && e.touches.length === 2) {{
-                e.preventDefault();
-                const d = dist2(e.touches[0], e.touches[1]);
-                scale = clamp(startScale * (d / startDist), 1, 4);
-                const maxX = ((scale - 1) * slide.clientWidth) / 2;
-                const maxY = ((scale - 1) * slide.clientHeight) / 2;
-                tx = clamp(startTx, -maxX, maxX);
-                ty = clamp(startTy, -maxY, maxY);
-                applyZoom(false);
-              }} else if (isPanning && e.touches.length === 1 && scale > 1.02) {{
-                e.preventDefault();
-                const maxX = ((scale - 1) * slide.clientWidth) / 2;
-                const maxY = ((scale - 1) * slide.clientHeight) / 2;
-                tx = clamp(e.touches[0].clientX - panStartX, -maxX, maxX);
-                ty = clamp(e.touches[0].clientY - panStartY, -maxY, maxY);
-                applyZoom(false);
-              }}
-            }}, {{ passive: false }});
-
-            slide.addEventListener("touchend", (e) => {{
-              if (e.touches.length < 2) isPinching = false;
-              if (e.touches.length === 0) {{
-                isPanning = false;
-                if (scale <= 1.06) {{
-                  scale = 1; tx = 0; ty = 0;
-                  applyZoom(true);
-                }}
-              }}
-            }}, {{ passive: true }});
-          }}
-
-          slide.addEventListener("click", (e) => {{
-            if (e.target.closest("button") || e.target.tagName === "VIDEO") return;
-            const now = Date.now();
-            if (now - lastTap < 280) {{
-              clearTimeout(singleTimer);
-              lastTap = 0;
-              slide.querySelectorAll(".reel-like-burst").forEach((b) => b.remove());
-              const burst = document.createElement("div");
-              burst.className = "reel-like-burst";
-              burst.innerHTML = iconSvg("thumb-up", "ic ic-lg");
-              slide.appendChild(burst);
-              burst.addEventListener("animationend", () => burst.remove(), {{ once: true }});
-              if (p.my_reaction !== "👍") triggerLike();
-            }} else {{
-              lastTap = now;
-              singleTimer = setTimeout(() => {{
-                shell.classList.toggle("hud-hidden");
-              }}, 260);
-            }}
-          }});
-
-          const actions = document.createElement("div");
-          actions.className = "reel-actions";
-
-          const albumBtn = document.createElement("button");
-          albumBtn.type = "button";
-          albumBtn.className = "reel-act-btn";
-          albumBtn.innerHTML = `<span class="reel-act-circle">${{iconSvg("album", "ic")}}</span><span>Альбом</span>`;
-          albumBtn.addEventListener("click", (e) => {{
-            e.stopPropagation();
-            openAlbum(p.album_code, p.photo_index);
-          }});
-
-          actions.append(albumBtn);
-          slide.appendChild(actions);
-
-          const meta = document.createElement("div");
-          meta.className = "reel-meta";
-          meta.innerHTML = `
-            ${{p.game ? `<div class="reel-meta-game">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(p.game)}}</div>` : ""}}
-            <div class="reel-meta-title">${{escapeHtml(p.album_title || "Скриншот")}}</div>
-            <div class="reel-meta-sub">${{escapeHtml(p.author_name || "Автор")}}${{p.description ? " · " + escapeHtml(p.description) : ""}}</div>
-          `;
-          slide.appendChild(meta);
-          frag.appendChild(slide);
-        }});
-        track.appendChild(frag);
-
-        const obs = new IntersectionObserver((entries) => {{
-          entries.forEach((entry) => {{
-            const s = entry.target;
-            const i = Number(s.dataset.reelIdx || "0");
-            const vid = s.querySelector("video");
-            if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {{
-              state.reelIdx = i;
-              $("reelCounter").textContent = `${{i + 1}} / ${{items.length}}`;
-              for (let k = Math.max(0, i - 1); k <= Math.min(items.length - 1, i + 2); k++) {{
-                const targetSlide = track.children[k];
-                if (!targetSlide) continue;
-                const mediaEl = targetSlide.querySelector("img[data-src], video[data-src]");
-                if (mediaEl && mediaEl.dataset.src) {{
-                  mediaEl.src = mediaEl.dataset.src;
-                  delete mediaEl.dataset.src;
-                }}
-              }}
-              preloadReelNeighbors(items, i);
-              const nowTs = Date.now();
-              if (state.reelLastCode && state.reelSlideEnteredAt && state.reelLastCode !== (items[i] && items[i].album_code)) {{
-                const dwellSec = (nowTs - state.reelSlideEnteredAt) / 1000;
-                sendSignal(dwellSec < 1.5 ? "skip" : "dwell", {{ album_code: state.reelLastCode, dwell_seconds: dwellSec }});
-              }}
-              state.reelLastCode = (items[i] && items[i].album_code) || "";
-              state.reelSlideEnteredAt = nowTs;
-              if (items[i] && items[i].album_code) scheduleViewCount(items[i].album_code);
-            }} else {{
-              if (vid) vid.pause();
-              if (typeof s._resetZoom === "function") s._resetZoom();
-            }}
-          }});
-        }}, {{ root: track, threshold: [0.2, 0.65] }});
-
-        Array.from(track.children).forEach((s) => obs.observe(s));
-        state.reelObserver = obs;
-
-        track.style.visibility = "hidden";
-        requestAnimationFrame(() => {{
-          if (track.clientHeight) {{
-            track.scrollTop = safeStart * track.clientHeight;
-          }}
-          track.style.visibility = "visible";
-          preloadReelNeighbors(items, safeStart);
-          if (items[safeStart] && items[safeStart].album_code) scheduleViewCount(items[safeStart].album_code);
-        }});
-      }}
-
-      function openReelAt(idx, customItems) {{
-        state.previousTab = state.currentView === "reel" ? state.previousTab : state.currentView;
-        switchView("reel", "Лента");
-        renderReelFeed(customItems || getFilteredPhotos(), idx);
-        const tgApp = getTelegramWebApp();
-        if (tgApp && window.innerWidth > window.innerHeight) {{
-          try {{ tgApp.expand(); }} catch (_) {{}}
+        if (shared) {{
           try {{
-            if (typeof tgApp.requestFullscreen === "function" && !tgApp.isFullscreen) {{
-              tgApp.requestFullscreen();
+            const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/share`, {{
+              method: "POST",
+              headers: {{ "X-Viewer-Key": getViewerKey() }},
+            }});
+            if (res && typeof res.shares_count === "number") {{
+              syncSharesInUI(albumCode, res.shares_count);
             }}
           }} catch (_) {{}}
         }}
@@ -2811,6 +3795,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             <div class="stat-tile"><div class="stat-tile-val">${{a.total_likes || 0}}</div><div class="stat-tile-lbl">Лайки</div></div>
             <div class="stat-tile"><div class="stat-tile-val">${{a.total_saves || 0}}</div><div class="stat-tile-lbl">Сохранения</div></div>
             <div class="stat-tile"><div class="stat-tile-val">${{a.total_clicks || 0}}</div><div class="stat-tile-lbl">Переходы</div></div>
+            <div class="stat-tile"><div class="stat-tile-val">${{a.total_downloads || 0}}</div><div class="stat-tile-lbl">Скачивания</div></div>
             <div class="stat-tile"><div class="stat-tile-val">${{a.total_shares || 0}}</div><div class="stat-tile-lbl">Репосты</div></div>
             <div class="stat-tile"><div class="stat-tile-val">${{a.followers_count || 0}}</div><div class="stat-tile-lbl">Подписчики</div></div>
           `;
@@ -2888,12 +3873,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (state.activeTag) params.set("tag", state.activeTag);
         if (state.searchQuery.trim()) params.set("q", state.searchQuery.trim());
 
-        let feedData, photosData;
+        let feedData;
         try {{
-          [feedData, photosData] = await Promise.all([
-            apiFetch(`/api/feed?${{params.toString()}}`, {{ signal: ctrl.signal }}),
-            append ? Promise.resolve(null) : apiFetch(`/api/photos?sort=${{encodeURIComponent(state.feedTab === "fresh" ? "newest" : "popular")}}`, {{ signal: ctrl.signal }}),
-          ]);
+          feedData = await apiFetch(`/api/feed?${{params.toString()}}`, {{ signal: ctrl.signal }});
         }} catch (err) {{
           if (err && err.name === "AbortError") return;
           throw err;
@@ -2902,7 +3884,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.feed = append ? state.feed.concat(incoming) : incoming;
         state.feedOffset = feedData.next_offset || state.feed.length;
         state.feedHasMore = Boolean(feedData.has_more);
-        if (photosData) state.photos = photosData.items || [];
         if (!append) state.albumCache.clear();
         $("loadMoreFeedBtn").style.display = state.feedHasMore ? "inline-flex" : "none";
         $("feedEmptyText").textContent = state.feedTab === "following"
@@ -2910,9 +3891,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           : (state.activeTag ? `По хештегу #${{state.activeTag}} публикаций не найдено.` : "Пока нет публикаций. Нажмите «Загрузить», чтобы добавить первую.");
         renderCards($("feedGrid"), $("feedEmpty"), state.feed, false);
         if (!append) loadHashtagsBar();
-        if (state.currentView === "reel" && !append) {{
-          renderReelFeed(getFilteredPhotos(), state.reelIdx);
-        }}
         if (state.user) {{
           try {{
             const myData = await apiFetch("/api/my-albums");
@@ -3030,25 +4008,48 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (item.media_type === "video") {{
                 const v = document.createElement("video");
                 v.src = item.url;
+                if (item.thumb_url) v.poster = item.thumb_url;
                 v.controls = true;
                 v.playsInline = true;
+                v.setAttribute("playsinline", "");
+                v.setAttribute("webkit-playsinline", "");
                 v.preload = "metadata";
+                v.muted = getVideoMutedPref();
                 v.dataset.slideIdx = String(idx);
-                v.setAttribute("controlsList", canDownload ? "nofullscreen" : "nodownload nofullscreen");
                 if (!canDownload) {{
+                  v.setAttribute("controlsList", "nodownload");
                   v.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
                 }}
-                slide.appendChild(v);
-                const fsBtn = document.createElement("button");
-                fsBtn.type = "button";
-                fsBtn.className = "video-fs-btn";
-                fsBtn.title = "Во весь экран";
-                fsBtn.innerHTML = iconSvg("fullscreen", "ic");
-                fsBtn.addEventListener("click", (e) => {{
-                  e.stopPropagation();
-                  openLightbox();
+                v.addEventListener("play", () => {{
+                  pauseAllVideos(v);
+                  const wantMuted = getVideoMutedPref();
+                  if (v.muted !== wantMuted) {{
+                    try {{ v.muted = wantMuted; }} catch (_) {{}}
+                  }}
                 }});
-                slide.appendChild(fsBtn);
+                v.addEventListener("volumechange", () => {{
+                  const isMuted = v.muted || v.volume === 0;
+                  setVideoMutedPref(isMuted);
+                }});
+                slide.appendChild(v);
+                const soundBtn = document.createElement("button");
+                soundBtn.type = "button";
+                soundBtn.className = "video-sound-btn";
+                const initMuted = getVideoMutedPref();
+                soundBtn.setAttribute("aria-label", initMuted ? "Включить звук" : "Выключить звук");
+                soundBtn.innerHTML = iconSvg(initMuted ? "volume-off" : "volume-on", "ic");
+                soundBtn.addEventListener("click", (e) => {{
+                  e.stopPropagation();
+                  const nextMuted = !v.muted;
+                  v.muted = nextMuted;
+                  if (!nextMuted && v.volume === 0) v.volume = 1;
+                  setVideoMutedPref(nextMuted);
+                  if (!nextMuted && v.paused) {{
+                    const p = v.play();
+                    if (p && typeof p.catch === "function") p.catch(() => {{}});
+                  }}
+                }});
+                slide.appendChild(soundBtn);
               }} else {{
                 const im = document.createElement("img");
                 im.src = item.url;
@@ -3073,15 +4074,40 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (item.media_type === "video") {{
                 const lv = document.createElement("video");
                 lv.src = item.url;
+                if (item.thumb_url) lv.poster = item.thumb_url;
                 lv.controls = true;
                 lv.playsInline = true;
+                lv.setAttribute("playsinline", "");
+                lv.setAttribute("webkit-playsinline", "");
                 lv.preload = "metadata";
+                lv.muted = getVideoMutedPref();
                 lv.dataset.slideIdx = String(idx);
-                lv.setAttribute("controlsList", canDownload ? "nofullscreen" : "nodownload nofullscreen");
                 if (!canDownload) {{
+                  lv.setAttribute("controlsList", "nodownload");
                   lv.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
                 }}
+                lv.addEventListener("play", () => {{
+                  pauseAllVideos(lv);
+                }});
+                lv.addEventListener("volumechange", () => {{
+                  const isMuted = lv.muted || lv.volume === 0;
+                  setVideoMutedPref(isMuted);
+                }});
                 lbSlide.appendChild(lv);
+                const lbSoundBtn = document.createElement("button");
+                lbSoundBtn.type = "button";
+                lbSoundBtn.className = "video-sound-btn";
+                const initMutedLb = getVideoMutedPref();
+                lbSoundBtn.setAttribute("aria-label", initMutedLb ? "Включить звук" : "Выключить звук");
+                lbSoundBtn.innerHTML = iconSvg(initMutedLb ? "volume-off" : "volume-on", "ic");
+                lbSoundBtn.addEventListener("click", (e) => {{
+                  e.stopPropagation();
+                  const nextMuted = !lv.muted;
+                  lv.muted = nextMuted;
+                  if (!nextMuted && lv.volume === 0) lv.volume = 1;
+                  setVideoMutedPref(nextMuted);
+                }});
+                lbSlide.appendChild(lbSoundBtn);
               }} else {{
                 const lim = document.createElement("img");
                 lim.src = item.url;
@@ -3174,6 +4200,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("hideAlbumBtn").style.display = (state.user && !isOwner) ? "inline-flex" : "none";
         $("reportAlbumBtn").style.display = (state.user && !isOwner) ? "inline-flex" : "none";
         $("albumViews").innerHTML = `${{iconSvg("eye", "ic ic-sm")}}${{album.views_count || 0}}`;
+        $("albumDownloads").innerHTML = `${{iconSvg("download", "ic ic-sm")}}${{album.downloads_count || 0}}`;
+        $("albumShares").innerHTML = `${{iconSvg("share", "ic ic-sm")}}${{album.shares_count || 0}}`;
         $("albumDate").textContent = album.created_at ? album.created_at.slice(0, 10) : "";
 
         $("editAlbumBtn").style.display = isOwner ? "inline-flex" : "none";
@@ -3189,7 +4217,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           btn.type = "button";
           btn.className = `thumb-btn ${{idx === state.currentPhotoIdx ? "active" : ""}}`;
           btn.innerHTML = p.media_type === "video"
-            ? `<div class="media-placeholder">${{iconSvg("video", "ic")}}</div>`
+            ? (p.thumb_url
+                ? `<img src="${{p.thumb_url}}" alt="" /><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`
+                : `<video class="thumb-video-preview" src="${{p.url}}#t=0.1" muted playsinline preload="metadata"></video><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`)
             : `<img src="${{p.url}}" alt="" />`;
           btn.addEventListener("click", () => scrollToSlide(idx));
           wrap.appendChild(btn);
@@ -3335,6 +4365,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.currentPhotoIdx = idx;
         const st = $("stageTrack");
         st.style.transform = `translate3d(-${{idx * 100}}%, 0, 0)`;
+        const lt = $("lightboxTrack");
+        if (lt) lt.style.transform = `translate3d(-${{idx * 100}}%, 0, 0)`;
         if (state.currentAlbum) sendSignal("flip_photo", {{ album_code: state.currentAlbum.code }});
         const cur = vis[idx];
         const canDownload = state.currentAlbum && state.currentAlbum.allow_download !== false;
@@ -3386,30 +4418,25 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       function openLightbox() {{
         if (!state.currentAlbum || !state.currentAlbum.photos.length) return;
-        const album = state.currentAlbum;
-        $("stageTrack").querySelectorAll("video").forEach((v) => v.pause());
-        const visuals = (album.photos || [])
-          .map((p, i) => ({{
-            id: `${{album.code}}:${{i}}`,
-            album_code: album.code,
-            photo_index: i,
-            album_title: album.title || "",
-            game: album.game || "",
-            description: album.description || "",
-            author_name: album.author_name || "Автор",
-            url: p.url,
-            original_url: p.original_url,
-            media_type: p.media_type,
-            allow_download: album.allow_download,
-            likes_count: (album.reaction_counts && album.reaction_counts["👍"]) || 0,
-            dislikes_count: (album.reaction_counts && album.reaction_counts["👎"]) || 0,
-            saves_count: album.saves_count || 0,
-            my_reaction: album.my_reaction || "",
-            is_saved: Boolean(album.is_saved),
-          }}))
-          .filter((p) => p.media_type !== "audio");
+        const visuals = (state.currentAlbum.photos || []).filter((p) => p.media_type !== "audio");
         if (!visuals.length) return;
-        openReelAt(Math.max(0, Math.min(state.currentPhotoIdx, visuals.length - 1)), visuals);
+        pauseAllVideos();
+        const st = $("stageTrack");
+        const lt = $("lightboxTrack");
+        const sv = st.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+        const lv = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+        if (sv && lv) {{
+          try {{ lv.currentTime = sv.currentTime || 0; lv.muted = getVideoMutedPref(); }} catch (_) {{}}
+        }}
+        $("lightbox").classList.add("open");
+        document.body.classList.add("lightbox-open");
+        const navDisp = visuals.length > 1 ? "inline-flex" : "none";
+        $("lightboxPrev").style.display = navDisp;
+        $("lightboxNext").style.display = navDisp;
+        lt.style.transition = "none";
+        lt.style.transform = `translate3d(-${{state.currentPhotoIdx * 100}}%, 0, 0)`;
+        requestAnimationFrame(() => {{ lt.style.transition = ""; }});
+        syncTelegramBackButton();
       }}
 
       function closeLightbox() {{
@@ -3467,6 +4494,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
 
 
+
+      $("openOriginalBtn").addEventListener("click", () => {{
+        if (!state.currentAlbum || state.currentAlbum.allow_download === false) return;
+        const dlCode = state.currentAlbum.code;
+        setTimeout(async () => {{
+          try {{
+            const updated = await apiFetch(`/api/albums/${{encodeURIComponent(dlCode)}}`);
+            if (updated && typeof updated.downloads_count === "number") {{
+              syncDownloadsInUI(dlCode, updated.downloads_count);
+            }}
+          }} catch (_) {{}}
+        }}, 1100);
+      }});
 
       $("shareAlbumBtn").addEventListener("click", async () => {{
         if (!state.currentAlbum) return;
@@ -3546,7 +4586,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const tile = document.createElement("div");
           tile.className = "edit-photo-tile";
           const tileMedia = p.media_type === "video"
-            ? `<div class="media-placeholder">${{iconSvg("video", "ic")}}<span>Видео</span></div>`
+            ? (p.thumb_url
+                ? `<img src="${{p.thumb_url}}" alt="" /><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`
+                : `<video class="thumb-video-preview" src="${{p.url}}#t=0.1" muted playsinline preload="metadata"></video><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`)
             : p.media_type === "audio"
               ? `<div class="media-placeholder">${{iconSvg("music", "ic")}}<span>Музыка</span></div>`
               : `<img src="${{p.url}}" alt="" />`;
@@ -3697,33 +4739,187 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }});
 
+      function isVideoFile(file) {{
+        const ftype = (file && file.type || "").toLowerCase();
+        const fname = (file && file.name || "").toLowerCase();
+        return ftype.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(fname);
+      }}
+      function isAudioFile(file) {{
+        const ftype = (file && file.type || "").toLowerCase();
+        const fname = (file && file.name || "").toLowerCase();
+        return ftype.startsWith("audio/") || /\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(fname);
+      }}
+
+      function extractVideoThumbnail(objectUrl) {{
+        return new Promise((resolve, reject) => {{
+          const video = document.createElement("video");
+          video.muted = true;
+          video.playsInline = true;
+          video.setAttribute("playsinline", "");
+          video.preload = "auto";
+          video.crossOrigin = "anonymous";
+          let settled = false;
+          const cleanup = () => {{
+            try {{
+              video.pause();
+              video.removeAttribute("src");
+              video.load();
+            }} catch (_) {{}}
+          }};
+          const fail = (msg) => {{
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            cleanup();
+            reject(new Error(msg || "Не удалось создать превью видео"));
+          }};
+          const capture = () => {{
+            if (settled) return;
+            const vw = video.videoWidth || 0;
+            const vh = video.videoHeight || 0;
+            if (!vw || !vh) {{
+              fail("Не удалось прочитать кадр видео");
+              return;
+            }}
+            try {{
+              const maxSide = 720;
+              const scale = Math.min(1, maxSide / Math.max(vw, vh));
+              const cw = Math.max(1, Math.round(vw * scale));
+              const ch = Math.max(1, Math.round(vh * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = cw;
+              canvas.height = ch;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(video, 0, 0, cw, ch);
+              canvas.toBlob((blob) => {{
+                if (settled) return;
+                if (!blob || !blob.size) {{
+                  fail("Пустой кадр превью");
+                  return;
+                }}
+                settled = true;
+                clearTimeout(timer);
+                cleanup();
+                resolve({{ blob, thumbUrl: URL.createObjectURL(blob) }});
+              }}, "image/jpeg", 0.84);
+            }} catch (err) {{
+              fail("Ошибка захвата кадра видео");
+            }}
+          }};
+          const timer = setTimeout(() => {{
+            if (video.readyState >= 2 && video.videoWidth > 0) capture();
+            else fail("Превышено время обработки видео");
+          }}, 7000);
+          video.addEventListener("error", () => fail("Формат видео не поддерживается для превью"));
+          video.addEventListener("loadedmetadata", () => {{
+            const target = Number.isFinite(video.duration) && video.duration > 0.2
+              ? Math.min(0.4, video.duration * 0.15)
+              : 0.05;
+            try {{ video.currentTime = target; }} catch (_) {{}}
+          }}, {{ once: true }});
+          video.addEventListener("seeked", () => capture(), {{ once: true }});
+          video.addEventListener("loadeddata", () => {{
+            setTimeout(() => {{ if (!settled && video.videoWidth > 0) capture(); }}, 350);
+          }}, {{ once: true }});
+          video.src = objectUrl;
+          try {{ video.load(); }} catch (_) {{}}
+        }});
+      }}
+
+      function openUploadVideoModal(objectUrl) {{
+        pauseAllVideos();
+        const player = $("uploadVideoPlayer");
+        player.src = objectUrl;
+        player.muted = getVideoMutedPref();
+        $("uploadVideoModal").classList.add("open");
+      }}
+      function closeUploadVideoModal() {{
+        const player = $("uploadVideoPlayer");
+        try {{
+          player.pause();
+          player.removeAttribute("src");
+          player.load();
+        }} catch (_) {{}}
+        $("uploadVideoModal").classList.remove("open");
+      }}
+      $("uploadVideoCloseBtn").addEventListener("click", closeUploadVideoModal);
+      $("uploadVideoModal").addEventListener("click", (e) => {{
+        if (e.target === $("uploadVideoModal")) closeUploadVideoModal();
+      }});
+
+      async function generateUploadThumb(entry) {{
+        entry.thumbStatus = "loading";
+        entry.thumbError = "";
+        renderUploadPreview();
+        try {{
+          const res = await extractVideoThumbnail(entry.url);
+          if (entry.thumbUrl) URL.revokeObjectURL(entry.thumbUrl);
+          entry.thumbBlob = res.blob;
+          entry.thumbUrl = res.thumbUrl;
+          entry.thumbStatus = "ready";
+        }} catch (err) {{
+          entry.thumbBlob = null;
+          entry.thumbStatus = "error";
+          entry.thumbError = (err && err.message) || "Ошибка создания превью";
+        }}
+        renderUploadPreview();
+      }}
+
       function renderUploadPreview() {{
         const list = $("uploadPreviewList");
         list.innerHTML = "";
         state.uploadFiles.forEach((entry, idx) => {{
           const card = document.createElement("div");
           card.className = "upload-item";
-          const ftype = (entry.file.type || "").toLowerCase();
-          const fname = (entry.file.name || "").toLowerCase();
-          const isVid = ftype.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(fname);
-          const isAud = ftype.startsWith("audio/") || /\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(fname);
-          const previewBody = isVid
-            ? `<video class="upload-video-preview" src="${{entry.url}}#t=0.1" muted playsinline preload="auto"></video><span class="badge-vis" style="left:8px;top:8px;">${{iconSvg("video", "ic ic-sm")}}Видео</span>`
-            : isAud
-              ? `<div class="media-placeholder" style="aspect-ratio:1/1;">${{iconSvg("music", "ic ic-lg")}}<span style="word-break:break-word;">${{escapeHtml(entry.file.name.slice(0, 28))}}</span></div>`
-              : `<img src="${{entry.url}}" alt="" />`;
+          const isVid = Boolean(entry.isVideo);
+          const isAud = Boolean(entry.isAudio);
+          let previewBody = "";
+          if (isVid) {{
+            if (entry.thumbStatus === "ready" && entry.thumbUrl) {{
+              previewBody = `
+                <img src="${{entry.thumbUrl}}" alt="Превью видео" />
+                <button type="button" class="upload-play-btn" title="Проверить видео">${{iconSvg("play", "ic")}}</button>
+              `;
+            }} else if (entry.thumbStatus === "error") {{
+              previewBody = `
+                <video class="upload-video-preview" src="${{entry.url}}#t=0.1" muted playsinline preload="metadata"></video>
+                <div class="upload-thumb-err">
+                  <span>${{escapeHtml(entry.thumbError || "Ошибка превью")}}</span>
+                  <button type="button" class="upload-thumb-retry">Повторить</button>
+                </div>
+              `;
+            }} else {{
+              previewBody = `
+                <video class="upload-video-preview" src="${{entry.url}}#t=0.1" muted playsinline preload="metadata"></video>
+                <span class="upload-thumb-status">Создаём превью…</span>
+              `;
+            }}
+          }} else if (isAud) {{
+            previewBody = `<div class="media-placeholder" style="aspect-ratio:1/1;">${{iconSvg("music", "ic ic-lg")}}<span style="word-break:break-word;">${{escapeHtml(entry.file.name.slice(0, 28))}}</span></div>`;
+          }} else {{
+            previewBody = `<img src="${{entry.url}}" alt="" />`;
+          }}
           card.innerHTML = `
             ${{previewBody}}
             <button type="button" class="card-delete-x" title="Убрать">${{iconSvg("close", "ic ic-sm")}}</button>
           `;
-          const vidEl = card.querySelector("video.upload-video-preview");
-          if (vidEl) {{
-            vidEl.addEventListener("loadeddata", () => {{
-              try {{ if (vidEl.currentTime < 0.05) vidEl.currentTime = Math.min(0.1, vidEl.duration || 0.1); }} catch (_) {{}}
-            }}, {{ once: true }});
+          const playBtn = card.querySelector(".upload-play-btn");
+          if (playBtn) {{
+            playBtn.addEventListener("click", (e) => {{
+              e.stopPropagation();
+              openUploadVideoModal(entry.url);
+            }});
+          }}
+          const retryBtn = card.querySelector(".upload-thumb-retry");
+          if (retryBtn) {{
+            retryBtn.addEventListener("click", (e) => {{
+              e.stopPropagation();
+              generateUploadThumb(entry);
+            }});
           }}
           card.querySelector(".card-delete-x").addEventListener("click", () => {{
             URL.revokeObjectURL(entry.url);
+            if (entry.thumbUrl) URL.revokeObjectURL(entry.thumbUrl);
             state.uploadFiles.splice(idx, 1);
             renderUploadPreview();
           }});
@@ -3763,14 +4959,31 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       $("fileInput").addEventListener("change", (e) => {{
         const files = Array.from(e.target.files || []);
         files.forEach((file) => {{
-          state.uploadFiles.push({{ file, url: URL.createObjectURL(file) }});
+          const isVid = isVideoFile(file);
+          const isAud = isAudioFile(file);
+          const entry = {{
+            file,
+            url: URL.createObjectURL(file),
+            isVideo: isVid,
+            isAudio: isAud,
+            thumbStatus: isVid ? "loading" : "none",
+            thumbBlob: null,
+            thumbUrl: "",
+            thumbError: "",
+          }};
+          state.uploadFiles.push(entry);
+          if (isVid) generateUploadThumb(entry);
         }});
         e.target.value = "";
         renderUploadPreview();
       }});
 
       function resetUploadForm() {{
-        state.uploadFiles.forEach((f) => URL.revokeObjectURL(f.url));
+        closeUploadVideoModal();
+        state.uploadFiles.forEach((f) => {{
+          URL.revokeObjectURL(f.url);
+          if (f.thumbUrl) URL.revokeObjectURL(f.thumbUrl);
+        }});
         state.uploadFiles = [];
         state.coverIndex = 0;
         if (state.coverPreviewUrl) URL.revokeObjectURL(state.coverPreviewUrl);
@@ -3793,7 +5006,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       $("publishBtn").addEventListener("click", async () => {{
         if (!state.uploadFiles.length) {{
-          showToast("Выберите хотя бы одно фото");
+          showToast("Выберите хотя бы один файл");
+          return;
+        }}
+        // Если для видео ещё создаётся превью — ждём завершения (до 4с)
+        const pendingVids = state.uploadFiles.filter((e) => e.isVideo && e.thumbStatus === "loading");
+        if (pendingVids.length) {{
+          $("publishBtn").disabled = true;
+          $("publishBtn").textContent = "Готовим превью видео…";
+          const startWait = Date.now();
+          while (state.uploadFiles.some((e) => e.isVideo && e.thumbStatus === "loading") && (Date.now() - startWait) < 4500) {{
+            await new Promise((r) => setTimeout(r, 150));
+          }}
+        }}
+        const failedVids = state.uploadFiles.filter((e) => e.isVideo && e.thumbStatus === "error" && !state.coverFile);
+        if (failedVids.length) {{
+          $("publishBtn").disabled = false;
+          $("publishBtn").textContent = "Опубликовать альбом";
+          showToast("Нажмите «Повторить» на видео с ошибкой превью или выберите обложку");
           return;
         }}
         const btn = $("publishBtn");
@@ -3812,7 +5042,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           fd.append("cover_index", "0");
           fd.append("visibility", state.uploadVisibility);
           fd.append("allow_download", $("uploadAllowDownload").checked ? "1" : "0");
-          firstBatch.forEach((entry) => fd.append("photos", entry.file, entry.file.name));
+          firstBatch.forEach((entry, bIdx) => {{
+            fd.append("photos", entry.file, entry.file.name);
+            if (entry.thumbBlob) fd.append(`thumb_${{bIdx}}`, entry.thumbBlob, `thumb_${{bIdx}}.jpg`);
+          }});
           if (state.coverFile) fd.append("cover", state.coverFile, state.coverFile.name);
 
           const uploadWithProgress = (url, formData, labelPrefix) => new Promise((resolve, reject) => {{
@@ -3843,7 +5076,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             const chunk = state.uploadFiles.slice(offset, offset + CHUNK_SIZE);
             btn.textContent = `Загрузка ${{offset + chunk.length}} из ${{total}}…`;
             const chunkFd = new FormData();
-            chunk.forEach((entry) => chunkFd.append("photos", entry.file, entry.file.name));
+            chunk.forEach((entry, cIdx) => {{
+              chunkFd.append("photos", entry.file, entry.file.name);
+              if (entry.thumbBlob) chunkFd.append(`thumb_${{cIdx}}`, entry.thumbBlob, `thumb_${{cIdx}}.jpg`);
+            }});
             await uploadWithProgress(
               `/api/albums/${{encodeURIComponent(albumCode)}}/photos`,
               chunkFd,
@@ -3852,7 +5088,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
 
           resetUploadForm();
-          showToast("Альбом опубликован!");
+          showToast("Публикация добавлена!");
           await refreshLists();
           await openAlbum(albumCode);
         }} catch (err) {{
@@ -3938,14 +5174,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
       $("movePhotoCancelBtn").addEventListener("click", () => $("movePhotoModal").classList.remove("open"));
 
-      $("openVerticalFeedBtn").addEventListener("click", () => {{
-        const items = getFilteredPhotos();
-        if (!items.length) {{
-          showToast("В ленте пока нет публикаций");
-          return;
-        }}
-        openReelAt(0, items);
-      }});
 
       document.querySelectorAll("[data-feed-tab]").forEach((chip) => {{
         chip.addEventListener("click", async () => {{
@@ -4186,10 +5414,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           syncTelegramBackButton();
           return;
         }}
-        if (state.currentView === "reel" && state.previousTab === "album" && state.currentAlbum) {{
-          switchView("album", state.currentAlbum.title || "Альбом");
-          return;
-        }}
         const titles = {{
           feed: "Лента",
           saved: "Сохранённое",
@@ -4200,7 +5424,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         switchView(back, titles[back] || "Лента");
       }}
 
-      $("reelBackBtn").addEventListener("click", handleBackNavigation);
       $("headerBackBtn").addEventListener("click", handleBackNavigation);
 
       document.querySelectorAll(".tab-btn").forEach((btn) => {{
