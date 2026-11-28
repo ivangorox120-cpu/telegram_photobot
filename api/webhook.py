@@ -181,6 +181,17 @@ def _extract_bright_video_thumb_jpeg(video_bytes: bytes, mime_type: str = "video
                 pass
 
 
+def _safe_cached_profile(user_id: int) -> UserProfile | None:
+    try:
+        dp = _RUNTIME.dp
+        if dp is None:
+            return None
+        st = dp["storage"]
+        return st.get_cached_profile(user_id) if st is not None else None
+    except Exception:
+        return None
+
+
 def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
     cover_type = "photo"
     cover_has_thumb = False
@@ -215,7 +226,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "description": rec.description,
         "game": rec.game,
         "hashtags": list(rec.hashtags),
-        "author_name": (_p_card.effective_display_name() if (_p_card := (_RUNTIME.dp["storage"].get_cached_profile(rec.owner_id) if (_RUNTIME.dp and "storage" in _RUNTIME.dp) else None)) else (rec.author_name or "Автор")),
+        "author_name": (_p_card.effective_display_name() if (_p_card := _safe_cached_profile(rec.owner_id)) else (rec.author_name or "Автор")),
         "author_photo_url": _p_card.effective_avatar_url() if _p_card else "",
         "author_frame_id": _p_card.frame_id if _p_card else "",
         "author_custom_frame_url": _p_card.effective_custom_frame_url() if _p_card else "",

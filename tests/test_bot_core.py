@@ -501,7 +501,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.services.subtitles import SubtitleService
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         # GPU enhancer startup race fix, seek redraw, cached uniforms, cleanup & honest label
         self.assertIn('videoEl.addEventListener("playing", () => start())', html)
         self.assertIn('videoEl.addEventListener("canplay"', html)
@@ -549,7 +549,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         # YouTube auto-hide controls & smooth scrubber
         self.assertIn("controls-hidden", html)
         self.assertIn("scheduleHideControls", html)
@@ -896,7 +896,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v50",
+            "Версия: v51",
         ]:
             self.assertIn(token, html_doc)
 
@@ -933,7 +933,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v50", html_doc)
+        self.assertIn("Версия: v51", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -983,7 +983,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v50",
+            "Версия: v51",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -1067,7 +1067,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v50"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v51"]:
             self.assertIn(marker, html_doc)
 
 
@@ -1116,7 +1116,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v50", html_doc)
+        self.assertIn("Версия: v51", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1322,7 +1322,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
     def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("landscape-video-fs", html)
         self.assertIn("handleOrientationChange", html)
         self.assertIn("attachVideoPlayersTo", html)
@@ -1397,7 +1397,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
         self.assertIn("/subtitles/upload", html)
 
@@ -1460,7 +1460,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertEqual(calls["n"], 1)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("ctrl.fetchSubtitlesMeta(true)", html)
 
     def test_v38_pinterest_masonry_aspect_detection_and_webgl_4k_enhancer(self) -> None:
@@ -1480,7 +1480,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 2. Mini App HTML/JS v38 checks: Pinterest Masonry + local WebGL 4K GPU enhancer
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("masonry-grid", html)
         self.assertIn("masonry-col", html)
         self.assertIn("--card-aspect", html)
@@ -1505,7 +1505,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('path_lower == "/manifest.json"', wh_src)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("PlatformBridge", html)
         self.assertIn("requestFullscreen", html)
         self.assertIn("contentSafeAreaInset", html)
@@ -1516,7 +1516,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         # Must NOT have the double-scroll trap `overflow-x: hidden !important` on html/body
         self.assertNotIn("html, body {\n      overflow-x: hidden !important;", html)
         self.assertIn("html {\n      height: auto;\n      overflow-y: auto;\n      overflow-x: clip;", html)
@@ -1535,7 +1535,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("webglVersion", html)
         self.assertIn("avgDrawMs", html)
         self.assertIn("GL_FRAGMENT_PRECISION_HIGH", html)
@@ -1581,7 +1581,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v50",
+            "Версия: v51",
             "createAudioEnhancer",
             "Автоулучшение звука:",
             "scoreVideoFrameBrightness",
@@ -1619,7 +1619,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v50",
+            "Версия: v51",
             "#0B0B0D",
             "isVersionAtLeast",
             "fullscreenChanged",
@@ -1645,7 +1645,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 1. Verify UI removed artificial 20MB Telegram Bot API error & added resumable chunked upload
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertNotIn("ограничение Telegram Bot API", html)
         self.assertNotIn("до 20 МБ на файл — лимит Telegram", html)
         self.assertIn("/api/uploads/init", html)
@@ -1722,7 +1722,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         import api.webhook as wh_mod
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("/api/uploads/jobs/", html)
         self.assertIn("session_expired", html)
         self.assertIn("Сервер временно занят", html)
@@ -1786,7 +1786,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v50",
+            "Версия: v51",
             "currentMediaId",
             "getMediaStableId",
             "resolveActiveSlideIndex",
@@ -1805,7 +1805,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.gallery import render_album_page_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v50", html)
+        self.assertIn("Версия: v51", html)
         self.assertIn("if (app.requestFullscreen)", html)
         self.assertIn("[FrankPhoto Fullscreen] fullscreenChanged:", html)
         self.assertIn("[FrankPhoto Fullscreen] Telegram отклонил requestFullscreen", html)
@@ -1824,7 +1824,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v50",
+            "Версия: v51",
             "virtualizeAlbumVideos",
             "recoverVideoNetwork",
             "profileEditorModal",
@@ -1916,5 +1916,21 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             page2 = await st.get_author_profile(bot, 501, viewer_id=502, offset=2, limit=2)
             self.assertEqual(len(page2["posts"]), 1)
             self.assertFalse(page2["has_more"])
+
+            # Regression check: _album_to_card MUST work with aiogram 3.x Dispatcher (only __getitem__, NOT iterable!)
+            import api.webhook as wh_mod
+            class _NonIterableDp:
+                def __getitem__(self, k):
+                    if k == "storage": return st
+                    raise KeyError(k)
+            old_dp = wh_mod._RUNTIME.dp
+            wh_mod._RUNTIME.dp = _NonIterableDp()
+            try:
+                card = wh_mod._album_to_card(page1["posts"][0])
+                self.assertEqual(card["author_name"], "Иван Pro")
+                self.assertEqual(card["author_frame_id"], "custom")
+                self.assertEqual(card["author_name_emoji"], ":crown:")
+            finally:
+                wh_mod._RUNTIME.dp = old_dp
 
         asyncio.run(_run_v50())
