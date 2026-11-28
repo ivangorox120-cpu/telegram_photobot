@@ -317,6 +317,7 @@ class _AsyncRuntime:
         self._auto_thumb_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self._chunk_bytes_cache: OrderedDict[str, bytes] = OrderedDict()
         self._upload_sessions: dict[str, dict[str, Any]] = {}
+        self._publish_jobs: dict[str, dict[str, Any]] = {}
         self._upload_dir = Path(tempfile.gettempdir()) / "frankphoto_chunked_uploads"
         self._upload_dir.mkdir(parents=True, exist_ok=True)
         self.bot_username: str = ""
@@ -736,6 +737,79 @@ class _AsyncRuntime:
                 except Exception:
                     pass
 
+    def _cleanup_old_publish_jobs(self) -> None:
+        now = time.time()
+        for jid in list(self._publish_jobs.keys()):
+            job = self._publish_jobs.get(jid)
+            if job and (now - float(job.get("updated_at", 0))) > 3600:
+                self._publish_jobs.pop(jid, None)
+
+    def start_publish_job(
+        self,
+        *,
+        user_id: int,
+        coro_factory: Any,
+        used_ids: list[str],
+        is_append: bool = False,
+        files_count: int = 1,
+        loop_override: asyncio.AbstractEventLoop | None = None,
+    ) -> dict[str, Any]:
+        """Запускает публикацию/добавление файлов в фоне, чтобы HTTP-запрос не падал по таймауту Render."""
+        self._cleanup_old_publish_jobs()
+        job_id = uuid.uuid4().hex
+        job: dict[str, Any] = {
+            "job_id": job_id,
+            "user_id": user_id,
+            "status": "processing",
+            "progress_text": f"Сохранение файлов ({files_count})…",
+            "album": None,
+            "error": "",
+            "created_at": time.time(),
+            "updated_at": time.time(),
+        }
+        self._publish_jobs[job_id] = job
+        loop = loop_override or self.ensure_started()[0]
+
+        async def _runner() -> None:
+            try:
+                rec = await coro_factory()
+                start_idx = max(0, len(rec.items) - files_count) if is_append else 0
+                try:
+                    self.schedule_auto_subtitles_for_items(rec, start_idx)
+                except Exception:
+                    pass
+                job["album"] = _album_to_detail(rec, user_id)
+                job["status"] = "ready"
+                job["progress_text"] = "Готово"
+                job["updated_at"] = time.time()
+                # Удаляем временные файлы с диска ТОЛЬКО после успешной публикации
+                for uid in used_ids:
+                    self.drop_upload_session(uid)
+            except Exception as exc:
+                logger.exception("Ошибка фоновой публикации %s: %s", job_id, exc)
+                job["status"] = "error"
+                job["error"] = str(exc) or "Не удалось сохранить публикацию."
+                job["updated_at"] = time.time()
+
+        asyncio.run_coroutine_threadsafe(_runner(), loop)
+        return {
+            "job_id": job_id,
+            "status": "processing",
+            "progress_text": job["progress_text"],
+        }
+
+    def get_publish_job(self, user_id: int, job_id: str) -> dict[str, Any]:
+        job = self._publish_jobs.get(job_id)
+        if not job or job.get("user_id") != user_id:
+            raise ValidationError("Задача публикации не найдена или истекла.")
+        return {
+            "job_id": job["job_id"],
+            "status": job["status"],
+            "progress_text": job.get("progress_text", ""),
+            "album": job.get("album"),
+            "error": job.get("error", ""),
+        }
+
 _RUNTIME = _AsyncRuntime()
 
 
@@ -1063,6 +1137,14 @@ class handler(BaseHTTPRequestHandler):
                             "saved": [_album_to_card(r) for r in saved],
                         },
                     )
+                    return
+
+                if raw_path.startswith("/api/uploads/jobs/"):
+                    user = self._auth_user(required=True)
+                    assert user is not None
+                    jid = raw_path.removeprefix("/api/uploads/jobs/").strip("/")
+                    job_state = _RUNTIME.get_publish_job(user.id, jid)
+                    self._send_json(200, {"ok": True, "job": job_state})
                     return
 
                 if path_lower == "/api/notifications":
@@ -1606,9 +1688,14 @@ class handler(BaseHTTPRequestHandler):
                     files_to_store: list[tuple[str, bytes | Path, str]] = []
                     thumbs_to_store: dict[int, tuple[str, bytes, str]] = {}
                     used_ids: list[str] = []
+                    expired_ids: list[str] = []
                     for i, entry in enumerate(items_spec):
                         uid = str(entry.get("upload_id", "")).strip()
-                        sess = _RUNTIME.get_ready_upload_session(user.id, uid)
+                        try:
+                            sess = _RUNTIME.get_ready_upload_session(user.id, uid)
+                        except ValidationError:
+                            expired_ids.append(uid)
+                            continue
                         used_ids.append(uid)
                         files_to_store.append((sess["filename"], sess["path"], sess["mime_type"]))
                         th_uid = str(entry.get("thumb_upload_id", "")).strip()
@@ -1622,47 +1709,67 @@ class handler(BaseHTTPRequestHandler):
                     custom_cover_tuple: tuple[str, bytes, str] | None = None
                     cov_uid = str(body.get("cover_upload_id", "")).strip()
                     if cov_uid:
-                        cov_sess = _RUNTIME.get_ready_upload_session(user.id, cov_uid)
-                        used_ids.append(cov_uid)
-                        custom_cover_tuple = (cov_sess["filename"], cov_sess["path"].read_bytes(), cov_sess["mime_type"])
+                        try:
+                            cov_sess = _RUNTIME.get_ready_upload_session(user.id, cov_uid)
+                            used_ids.append(cov_uid)
+                            custom_cover_tuple = (cov_sess["filename"], cov_sess["path"].read_bytes(), cov_sess["mime_type"])
+                        except ValidationError:
+                            expired_ids.append(cov_uid)
 
-                    try:
-                        if album_code:
-                            rec = _RUNTIME.run(
-                                storage.append_uploaded_files(
-                                    bot=bot,
-                                    user_id=user.id,
-                                    code=album_code,
-                                    files=files_to_store,
-                                    thumbnails=thumbs_to_store or None,
-                                ),
-                                timeout=300.0,
+                    if expired_ids:
+                        self._send_json(
+                            410,
+                            {
+                                "ok": False,
+                                "code": "session_expired",
+                                "expired_ids": expired_ids,
+                                "error": "Часть временных файлов истекла на сервере — выполняем повторную загрузку.",
+                            },
+                        )
+                        return
+
+                    if album_code:
+                        def _make_coro():
+                            return storage.append_uploaded_files(
+                                bot=bot,
+                                user_id=user.id,
+                                code=album_code,
+                                files=files_to_store,
+                                thumbnails=thumbs_to_store or None,
                             )
-                            _RUNTIME.schedule_auto_subtitles_for_items(rec, max(0, len(rec.items) - len(files_to_store)))
-                            self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
-                        else:
-                            rec = _RUNTIME.run(
-                                storage.publish_uploaded_files(
-                                    bot=bot,
-                                    profile=profile,
-                                    files=files_to_store,
-                                    title=str(body.get("title", "")),
-                                    description=str(body.get("description", "")),
-                                    game=str(body.get("game", "")),
-                                    hashtags=str(body.get("hashtags", "")),
-                                    cover_index=int(body.get("cover_index", 0) or 0),
-                                    custom_cover=custom_cover_tuple,
-                                    thumbnails=thumbs_to_store or None,
-                                    allow_download=bool(body.get("allow_download", True)),
-                                    visibility="link_only" if str(body.get("visibility", "public")) == "link_only" else "public",
-                                ),
-                                timeout=300.0,
+                    else:
+                        pub_title = str(body.get("title", ""))
+                        pub_desc = str(body.get("description", ""))
+                        pub_game = str(body.get("game", ""))
+                        pub_tags = str(body.get("hashtags", ""))
+                        pub_cover_idx = int(body.get("cover_index", 0) or 0)
+                        pub_allow_dl = bool(body.get("allow_download", True))
+                        pub_vis = "link_only" if str(body.get("visibility", "public")) == "link_only" else "public"
+
+                        def _make_coro():
+                            return storage.publish_uploaded_files(
+                                bot=bot,
+                                profile=profile,
+                                files=files_to_store,
+                                title=pub_title,
+                                description=pub_desc,
+                                game=pub_game,
+                                hashtags=pub_tags,
+                                cover_index=pub_cover_idx,
+                                custom_cover=custom_cover_tuple,
+                                thumbnails=thumbs_to_store or None,
+                                allow_download=pub_allow_dl,
+                                visibility=pub_vis,
                             )
-                            _RUNTIME.schedule_auto_subtitles_for_items(rec, 0)
-                            self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
-                    finally:
-                        for uid in used_ids:
-                            _RUNTIME.drop_upload_session(uid)
+
+                    job_info = _RUNTIME.start_publish_job(
+                        user_id=user.id,
+                        coro_factory=_make_coro,
+                        used_ids=used_ids,
+                        is_append=bool(album_code),
+                        files_count=len(files_to_store),
+                    )
+                    self._send_json(202, {"ok": True, "job": job_info})
                     return
 
             if path == "/api/upload":

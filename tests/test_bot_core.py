@@ -501,7 +501,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.services.subtitles import SubtitleService
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         # GPU enhancer startup race fix, seek redraw, cached uniforms, cleanup & honest label
         self.assertIn('videoEl.addEventListener("playing", () => start())', html)
         self.assertIn('videoEl.addEventListener("canplay"', html)
@@ -549,7 +549,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         # YouTube auto-hide controls & smooth scrubber
         self.assertIn("controls-hidden", html)
         self.assertIn("scheduleHideControls", html)
@@ -896,7 +896,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v46",
+            "Версия: v47",
         ]:
             self.assertIn(token, html_doc)
 
@@ -933,7 +933,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v46", html_doc)
+        self.assertIn("Версия: v47", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -983,7 +983,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v46",
+            "Версия: v47",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -1067,7 +1067,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v46"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v47"]:
             self.assertIn(marker, html_doc)
 
 
@@ -1116,7 +1116,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v46", html_doc)
+        self.assertIn("Версия: v47", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1322,7 +1322,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
     def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertIn("landscape-video-fs", html)
         self.assertIn("handleOrientationChange", html)
         self.assertIn("attachVideoPlayersTo", html)
@@ -1397,7 +1397,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
         self.assertIn("/subtitles/upload", html)
 
@@ -1460,7 +1460,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertEqual(calls["n"], 1)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertIn("ctrl.fetchSubtitlesMeta(true)", html)
 
     def test_v38_pinterest_masonry_aspect_detection_and_webgl_4k_enhancer(self) -> None:
@@ -1480,7 +1480,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 2. Mini App HTML/JS v38 checks: Pinterest Masonry + local WebGL 4K GPU enhancer
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertIn("masonry-grid", html)
         self.assertIn("masonry-col", html)
         self.assertIn("--card-aspect", html)
@@ -1505,7 +1505,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('path_lower == "/manifest.json"', wh_src)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertIn("PlatformBridge", html)
         self.assertIn("requestFullscreen", html)
         self.assertIn("contentSafeAreaInset", html)
@@ -1516,7 +1516,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         # Must NOT have the double-scroll trap `overflow-x: hidden !important` on html/body
         self.assertNotIn("html, body {\n      overflow-x: hidden !important;", html)
         self.assertIn("html {\n      height: auto;\n      overflow-y: auto;\n      overflow-x: clip;", html)
@@ -1535,7 +1535,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertIn("webglVersion", html)
         self.assertIn("avgDrawMs", html)
         self.assertIn("GL_FRAGMENT_PRECISION_HIGH", html)
@@ -1581,7 +1581,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v46",
+            "Версия: v47",
             "createAudioEnhancer",
             "Автоулучшение звука:",
             "scoreVideoFrameBrightness",
@@ -1619,7 +1619,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v46",
+            "Версия: v47",
             "#0B0B0D",
             "isVersionAtLeast",
             "fullscreenChanged",
@@ -1645,7 +1645,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 1. Verify UI removed artificial 20MB Telegram Bot API error & added resumable chunked upload
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v46", html)
+        self.assertIn("Версия: v47", html)
         self.assertNotIn("ограничение Telegram Bot API", html)
         self.assertNotIn("до 20 МБ на файл — лимит Telegram", html)
         self.assertIn("/api/uploads/init", html)
@@ -1715,3 +1715,68 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertEqual(tail, b"END9")
 
         asyncio.run(_run_large())
+
+    def test_v47_async_publish_job_no_timeout_and_session_preservation(self) -> None:
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+        import api.webhook as wh_mod
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v47", html)
+        self.assertIn("/api/uploads/jobs/", html)
+        self.assertIn("session_expired", html)
+        self.assertIn("Сервер временно занят", html)
+
+        async def _run_job_test():
+            rt = wh_mod._AsyncRuntime()
+            bot = _FakeBot(-10012345)
+            st = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec47")
+            prof = UserProfile(id=902, display_name="Иван", username="ivan")
+
+            # Stage a video file
+            s1 = rt.create_upload_session(902, "v1.mp4", "video/mp4", 1024)
+            rt.write_upload_chunk(902, s1["upload_id"], 0, b"V" * 1024)
+            ready1 = rt.get_ready_upload_session(902, s1["upload_id"])
+
+            # 1. On failure, staged file MUST stay on disk (not wiped by finally!)
+            async def _fail_coro():
+                raise RuntimeError("transient telegram error")
+
+            loop = asyncio.get_running_loop()
+            j_fail = rt.start_publish_job(
+                user_id=902,
+                coro_factory=_fail_coro,
+                used_ids=[s1["upload_id"]],
+                files_count=1,
+                loop_override=loop,
+            )
+            self.assertEqual(j_fail["status"], "processing")
+            await asyncio.sleep(0.05)
+            st_fail = rt.get_publish_job(902, j_fail["job_id"])
+            self.assertEqual(st_fail["status"], "error")
+            self.assertTrue(ready1["path"].exists())
+
+            # 2. Retry succeeds and cleans up temp file afterwards
+            async def _ok_coro():
+                return await st.publish_uploaded_files(
+                    bot,
+                    prof,
+                    files=[(ready1["filename"], ready1["path"], ready1["mime_type"])],
+                    title="Асинхронная публикация v47",
+                )
+
+            j_ok = rt.start_publish_job(
+                user_id=902,
+                coro_factory=_ok_coro,
+                used_ids=[s1["upload_id"]],
+                files_count=1,
+                loop_override=loop,
+            )
+            await asyncio.sleep(0.05)
+            st_ok = rt.get_publish_job(902, j_ok["job_id"])
+            self.assertEqual(st_ok["status"], "ready")
+            self.assertIsNotNone(st_ok["album"])
+            self.assertEqual(st_ok["album"]["title"], "Асинхронная публикация v47")
+            self.assertFalse(ready1["path"].exists())
+
+        asyncio.run(_run_job_test())

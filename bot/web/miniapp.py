@@ -3693,7 +3693,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v46</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v47</div>
       </div>
     </section>
 
@@ -4311,7 +4311,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         let data = null;
         try {{ data = await res.json(); }} catch (_) {{}}
         if (!res.ok) {{
-          throw new Error((data && data.error) || "Ошибка запроса");
+          let fallbackMsg = `Сбой соединения с сервером (код ${{res.status}})`;
+          if (res.status === 401 || res.status === 403) fallbackMsg = "Сессия истекла — перезапустите приложение";
+          else if (res.status === 413) fallbackMsg = "Слишком большой размер фрагмента";
+          else if (res.status === 502 || res.status === 503 || res.status === 504) fallbackMsg = "Сервер временно занят — нажмите «Продолжить загрузку»";
+          const err = new Error((data && data.error) || fallbackMsg);
+          err.status = res.status;
+          err.code = (data && data.code) || "";
+          err.data = data;
+          throw err;
         }}
         return data;
       }}
@@ -8500,27 +8508,90 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             return;
           }}
 
-          // 3. Финальная публикация альбома в исходном качестве (без потери качества, разрешения и звука)
-          btn.textContent = "Публикация альбома…";
-          const pubRes = await apiFetch("/api/uploads/publish", {{
-            method: "POST",
-            headers: {{ "Content-Type": "application/json" }},
-            body: JSON.stringify({{
-              title: $("uploadTitle").value.trim(),
-              game: $("uploadGame").value.trim(),
-              hashtags: $("uploadHashtags").value.trim(),
-              description: $("uploadDesc").value.trim(),
-              cover_index: 0,
-              cover_upload_id: coverUploadId,
-              visibility: state.uploadVisibility,
-              allow_download: $("uploadAllowDownload").checked,
-              items: state.uploadFiles.map((e) => ({{
-                upload_id: e.uploadId,
-                thumb_upload_id: e.uploadedThumbId || "",
-              }})),
-            }}),
-          }});
-          const albumCode = pubRes.album.code;
+          // 3. Финальная фоновая публикация альбома в исходном качестве (без HTTP-таймаутов Render)
+          const pollPublishJob = async (jobId) => {{
+            let pollErrs = 0;
+            const startedAt = Date.now();
+            while ((Date.now() - startedAt) < 10 * 60 * 1000) {{
+              await new Promise((r) => setTimeout(r, 1500));
+              try {{
+                const st = await apiFetch(`/api/uploads/jobs/${{encodeURIComponent(jobId)}}`);
+                pollErrs = 0;
+                const job = st && st.job;
+                if (!job) throw new Error("Сервер не вернул статус публикации");
+                if (job.progress_text) btn.textContent = job.progress_text;
+                if (job.status === "ready" && job.album) return job.album;
+                if (job.status === "error") throw new Error(job.error || "Ошибка сохранения публикации");
+              }} catch (pe) {{
+                pollErrs += 1;
+                if (pe && pe.status && pe.status < 500 && pe.status !== 429) throw pe;
+                if (pollErrs >= 5) throw pe;
+              }}
+            }}
+            throw new Error("Публикация занимает слишком много времени. Нажмите «Продолжить загрузку».");
+          }};
+
+          const runPublish = async (allowReupload) => {{
+            btn.textContent = "Сохранение публикации…";
+            try {{
+              const pubRes = await apiFetch("/api/uploads/publish", {{
+                method: "POST",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{
+                  title: $("uploadTitle").value.trim(),
+                  game: $("uploadGame").value.trim(),
+                  hashtags: $("uploadHashtags").value.trim(),
+                  description: $("uploadDesc").value.trim(),
+                  cover_index: 0,
+                  cover_upload_id: coverUploadId,
+                  visibility: state.uploadVisibility,
+                  allow_download: $("uploadAllowDownload").checked,
+                  items: state.uploadFiles.map((e) => ({{
+                    upload_id: e.uploadId,
+                    thumb_upload_id: e.uploadedThumbId || "",
+                  }})),
+                }}),
+              }});
+              if (pubRes && pubRes.album) return pubRes.album;
+              if (pubRes && pubRes.job && pubRes.job.job_id) {{
+                return await pollPublishJob(pubRes.job.job_id);
+              }}
+              throw new Error("Неожиданный ответ сервера при публикации");
+            }} catch (pubErr) {{
+              if (allowReupload && pubErr && pubErr.code === "session_expired") {{
+                const expSet = new Set((pubErr.data && pubErr.data.expired_ids) || []);
+                if (coverUploadId && expSet.has(coverUploadId) && state.coverFile) {{
+                  coverUploadId = "";
+                  state.coverUploadId = "";
+                  const covHolder = {{ uploadId: "", uploadedChunks: new Set() }};
+                  btn.textContent = "Повторная загрузка обложки…";
+                  coverUploadId = await uploadBlobResumable(state.coverFile, state.coverFile.name, state.coverFile.type, covHolder);
+                  state.coverUploadId = coverUploadId;
+                }}
+                for (let k = 0; k < state.uploadFiles.length; k++) {{
+                  const ent = state.uploadFiles[k];
+                  if (expSet.size === 0 || expSet.has(ent.uploadId)) {{
+                    ent.uploadId = "";
+                    ent.uploadedChunks = new Set();
+                    ent.uploadState = "uploading";
+                    renderUploadPreview();
+                    await uploadBlobResumable(ent.file, ent.file.name, ent.file.type, ent, (pct) => {{
+                      ent.uploadProgressText = `${{pct}}%`;
+                      btn.textContent = `Повтор ${{k + 1}}/${{total}}: ${{pct}}%…`;
+                    }});
+                    ent.uploadState = "uploaded";
+                    ent.uploadProgressText = "100%";
+                    renderUploadPreview();
+                  }}
+                }}
+                return await runPublish(false);
+              }}
+              throw pubErr;
+            }}
+          }};
+
+          const createdAlbum = await runPublish(true);
+          const albumCode = createdAlbum.code;
           state.coverUploadId = "";
           resetUploadForm();
           showToast("Публикация добавлена!");
