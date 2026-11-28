@@ -78,6 +78,107 @@ def _parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], li
     return fields, files
 
 
+
+def _extract_bright_video_thumb_jpeg(video_bytes: bytes, mime_type: str = "video/mp4") -> bytes | None:
+    """Извлекает яркий нечёрный кадр из видео (PyAV -> ffmpeg) в JPEG для обложки."""
+    import subprocess
+    import tempfile
+
+    ext = "mp4"
+    mt = (mime_type or "").lower()
+    if "webm" in mt:
+        ext = "webm"
+    elif "quicktime" in mt or "mov" in mt:
+        ext = "mov"
+
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tf:
+            tf.write(video_bytes)
+            tmp_path = Path(tf.name)
+
+        # Попытка 1: PyAV + Pillow (если установлены)
+        try:
+            import av  # type: ignore[import-not-found]
+            import numpy as np  # type: ignore[import-not-found]
+            from PIL import Image  # type: ignore[import-not-found]
+
+            best_img = None
+            best_score = -1.0
+            with av.open(str(tmp_path), mode="r") as container:
+                v_streams = [s for s in container.streams if s.type == "video"]
+                if v_streams:
+                    vs = v_streams[0]
+                    dur = float(container.duration / 1_000_000.0) if container.duration else 0.0
+                    targets = [0.2, 0.8, 1.8] if dur <= 0 else [
+                        max(0.15, dur * 0.15),
+                        max(0.35, dur * 0.35),
+                        max(0.55, dur * 0.55),
+                    ]
+                    seen = 0
+                    for t_sec in targets:
+                        try:
+                            if vs.time_base:
+                                container.seek(int(t_sec / float(vs.time_base)), stream=vs, backward=True)
+                        except Exception:
+                            pass
+                        for frame in container.decode(vs):
+                            img = frame.to_image()
+                            small = np.asarray(img.resize((48, 48)).convert("L"), dtype=np.float32)
+                            mean_l = float(np.mean(small))
+                            std_l = float(np.std(small))
+                            # Штрафуем тёмные и однотонные чёрные кадры
+                            score = (std_l * 1.6 + mean_l * 0.6) if mean_l >= 18.0 else (mean_l * 0.2)
+                            if score > best_score:
+                                best_score = score
+                                best_img = img
+                            seen += 1
+                            break
+                    if best_img is None:
+                        container.seek(0)
+                        for frame in container.decode(vs):
+                            best_img = frame.to_image()
+                            break
+            if best_img is not None:
+                w, h = best_img.size
+                scale = min(1.0, 720.0 / max(1, max(w, h)))
+                if scale < 1.0:
+                    best_img = best_img.resize((max(1, int(w * scale)), max(1, int(h * scale))))
+                out = io.BytesIO()
+                best_img.convert("RGB").save(out, format="JPEG", quality=84, optimize=True)
+                data = out.getvalue()
+                if data:
+                    return data
+        except Exception:
+            pass
+
+        # Попытка 2: ffmpeg thumbnail filter (автоматически выбирает наиболее информативный нечёрный кадр)
+        try:
+            proc = subprocess.run(
+                [
+                    "ffmpeg", "-nostdin", "-v", "error",
+                    "-i", str(tmp_path),
+                    "-vf", "thumbnail,scale='min(720,iw)':-2",
+                    "-frames:v", "1",
+                    "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-",
+                ],
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout and len(proc.stdout) > 512:
+                return proc.stdout
+        except Exception:
+            pass
+        return None
+    finally:
+        if tmp_path and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except Exception:
+                pass
+
+
 def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
     cover_type = "photo"
     cover_has_thumb = False
@@ -94,7 +195,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
             first_item = rec.items[0]
             cover_src_item = first_item
             cover_type = first_item.media_type
-            if cover_type == "video" and first_item.thumb_file_id:
+            if cover_type == "video":
                 cover_url = f"/media/{rec.code}/0?thumb=1"
                 cover_has_thumb = True
             else:
@@ -163,7 +264,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
             {
                 "index": idx,
                 "url": f"/media/{rec.code}/{idx}",
-                "thumb_url": f"/media/{rec.code}/{idx}?thumb=1" if item.thumb_file_id else "",
+                "thumb_url": f"/media/{rec.code}/{idx}?thumb=1" if (item.thumb_file_id or item.media_type == "video") else "",
                 "original_url": f"/media/{rec.code}/{idx}?download=1" if rec.allow_download else "",
                 "mime_type": item.mime_type,
                 "media_type": item.media_type,
@@ -211,6 +312,7 @@ class _AsyncRuntime:
         self.dp: Dispatcher | None = None
         self._file_path_cache: dict[str, tuple[str, float]] = {}
         self._media_bytes_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._auto_thumb_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self.bot_username: str = ""
         self.subtitle_service: SubtitleService | None = None
 
@@ -390,10 +492,49 @@ class _AsyncRuntime:
                 return None
 
             if thumb:
-                if not item.thumb_file_id:
+                if item.thumb_file_id:
+                    target_fid = item.thumb_file_id
+                    target_mime = item.thumb_mime_type or "image/jpeg"
+                elif item.media_type == "video":
+                    cached_th = self._auto_thumb_cache.get(item.file_id)
+                    if cached_th is not None:
+                        self._auto_thumb_cache.move_to_end(item.file_id)
+                        return cached_th
+                    # Скачиваем видео (или берём из кеша) и извлекаем нечёрный кадр на сервере
+                    vid_bytes: bytes | None = None
+                    if item.file_id in self._media_bytes_cache:
+                        vid_bytes = self._media_bytes_cache[item.file_id][0]
+                    else:
+                        now_v = time.monotonic()
+                        c_fp = self._file_path_cache.get(item.file_id)
+                        v_path = c_fp[0] if c_fp and c_fp[1] > now_v else None
+                        if not v_path:
+                            tg_vf = await bot.get_file(item.file_id)
+                            if tg_vf.file_path:
+                                v_path = tg_vf.file_path
+                                self._file_path_cache[item.file_id] = (v_path, now_v + FILE_PATH_CACHE_TTL)
+                        if v_path:
+                            vbuf = io.BytesIO()
+                            await bot.download_file(v_path, destination=vbuf)
+                            vid_bytes = vbuf.getvalue()
+                            if len(vid_bytes) <= 20 * 1024 * 1024:
+                                self._media_bytes_cache[item.file_id] = (vid_bytes, item.mime_type or "video/mp4")
+                                self._media_bytes_cache.move_to_end(item.file_id)
+                                while len(self._media_bytes_cache) > 12:
+                                    self._media_bytes_cache.popitem(last=False)
+                    if not vid_bytes:
+                        return None
+                    jpg = await asyncio.to_thread(_extract_bright_video_thumb_jpeg, vid_bytes, item.mime_type or "video/mp4")
+                    if not jpg:
+                        return None
+                    res_th = (jpg, "image/jpeg")
+                    self._auto_thumb_cache[item.file_id] = res_th
+                    self._auto_thumb_cache.move_to_end(item.file_id)
+                    while len(self._auto_thumb_cache) > 48:
+                        self._auto_thumb_cache.popitem(last=False)
+                    return res_th
+                else:
                     return None
-                target_fid = item.thumb_file_id
-                target_mime = item.thumb_mime_type or "image/jpeg"
             else:
                 target_fid = item.file_id
                 target_mime = item.mime_type or "image/jpeg"
@@ -878,7 +1019,7 @@ class handler(BaseHTTPRequestHandler):
                         except Exception:
                             pass
 
-                    etag = f'W/"{parts[0]}-{parts[1]}-{total_len}"'
+                    etag = f'W/"{parts[0]}-{parts[1]}-{"t" if thumb else "m"}-{total_len}"'
                     if not download and self.headers.get("If-None-Match", "").strip() == etag:
                         self.send_response(304)
                         self.send_header("ETag", etag)
@@ -1045,6 +1186,7 @@ class handler(BaseHTTPRequestHandler):
                         mode=mode,
                         source_lang=source_lang,
                         target_lang=target_lang,
+                        force_retry=bool(payload.get("force_retry")),
                     )
 
                 job = _RUNTIME.run(_start_job())

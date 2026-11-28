@@ -395,6 +395,15 @@ class SubtitleService:
         except Exception:
             pass
 
+    def _clear_no_speech(self, mkey: str) -> None:
+        self._no_speech_keys.discard(mkey)
+        try:
+            p_ns = self._no_speech_path(mkey)
+            if p_ns.exists():
+                p_ns.unlink()
+        except Exception:
+            pass
+
     def get_active_job_for_media(self, album_code: str, media_idx: int, media_item: Any) -> SubtitleJob | None:
         mkey = self.media_key(album_code, media_idx, media_item)
         for key, jid in list(self._active_by_key.items()):
@@ -590,6 +599,7 @@ class SubtitleService:
         mode: str = "translate",
         source_lang: str = "auto",
         target_lang: str = "ru",
+        force_retry: bool = False,
     ) -> SubtitleJob:
         """Возвращает готовые кешированные субтитры, запускает фоновую задачу или честно сообщает об отсутствии API."""
         mode = "original" if mode == "original" else "translate"
@@ -641,8 +651,10 @@ class SubtitleService:
                 self._jobs[job.job_id] = job
                 return job
 
-        # 1.5. Если ранее уже проверили видео и речи в нём нет — не тратим ресурсы повторно
-        if orig is None and self._is_no_speech_cached(mkey):
+        # 1.5. При ручном повторе очищаем кеш no_speech и перепроверяем видео заново
+        if force_retry:
+            self._clear_no_speech(mkey)
+        if orig is None and not force_retry and self._is_no_speech_cached(mkey):
             job = SubtitleJob(
                 job_id=f"nospeech-{uuid.uuid4().hex[:8]}",
                 cache_key=f"{mkey}:{mode}:{src}:{tgt}",
@@ -1167,6 +1179,22 @@ class SubtitleService:
         return out
 
     @staticmethod
+    def _preprocess_audio_for_whisper(audio: Any) -> Any:
+        """Убирает DC-смещение и мягко нормализует тихую речь без клиппинга и разгона тишины."""
+        import numpy as np  # type: ignore[import-not-found]
+
+        arr = np.asarray(audio, dtype=np.float32)
+        if arr.size == 0:
+            return arr
+        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+        arr = arr - float(np.mean(arr))
+        peak = float(np.max(np.abs(arr)))
+        if 0.002 < peak < 0.72:
+            gain = min(10.0, 0.85 / peak)
+            arr = np.clip(arr * gain, -0.98, 0.98)
+        return np.ascontiguousarray(arr, dtype=np.float32)
+
+    @staticmethod
     def _decode_audio_to_float32_16k(media_path: Path) -> Any:
         """Декодирует аудиодорожку из видео/аудио в mono 16kHz float32 numpy.ndarray.
 
@@ -1288,33 +1316,38 @@ class SubtitleService:
                         self._local_whisper_error = f"Не удалось загрузить модель Whisper ({self.local_whisper_model}): {exc}"
                         raise RuntimeError(self._local_whisper_error) from exc
 
-                # Декодируем аудио самостоятельно в 16kHz float32, чтобы полностью исключить баг PyAV metadata_errors
+                # Декодируем аудио в 16kHz float32 + убираем DC-смещение и мягко нормализуем тихую речь
                 audio_input: Any = str(tmp_path)
                 try:
                     decoded_audio = self._decode_audio_to_float32_16k(tmp_path)
                     if getattr(decoded_audio, "size", 0) == 0:
                         return "WEBVTT\n", ("" if source_lang == "auto" else source_lang)
-                    audio_input = decoded_audio
+                    audio_input = self._preprocess_audio_for_whisper(decoded_audio)
                 except Exception as dec_exc:
                     logger.warning("Преддекодирование аудио не удалось (%s), передаём файл напрямую в Whisper…", dec_exc)
 
-                use_vad = importlib.util.find_spec("onnxruntime") is not None
+                has_onnx = importlib.util.find_spec("onnxruntime") is not None
                 gentle_vad = {
-                    "threshold": 0.35,
-                    "min_speech_duration_ms": 150,
-                    "min_silence_duration_ms": 500,
-                    "speech_pad_ms": 300,
+                    "threshold": 0.30,
+                    "min_speech_duration_ms": 120,
+                    "min_silence_duration_ms": 450,
+                    "speech_pad_ms": 350,
                 }
 
                 def _run_chunk(chunk_in: Any, offset_sec: float, chunk_dur_sec: float, forced_lang: str) -> tuple[list[SubtitleCue], str]:
+                    # На коротких видео (<= 14с) отключаем VAD сразу, чтобы не терять первые/последние слова
+                    use_vad_here = has_onnx and chunk_dur_sec > 14.0
                     beam = 2 if chunk_dur_sec <= 320.0 else 1
                     kw: dict[str, Any] = {
-                        "vad_filter": use_vad,
+                        "vad_filter": use_vad_here,
                         "beam_size": beam,
+                        "temperature": (0.0, 0.2, 0.4),
+                        "compression_ratio_threshold": 2.4,
+                        "log_prob_threshold": -1.0,
                         "condition_on_previous_text": True,
-                        "no_speech_threshold": 0.6,
+                        "no_speech_threshold": 0.65,
                     }
-                    if use_vad:
+                    if use_vad_here:
                         kw["vad_parameters"] = gentle_vad
                     if forced_lang and forced_lang != "auto":
                         kw["language"] = forced_lang
@@ -1337,12 +1370,12 @@ class SubtitleService:
                         else:
                             raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {first_exc}") from first_exc
 
-                    # Если мягкий VAD не нашёл ни одного сегмента, но в аудио есть заметная энергия — пробуем без VAD
+                    # Если мягкий VAD не нашёл ни одного сегмента, но в аудио есть энергия — повторяем без VAD
                     if not segs_out and kw.get("vad_filter") and not isinstance(chunk_in, str):
                         try:
                             import numpy as np  # type: ignore[import-not-found]
                             rms = float(np.sqrt(np.mean(np.square(chunk_in)))) if getattr(chunk_in, "size", 0) else 0.0
-                            if rms > 0.004:
+                            if rms > 0.0025:
                                 kw["vad_filter"] = False
                                 kw.pop("vad_parameters", None)
                                 segs_out, inf_out = _exec(kw)

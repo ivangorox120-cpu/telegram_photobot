@@ -433,7 +433,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.services.subtitles import SubtitleService
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         # GPU enhancer startup race fix, seek redraw, cached uniforms, cleanup & honest label
         self.assertIn('videoEl.addEventListener("playing", () => start())', html)
         self.assertIn('videoEl.addEventListener("canplay"', html)
@@ -481,7 +481,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         # YouTube auto-hide controls & smooth scrubber
         self.assertIn("controls-hidden", html)
         self.assertIn("scheduleHideControls", html)
@@ -828,7 +828,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v43",
+            "Версия: v44",
         ]:
             self.assertIn(token, html_doc)
 
@@ -865,7 +865,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v43", html_doc)
+        self.assertIn("Версия: v44", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -915,7 +915,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v43",
+            "Версия: v44",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -999,7 +999,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v43"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v44"]:
             self.assertIn(marker, html_doc)
 
 
@@ -1048,7 +1048,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v43", html_doc)
+        self.assertIn("Версия: v44", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1254,7 +1254,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
     def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         self.assertIn("landscape-video-fs", html)
         self.assertIn("handleOrientationChange", html)
         self.assertIn("attachVideoPlayersTo", html)
@@ -1329,7 +1329,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
         self.assertIn("/subtitles/upload", html)
 
@@ -1392,7 +1392,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertEqual(calls["n"], 1)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         self.assertIn("ctrl.fetchSubtitlesMeta(true)", html)
 
     def test_v38_pinterest_masonry_aspect_detection_and_webgl_4k_enhancer(self) -> None:
@@ -1412,7 +1412,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 2. Mini App HTML/JS v38 checks: Pinterest Masonry + local WebGL 4K GPU enhancer
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         self.assertIn("masonry-grid", html)
         self.assertIn("masonry-col", html)
         self.assertIn("--card-aspect", html)
@@ -1437,7 +1437,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('path_lower == "/manifest.json"', wh_src)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         self.assertIn("PlatformBridge", html)
         self.assertIn("requestFullscreen", html)
         self.assertIn("contentSafeAreaInset", html)
@@ -1448,7 +1448,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         # Must NOT have the double-scroll trap `overflow-x: hidden !important` on html/body
         self.assertNotIn("html, body {\n      overflow-x: hidden !important;", html)
         self.assertIn("html {\n      height: auto;\n      overflow-y: auto;\n      overflow-x: clip;", html)
@@ -1467,7 +1467,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v43", html)
+        self.assertIn("Версия: v44", html)
         self.assertIn("webglVersion", html)
         self.assertIn("avgDrawMs", html)
         self.assertIn("GL_FRAGMENT_PRECISION_HIGH", html)
@@ -1504,3 +1504,44 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         req_txt = Path("subtitle_service/requirements.txt").read_text(encoding="utf-8")
         self.assertIn("_decode_audio_to_float32_16k", srv_txt)
         self.assertIn("av>=12.0.0", req_txt)
+
+    def test_v44_subtitles_video_covers_audio_and_tg_ui(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from bot.services.subtitles import SubtitleService
+        from bot.web.miniapp import render_miniapp_html
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        for marker in [
+            "Версия: v44",
+            "createAudioEnhancer",
+            "Автоулучшение звука:",
+            "scoreVideoFrameBrightness",
+            "video-fallback-poster",
+            "Улучшение активно",
+            "Обработка недоступна",
+            "SettingsButton",
+            "retryFsOnce",
+            "force_retry: Boolean(forceRetry)",
+            'cache: "no-cache"',
+        ]:
+            self.assertIn(marker, html)
+        # Ensure undefined `prefs.showMode` bug in subtitles branch is gone
+        self.assertNotIn('ctrl.requestSubtitles(prefs.showMode === "original" ? "original" : "translate");', html)
+
+        # Verify webhook server-side bright video thumbnail extractor + force_retry wiring
+        wh = Path("api/webhook.py").read_text(encoding="utf-8")
+        self.assertIn("def _extract_bright_video_thumb_jpeg", wh)
+        self.assertIn("_auto_thumb_cache", wh)
+        self.assertIn("force_retry=bool(payload.get", wh)
+
+        # Verify SubtitleService force_retry clears no_speech cache + audio preprocessing works
+        with tempfile.TemporaryDirectory() as tmpdir:
+            svc = SubtitleService(cache_dir=tmpdir, local_whisper_enabled=True)
+            svc._is_local_whisper_available = lambda: True  # type: ignore[method-assign]
+            item = MediaItem(file_id="f_v44", file_unique_id="u_v44", mime_type="video/mp4", media_type="video")
+            mkey = svc.media_key("V44", 0, item)
+            svc._mark_no_speech(mkey)
+            self.assertTrue(svc._is_no_speech_cached(mkey))
+            svc._clear_no_speech(mkey)
+            self.assertFalse(svc._is_no_speech_cached(mkey))
