@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import email
+import gc
 import html
 import io
 import json
@@ -341,6 +342,7 @@ class _AsyncRuntime:
         self._chunk_bytes_cache: OrderedDict[str, bytes] = OrderedDict()
         self._upload_sessions: dict[str, dict[str, Any]] = {}
         self._publish_jobs: dict[str, dict[str, Any]] = {}
+        self._last_upload_activity_ts: float = 0.0
         self._upload_dir = Path(tempfile.gettempdir()) / "frankphoto_chunked_uploads"
         self._upload_dir.mkdir(parents=True, exist_ok=True)
         self.bot_username: str = ""
@@ -475,6 +477,11 @@ class _AsyncRuntime:
         item = rec.items[task.media_idx]
         if item.media_type != "video":
             return
+        # Не конкурируем с активной загрузкой файлов за RAM Render Free (512 МБ)
+        for _ in range(20):
+            if (time.time() - float(self._last_upload_activity_ts or 0.0)) >= 12.0:
+                break
+            await asyncio.sleep(2.0)
 
         meta_update: dict[str, Any] | None = None
         if float(item.duration_sec or 0.0) <= 0.0:
@@ -570,6 +577,7 @@ class _AsyncRuntime:
             meta=meta_update,
             subtitles_add=persisted_tracks or None,
         )
+        gc.collect()
 
     def schedule_auto_subtitles_for_items(self, rec: Any, start_idx: int = 0) -> None:
         """Ставит новые видео публикации в асинхронную очередь фоновой обработки (метаданные + субтитры + переводы)."""
@@ -604,6 +612,20 @@ class _AsyncRuntime:
         if decode_publication_code(code, settings.link_secret) is None:
             return None
         storage: TelegramChannelStorage = dp["storage"]
+
+        # Для крупных чанкованных видео (>18 МБ) собираем все чанки, чтобы PyAV/Whisper получил полную дорожку и moov-атом
+        if not thumb and not quality:
+            meta_chk = self.fetch_media_item_meta(code, key, download=download, thumb=False)
+            if meta_chk is not None and meta_chk.chunk_file_ids and 0 < int(meta_chk.file_size or 0) <= 120 * 1024 * 1024:
+                parts_buf: list[bytes] = []
+                for cfid in meta_chk.chunk_file_ids:
+                    cb = self.fetch_telegram_chunk_bytes(cfid)
+                    if not cb:
+                        parts_buf = []
+                        break
+                    parts_buf.append(cb)
+                if parts_buf:
+                    return b"".join(parts_buf), (meta_chk.mime_type or "video/mp4")
 
         async def _download() -> tuple[bytes, str] | None:
             rec = await storage.get_publication_by_code(bot, code)
@@ -819,7 +841,8 @@ class _AsyncRuntime:
         if total_size <= 0 or total_size > TelegramChannelStorage.MAX_FILE_BYTES:
             raise ValidationError("Файл слишком большой (максимум 500 МБ).")
         upload_id = uuid.uuid4().hex
-        chunk_size = 4 * 1024 * 1024  # 4 МБ на один HTTP-чанк
+        self._last_upload_activity_ts = time.time()
+        chunk_size = 2 * 1024 * 1024  # 2 МБ на один HTTP-чанк (стабильно на Render Free и мобильной сети)
         stage_path = self._upload_dir / f"{upload_id}.bin"
         stage_path.write_bytes(b"")
         sess = {
@@ -856,6 +879,7 @@ class _AsyncRuntime:
             fh.write(raw_bytes)
         sess["received_chunks"].add(chunk_index)
         sess["updated_at"] = time.time()
+        self._last_upload_activity_ts = time.time()
         return {
             "upload_id": upload_id,
             "chunk_index": chunk_index,

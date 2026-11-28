@@ -4171,7 +4171,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v52</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v53</div>
       </div>
     </section>
 
@@ -7009,6 +7009,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             }}
             if (this.availableTracks.length && this.aiPrefs.enabled && !this.activeTrackId && autoPoll) {{
               this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+            }} else if (
+              autoPoll
+              && !this.availableTracks.length
+              && !this._autoSubKicked
+              && this.providerStatus
+              && this.providerStatus.asr_configured
+              && this.subJobStatus !== "processing"
+              && this.subJobStatus !== "no_speech"
+            ) {{
+              // Автоматически запускаем фоновую подготовку субтитров для видео, у которых их ещё нет
+              this._autoSubKicked = true;
+              const autoMode = (this.aiPrefs.enabled && this.aiPrefs.showMode !== "original") ? "translate" : "original";
+              this.requestSubtitles(autoMode, false);
             }}
           }},
           async uploadSubtitleFile(vttText, lang = "en", label = "") {{
@@ -9353,17 +9366,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         async function uploadBlobResumable(blob, filename, mimeType, stateHolder, onProgress) {{
           if (!stateHolder.uploadId) {{
-            const initRes = await apiFetch("/api/uploads/init", {{
-              method: "POST",
-              headers: {{ "Content-Type": "application/json" }},
-              body: JSON.stringify({{
-                filename: filename || "media.bin",
-                mime_type: mimeType || blob.type || "application/octet-stream",
-                total_size: blob.size,
-              }}),
-            }});
+            let initRes = null;
+            let initErr = null;
+            for (let ia = 0; ia < 4; ia++) {{
+              if (state.uploadAborted) throw new Error("Загрузка отменена");
+              try {{
+                initRes = await apiFetch("/api/uploads/init", {{
+                  method: "POST",
+                  headers: {{ "Content-Type": "application/json" }},
+                  body: JSON.stringify({{
+                    filename: filename || "media.bin",
+                    mime_type: mimeType || blob.type || "application/octet-stream",
+                    total_size: blob.size,
+                  }}),
+                }});
+                break;
+              }} catch (err) {{
+                initErr = err;
+                const stCode = err && err.status;
+                if (stCode && stCode < 500 && stCode !== 429) throw err;
+                if (ia < 3) {{
+                  if (typeof onProgress === "function") onProgress(0);
+                  await new Promise((r) => setTimeout(r, 1500 * (ia + 1)));
+                }}
+              }}
+            }}
+            if (!initRes) throw (initErr || new Error("Сервер временно недоступен — нажмите «Продолжить загрузку»"));
             stateHolder.uploadId = initRes.upload_id;
-            stateHolder.chunkSize = initRes.chunk_size || (4 * 1024 * 1024);
+            stateHolder.chunkSize = initRes.chunk_size || (2 * 1024 * 1024);
             stateHolder.totalChunks = initRes.total_chunks || Math.max(1, Math.ceil(blob.size / stateHolder.chunkSize));
             if (!(stateHolder.uploadedChunks instanceof Set)) stateHolder.uploadedChunks = new Set();
           }}
@@ -9377,7 +9407,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             const slice = blob.slice(start, end);
             let sentOk = false;
             let lastErr = null;
-            for (let attempt = 0; attempt < 3; attempt++) {{
+            for (let attempt = 0; attempt < 4; attempt++) {{
               try {{
                 await sendBinaryChunk(
                   `/api/uploads/${{encodeURIComponent(stateHolder.uploadId)}}/chunk?index=${{ci}}`,
@@ -9394,7 +9424,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 break;
               }} catch (err) {{
                 lastErr = err;
-                if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+                if (attempt < 3) await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
               }}
             }}
             if (!sentOk) throw (lastErr || new Error("Сбой сети при загрузке файла"));
