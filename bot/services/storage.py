@@ -2655,3 +2655,21 @@ class TelegramChannelStorage:
                     if it.media_type == "video" and it.processing_status in {"queued", "analyzing", "subtitles", "translating"}:
                         pending.append((rec.code, idx, it.file_unique_id or it.file_id))
         return pending
+
+    async def list_videos_needing_subtitles(self, bot: Bot, *, limit: int = 30) -> list[tuple[str, int, str]]:
+        """Возвращает видео без сохранённых субтитров (и не помеченные как no_speech) для фоновой подготовки."""
+        await self.ensure_loaded(bot)
+        result: list[tuple[str, int, str]] = []
+        async with self._lock:
+            pubs = sorted(self._by_code.values(), key=lambda r: r.created_at, reverse=True)
+            for rec in pubs:
+                for idx, it in enumerate(rec.items):
+                    if it.media_type != "video":
+                        continue
+                    if it.processing_status == "no_speech":
+                        continue
+                    if not it.subtitles or it.processing_status in {"queued", "analyzing", "subtitles", "translating"}:
+                        result.append((rec.code, idx, it.file_unique_id or it.file_id))
+                        if len(result) >= limit:
+                            return result
+        return result

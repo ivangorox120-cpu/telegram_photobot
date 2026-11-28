@@ -408,6 +408,21 @@ class _AsyncRuntime:
                     )
                     self._started = True
 
+                    async def _startup_backfill() -> None:
+                        await asyncio.sleep(6.0)
+                        try:
+                            storage_bf: TelegramChannelStorage = dp["storage"]
+                            self.media_pipeline.ensure_workers(process_coro=self._run_media_pipeline_task)
+                            pending_list = await storage_bf.list_videos_needing_subtitles(bot, limit=30)
+                            for p_code, p_idx, p_uid in pending_list:
+                                self.media_pipeline.enqueue(album_code=p_code, media_idx=p_idx, file_unique_id=p_uid)
+                            if pending_list:
+                                logger.info("Запущена фоновая подготовка субтитров для %s видео.", len(pending_list))
+                        except Exception as exc:
+                            logger.warning("Ошибка фонового дозаполнения субтитров: %s", exc)
+
+                    asyncio.run_coroutine_threadsafe(_startup_backfill(), loop)
+
         assert self.loop and self.settings and self.bot and self.dp
         return self.loop, self.settings, self.bot, self.dp
 
@@ -568,12 +583,17 @@ class _AsyncRuntime:
                                 except Exception:
                                     pass
 
+        final_status = "ready"
+        final_msg = "Готово"
+        if not persisted_tracks and not item.subtitles and sub_svc._is_no_speech_cached(sub_svc.media_key(task.album_code, task.media_idx, item)):
+            final_status = "no_speech"
+            final_msg = "Речь не обнаружена"
         await storage.update_media_processing_state(
             bot,
             task.album_code,
             task.media_idx,
-            status="ready",
-            message="Готово",
+            status=final_status,
+            message=final_msg,
             meta=meta_update,
             subtitles_add=persisted_tracks or None,
         )

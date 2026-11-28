@@ -4171,7 +4171,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v53</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v54</div>
       </div>
     </section>
 
@@ -7008,17 +7008,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }}
             }}
             if (this.availableTracks.length && this.aiPrefs.enabled && !this.activeTrackId && autoPoll) {{
-              this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+              const tgtLang = (this.aiPrefs.targetLang || "ru").toLowerCase();
+              const readyTrack = this.aiPrefs.showMode === "original"
+                ? (this.availableTracks.find((t) => t.source === "original" || t.source === "auto") || this.availableTracks[0])
+                : (this.availableTracks.find((t) => (t.lang || "").toLowerCase() === tgtLang) || null);
+              if (readyTrack) {{
+                // Готовый трек уже сохранён на сервере — подключаем мгновенно без распознавания!
+                this.selectSubtitleTrack(readyTrack);
+              }} else {{
+                this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
+              }}
             }} else if (
               autoPoll
               && !this.availableTracks.length
               && !this._autoSubKicked
+              && item.processing_status !== "no_speech"
               && this.providerStatus
               && this.providerStatus.asr_configured
               && this.subJobStatus !== "processing"
               && this.subJobStatus !== "no_speech"
             ) {{
-              // Автоматически запускаем фоновую подготовку субтитров для видео, у которых их ещё нет
               this._autoSubKicked = true;
               const autoMode = (this.aiPrefs.enabled && this.aiPrefs.showMode !== "original") ? "translate" : "original";
               this.requestSubtitles(autoMode, false);
@@ -7184,8 +7193,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         ctrl.applySubStyle();
         ctrl.syncSettingsBadge();
         v._fpCtrl = ctrl;
-        if (albumCode) {{
-          ctrl.fetchSubtitlesMeta(true).catch(() => {{}});
+        if (item.processing_status === "no_speech") {{
+          ctrl.subJobStatus = "no_speech";
+          ctrl.subStatusMessage = "В этом видео не обнаружена речь для субтитров.";
+        }}
+        // Если субтитры уже заранее сохранены на сервере — подключаем мгновенно без запроса распознавания!
+        if (ctrl.availableTracks.length && ctrl.aiPrefs.enabled) {{
+          const tgtLang = (ctrl.aiPrefs.targetLang || "ru").toLowerCase();
+          const readyTrack = ctrl.aiPrefs.showMode === "original"
+            ? (ctrl.availableTracks.find((t) => t.source === "original" || t.source === "auto") || ctrl.availableTracks[0])
+            : (ctrl.availableTracks.find((t) => (t.lang || "").toLowerCase() === tgtLang) || null);
+          if (readyTrack) ctrl.selectSubtitleTrack(readyTrack);
         }}
 
         const syncPlayUI = () => {{
@@ -8309,6 +8327,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               try {{ v.load(); }} catch (_) {{}}
             }} else {{
               v.preload = "auto";
+            }}
+            if (v._fpCtrl && !v._fpCtrl._metaSynced && !v._fpCtrl.availableTracks.length) {{
+              v._fpCtrl._metaSynced = true;
+              v._fpCtrl.fetchSubtitlesMeta(true).catch(() => {{}});
             }}
           }} else if (dist === 1) {{
             if (!v.paused) {{ try {{ v.pause(); }} catch (_) {{}} }}
