@@ -2925,7 +2925,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v32</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v33</div>
       </div>
     </section>
 
@@ -3118,8 +3118,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         searchQuery: "",
         currentAlbum: null,
         currentPhotoIdx: 0,
-        browseList: [],
-        browseIdx: -1,
         isSwipingPost: false,
         previousTab: "feed",
         currentView: "feed",
@@ -3422,11 +3420,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               try {{ if (cardVid.currentTime < 0.05) cardVid.currentTime = Math.min(0.15, cardVid.duration || 0.15); }} catch (_) {{}}
             }}, {{ once: true }});
           }}
-          card.addEventListener("click", () => {{
-            state.browseList = items.map((x) => x.code);
-            state.browseIdx = items.findIndex((x) => x.code === item.code);
-            openAlbum(item.code);
-          }});
+          card.addEventListener("click", () => openAlbum(item.code));
           container.appendChild(card);
         }});
       }}
@@ -4060,27 +4054,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }} catch (_) {{}}
       }}
 
-      function preloadAdjacentAlbums() {{
-        if (!state.browseList || !state.browseList.length || state.browseIdx < 0) return;
-        [state.browseIdx + 1, state.browseIdx - 1].forEach((ni) => {{
-          if (ni >= 0 && ni < state.browseList.length) {{
-            const ncode = state.browseList[ni];
-            if (ncode && !state.albumCache.has(ncode)) {{
-              apiFetch(`/api/album/${{encodeURIComponent(ncode)}}`)
-                .then((d) => {{ if (d && d.code) state.albumCache.set(ncode, d); }})
-                .catch(() => {{}});
-            }}
-          }}
-        }});
-      }}
-
-      async function openAlbum(code, photoIdx = 0, opts = {{}}) {{
+      async function openAlbum(code, photoIdx = 0) {{
         if (state.currentView !== "album") state.previousTab = state.currentView || "feed";
-        if (!state.browseList.length && state.feed.length) {{
-          state.browseList = state.feed.map((x) => x.code);
-        }}
-        const foundIdx = state.browseList.indexOf(code);
-        if (foundIdx >= 0) state.browseIdx = foundIdx;
         pauseAllVideos();
         releaseAlbumVideos();
         $("albumErrorBox").style.display = "none";
@@ -4114,16 +4089,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         scheduleViewCount(code);
         sendSignal("open_album", {{ album_code: code }});
         loadSimilarPosts(code);
-        preloadAdjacentAlbums();
-        if (opts && opts.fromSwipe) {{
-          window.scrollTo(0, 0);
-          requestAnimationFrame(() => {{
-            const activeVid = $("stageTrack").querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-            if (activeVid && typeof activeVid._fpAutoStart === "function") {{
-              activeVid._fpAutoStart();
-            }}
-          }});
-        }}
       }}
 
       function renderAlbumPage() {{
@@ -4475,9 +4440,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("lightboxCounter").textContent = counterText;
         $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+        if (state.currentAlbum) syncUrlForAlbum(state.currentAlbum.code, idx);
         st.querySelectorAll("video").forEach((v) => {{
           if (Number(v.dataset.slideIdx) !== idx) v.pause();
         }});
+        if (lt) {{
+          lt.querySelectorAll("video").forEach((v) => {{
+            if (Number(v.dataset.slideIdx) !== idx) v.pause();
+          }});
+        }}
       }}
 
       function prevPhoto() {{ scrollToSlide(state.currentPhotoIdx - 1); }}
@@ -4584,38 +4555,54 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (e.target === $("lightbox")) closeLightbox();
       }});
 
-      async function swipeToPublication(direction) {{
-        if (!state.browseList.length && state.feed.length) {{
-          state.browseList = state.feed.map((x) => x.code);
-          if (state.currentAlbum) state.browseIdx = state.browseList.indexOf(state.currentAlbum.code);
-        }}
-        if (!state.browseList.length || state.browseIdx < 0) return false;
-        const nextIdx = state.browseIdx + direction;
-        if (nextIdx < 0 || nextIdx >= state.browseList.length) {{
-          showToast(direction > 0 ? "Это последняя публикация в списке" : "Это первая публикация в списке");
+      function getCurrentAlbumVisuals() {{
+        if (!state.currentAlbum || !Array.isArray(state.currentAlbum.photos)) return [];
+        return state.currentAlbum.photos.filter((m) => m.media_type !== "audio");
+      }}
+
+      async function swipeInsideCurrentAlbum(direction) {{
+        const album = state.currentAlbum;
+        if (!album || !album.code) return false;
+        const visuals = getCurrentAlbumVisuals();
+        if (visuals.length <= 1) return false;
+        const nextIdx = state.currentPhotoIdx + direction;
+        // Строго в пределах открытого альбома: никогда не переходим к другому альбому
+        if (nextIdx < 0 || nextIdx >= visuals.length) {{
           return false;
         }}
-        const targetCode = state.browseList[nextIdx];
-        if (!targetCode) return false;
-        const stage = $("albumStage");
+        const inLightbox = $("lightbox").classList.contains("open");
+        const stage = inLightbox ? $("lightbox") : $("albumStage");
         stage.classList.remove("swiping");
-        stage.style.transform = `translate3d(0, ${{direction > 0 ? "-36px" : "36px"}}, 0)`;
-        stage.style.opacity = "0.25";
-        await new Promise((r) => setTimeout(r, 120));
-        state.browseIdx = nextIdx;
-        await openAlbum(targetCode, 0, {{ fromSwipe: true }});
-        stage.classList.add("swiping");
-        stage.style.transform = `translate3d(0, ${{direction > 0 ? "28px" : "-28px"}}, 0)`;
-        stage.style.opacity = "0.4";
+        if (!inLightbox) {{
+          stage.style.transform = `translate3d(0, ${{direction > 0 ? "-32px" : "32px"}}, 0)`;
+          stage.style.opacity = "0.35";
+          await new Promise((r) => setTimeout(r, 100));
+        }}
+        // Гарантируем, что за время анимации альбом не сменился
+        if (!state.currentAlbum || state.currentAlbum.code !== album.code) return false;
+        scrollToSlide(nextIdx);
+        if (!inLightbox) {{
+          stage.classList.add("swiping");
+          stage.style.transform = `translate3d(0, ${{direction > 0 ? "24px" : "-24px"}}, 0)`;
+          stage.style.opacity = "0.45";
+          requestAnimationFrame(() => {{
+            stage.classList.remove("swiping");
+            stage.style.transform = "";
+            stage.style.opacity = "";
+          }});
+        }}
+        // Если следующий элемент внутри альбома — видео, запускаем с учётом настроек звука
+        const trackId = inLightbox ? "lightboxTrack" : "stageTrack";
         requestAnimationFrame(() => {{
-          stage.classList.remove("swiping");
-          stage.style.transform = "";
-          stage.style.opacity = "";
+          const activeVid = $(trackId).querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+          if (activeVid && typeof activeVid._fpAutoStart === "function") {{
+            activeVid._fpAutoStart();
+          }}
         }});
         return true;
       }}
 
-      function bindVerticalPublicationSwipe(targetEl) {{
+      function bindVerticalAlbumSwipe(targetEl) {{
         if (!targetEl) return;
         let startX = 0;
         let startY = 0;
@@ -4628,6 +4615,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         targetEl.addEventListener("touchstart", (e) => {{
           if (e.touches.length !== 1) return;
           if (e.target && e.target.closest && e.target.closest(interactiveSel)) return;
+          if (getCurrentAlbumVisuals().length <= 1) return;
           tracking = true;
           lockedVertical = false;
           lastDy = 0;
@@ -4651,17 +4639,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             }}
           }}
           if (lockedVertical) {{
+            const visuals = getCurrentAlbumVisuals();
+            const dir = dy < 0 ? 1 : -1;
+            const nextIdx = state.currentPhotoIdx + dir;
+            const atEdge = nextIdx < 0 || nextIdx >= visuals.length;
             lastDy = dy;
             if (e.cancelable) e.preventDefault();
             if (targetEl === $("albumStage")) {{
-              const clamped = Math.max(-130, Math.min(130, dy * 0.42));
+              const factor = atEdge ? 0.14 : 0.42;
+              const clamped = Math.max(-120, Math.min(120, dy * factor));
               targetEl.style.transform = `translate3d(0, ${{clamped}}px, 0)`;
-              targetEl.style.opacity = String(Math.max(0.55, 1 - Math.abs(clamped) / 260));
+              targetEl.style.opacity = atEdge ? "1" : String(Math.max(0.55, 1 - Math.abs(clamped) / 260));
             }}
             const hint = $("swipeHintPill");
-            if (hint && Math.abs(dy) > 28) {{
-              hint.textContent = dy < 0 ? "Следующая публикация ↑" : "Предыдущая публикация ↓";
+            if (hint && Math.abs(dy) > 26 && !atEdge) {{
+              hint.textContent = `${{nextIdx + 1}} / ${{visuals.length}}`;
               hint.classList.add("show");
+            }} else if (hint) {{
+              hint.classList.remove("show");
             }}
           }}
         }}, {{ passive: false }});
@@ -4675,10 +4670,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           lockedVertical = false;
           const elapsed = Math.max(1, Date.now() - startTime);
           const velocity = Math.abs(lastDy) / elapsed;
-          const triggered = Math.abs(lastDy) > 54 || (Math.abs(lastDy) > 28 && velocity > 0.35);
-          if (triggered) {{
-            const dir = lastDy < 0 ? 1 : -1;
-            swipeToPublication(dir).finally(() => {{
+          const triggered = Math.abs(lastDy) > 52 || (Math.abs(lastDy) > 26 && velocity > 0.35);
+          const visuals = getCurrentAlbumVisuals();
+          const dir = lastDy < 0 ? 1 : -1;
+          const canMove = triggered && (state.currentPhotoIdx + dir >= 0) && (state.currentPhotoIdx + dir < visuals.length);
+          if (canMove) {{
+            swipeInsideCurrentAlbum(dir).finally(() => {{
               setTimeout(() => {{ state.isSwipingPost = false; }}, 120);
             }});
           }} else {{
@@ -4695,20 +4692,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         targetEl.addEventListener("touchcancel", finishSwipe, {{ passive: true }});
       }}
 
-      bindVerticalPublicationSwipe($("albumStage"));
-      bindVerticalPublicationSwipe($("lightbox"));
+      bindVerticalAlbumSwipe($("albumStage"));
+      bindVerticalAlbumSwipe($("lightbox"));
 
       document.addEventListener("keydown", (e) => {{
         if (!$("viewAlbum").classList.contains("active")) return;
-        if (e.key === "ArrowLeft") prevPhoto();
-        else if (e.key === "ArrowRight") nextPhoto();
-        else if (e.key === "ArrowUp") {{ e.preventDefault(); swipeToPublication(-1); }}
-        else if (e.key === "ArrowDown") {{ e.preventDefault(); swipeToPublication(1); }}
+        if (e.key === "ArrowLeft" || e.key === "ArrowUp") {{ e.preventDefault(); swipeInsideCurrentAlbum(-1); }}
+        else if (e.key === "ArrowRight" || e.key === "ArrowDown") {{ e.preventDefault(); swipeInsideCurrentAlbum(1); }}
         else if (e.key === "Escape") closeLightbox();
       }});
-
-
-
 
       $("openOriginalBtn").addEventListener("click", () => {{
         if (!state.currentAlbum || state.currentAlbum.allow_download === false) return;
