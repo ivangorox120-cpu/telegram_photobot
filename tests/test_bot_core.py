@@ -56,6 +56,26 @@ if "aiogram" not in sys.modules:
             pass
 
         aiogram_mod.Bot = object
+        aiogram_mod.Dispatcher = object
+        class _DummyFilter:
+            def __init__(self, *a, **kw): pass
+            def __getattr__(self, _name): return _DummyFilter()
+            def __call__(self, *a, **kw): return _DummyFilter()
+            def __or__(self, _other): return _DummyFilter()
+            def __and__(self, _other): return _DummyFilter()
+            def __invert__(self): return _DummyFilter()
+            def __eq__(self, _other): return _DummyFilter()
+            def __ne__(self, _other): return _DummyFilter()
+
+        class _DummyRouter:
+            def __init__(self, *a, **kw): pass
+            def __getattr__(self, _name):
+                def _dec(*a, **kw):
+                    return lambda fn: fn
+                return _dec
+
+        aiogram_mod.Router = _DummyRouter
+        aiogram_mod.F = _DummyFilter()
         aiogram_mod.BaseMiddleware = _BaseMiddleware
         exceptions_mod.TelegramAPIError = _TelegramAPIError
         exceptions_mod.TelegramBadRequest = _TelegramBadRequest
@@ -66,10 +86,58 @@ if "aiogram" not in sys.modules:
         types_mod.Message = _Message
         types_mod.CallbackQuery = object
         types_mod.TelegramObject = object
+        types_mod.InlineKeyboardButton = object
+        types_mod.InlineKeyboardMarkup = object
+        types_mod.MenuButtonWebApp = object
+        types_mod.Update = object
+        types_mod.WebAppInfo = object
+
+        client_mod = types.ModuleType("aiogram.client")
+        client_default_mod = types.ModuleType("aiogram.client.default")
+        client_default_mod.DefaultBotProperties = object
+        enums_mod = types.ModuleType("aiogram.enums")
+        enums_mod.ParseMode = type("ParseMode", (), {"HTML": "HTML"})
+        filters_mod = types.ModuleType("aiogram.filters")
+        filters_mod.Command = object
+        filters_mod.CommandStart = object
+        filters_mod.CommandObject = object
 
         sys.modules["aiogram"] = aiogram_mod
         sys.modules["aiogram.exceptions"] = exceptions_mod
         sys.modules["aiogram.types"] = types_mod
+        sys.modules["aiogram.client"] = client_mod
+        sys.modules["aiogram.client.default"] = client_default_mod
+        sys.modules["aiogram.enums"] = enums_mod
+        aiogram_mod.__path__ = []
+        fsm_mod = types.ModuleType("aiogram.fsm")
+        fsm_mod.__path__ = []
+        fsm_storage_mod = types.ModuleType("aiogram.fsm.storage")
+        fsm_storage_mod.__path__ = []
+        fsm_memory_mod = types.ModuleType("aiogram.fsm.storage.memory")
+        fsm_memory_mod.MemoryStorage = object
+        fsm_context_mod = types.ModuleType("aiogram.fsm.context")
+        fsm_context_mod.FSMContext = object
+        fsm_state_mod = types.ModuleType("aiogram.fsm.state")
+        fsm_state_mod.State = type("State", (), {"__init__": lambda self, *a, **kw: None})
+        fsm_state_mod.StatesGroup = object
+        types_mod.ReplyKeyboardMarkup = object
+        types_mod.KeyboardButton = object
+        types_mod.ReplyKeyboardRemove = object
+        types_mod.BotCommand = object
+        types_mod.ErrorEvent = object
+        types_mod.Chat = object
+        types_mod.User = object
+        types_mod.FSInputFile = object
+        filters_mod.Command = _DummyFilter
+        filters_mod.CommandStart = _DummyFilter
+        filters_mod.CommandObject = object
+
+        sys.modules["aiogram.filters"] = filters_mod
+        sys.modules["aiogram.fsm"] = fsm_mod
+        sys.modules["aiogram.fsm.storage"] = fsm_storage_mod
+        sys.modules["aiogram.fsm.storage.memory"] = fsm_memory_mod
+        sys.modules["aiogram.fsm.context"] = fsm_context_mod
+        sys.modules["aiogram.fsm.state"] = fsm_state_mod
 
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message as AiogramMessage
@@ -433,7 +501,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.services.subtitles import SubtitleService
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         # GPU enhancer startup race fix, seek redraw, cached uniforms, cleanup & honest label
         self.assertIn('videoEl.addEventListener("playing", () => start())', html)
         self.assertIn('videoEl.addEventListener("canplay"', html)
@@ -481,7 +549,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         # YouTube auto-hide controls & smooth scrubber
         self.assertIn("controls-hidden", html)
         self.assertIn("scheduleHideControls", html)
@@ -492,7 +560,7 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         self.assertIn("canvasEl.style.aspectRatio", html)
         self.assertIn("longOut >= 3200 && srcLong >= 1200", html)
         # Telegram fullscreen black chrome sync
-        self.assertIn('tgApp.setHeaderColor("#000000")', html)
+        self.assertIn('PlatformBridge.applyChromeColors("#000000")', html)
         # PyAV metadata_errors bypass helper & av>=12.0.0 pin
         self.assertTrue(hasattr(SubtitleService, "_decode_audio_to_float32_16k"))
         req_text = (Path(__file__).resolve().parent.parent / "requirements.txt").read_text(encoding="utf-8")
@@ -828,7 +896,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v44",
+            "Версия: v46",
         ]:
             self.assertIn(token, html_doc)
 
@@ -865,7 +933,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v44", html_doc)
+        self.assertIn("Версия: v46", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -915,7 +983,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v44",
+            "Версия: v46",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -999,7 +1067,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v44"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v46"]:
             self.assertIn(marker, html_doc)
 
 
@@ -1048,7 +1116,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v44", html_doc)
+        self.assertIn("Версия: v46", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1119,7 +1187,7 @@ class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
         self.assertIn("scroll-snap-type: y mandatory", html)
         self.assertIn("toggleFullscreenMode", html)
         self.assertIn("stageFsToggleBtn", html)
-        self.assertIn("MAX_BATCH_BYTES", html)
+        self.assertIn("uploadBlobResumable", html)
         self.assertNotIn("swipeToPublication", html)
         self.assertNotIn("browseList", html)
         self.assertIn("def do_HEAD(", wh_text)
@@ -1254,7 +1322,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
     def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         self.assertIn("landscape-video-fs", html)
         self.assertIn("handleOrientationChange", html)
         self.assertIn("attachVideoPlayersTo", html)
@@ -1329,7 +1397,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
         self.assertIn("/subtitles/upload", html)
 
@@ -1392,7 +1460,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertEqual(calls["n"], 1)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         self.assertIn("ctrl.fetchSubtitlesMeta(true)", html)
 
     def test_v38_pinterest_masonry_aspect_detection_and_webgl_4k_enhancer(self) -> None:
@@ -1412,7 +1480,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 2. Mini App HTML/JS v38 checks: Pinterest Masonry + local WebGL 4K GPU enhancer
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         self.assertIn("masonry-grid", html)
         self.assertIn("masonry-col", html)
         self.assertIn("--card-aspect", html)
@@ -1437,7 +1505,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('path_lower == "/manifest.json"', wh_src)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         self.assertIn("PlatformBridge", html)
         self.assertIn("requestFullscreen", html)
         self.assertIn("contentSafeAreaInset", html)
@@ -1448,7 +1516,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         # Must NOT have the double-scroll trap `overflow-x: hidden !important` on html/body
         self.assertNotIn("html, body {\n      overflow-x: hidden !important;", html)
         self.assertIn("html {\n      height: auto;\n      overflow-y: auto;\n      overflow-x: clip;", html)
@@ -1467,7 +1535,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v44", html)
+        self.assertIn("Версия: v46", html)
         self.assertIn("webglVersion", html)
         self.assertIn("avgDrawMs", html)
         self.assertIn("GL_FRAGMENT_PRECISION_HIGH", html)
@@ -1513,7 +1581,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
         for marker in [
-            "Версия: v44",
+            "Версия: v46",
             "createAudioEnhancer",
             "Автоулучшение звука:",
             "scoreVideoFrameBrightness",
@@ -1545,3 +1613,105 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertTrue(svc._is_no_speech_cached(mkey))
             svc._clear_no_speech(mkey)
             self.assertFalse(svc._is_no_speech_cached(mkey))
+
+    def test_v45_clean_fullscreen_miniapp_and_safe_area(self) -> None:
+        from bot.web.miniapp import render_miniapp_html
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        for marker in [
+            "Версия: v46",
+            "#0B0B0D",
+            "isVersionAtLeast",
+            "fullscreenChanged",
+            "fullscreenFailed",
+            "--tg-safe-area-inset-top",
+            "--tg-safe-area-inset-bottom",
+            "--tg-content-safe-area-inset-top",
+            "--tg-content-safe-area-inset-bottom",
+            "syncVerticalSwipes",
+            "requestTelegramFullscreen",
+            "#lightbox.open .fp-enhance-badge",
+            "#lightbox.open .fp-sub-overlay",
+        ]:
+            self.assertIn(marker, html)
+        # Closing video lightbox must NOT kick the entire Mini App out of Telegram fullscreen
+        self.assertNotIn("tgApp.exitFullscreen()", html)
+
+    def test_v46_large_video_over_20mb_chunked_lossless_and_mixed_album(self) -> None:
+        from pathlib import Path
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+        import api.webhook as wh_mod
+
+        # 1. Verify UI removed artificial 20MB Telegram Bot API error & added resumable chunked upload
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v46", html)
+        self.assertNotIn("ограничение Telegram Bot API", html)
+        self.assertNotIn("до 20 МБ на файл — лимит Telegram", html)
+        self.assertIn("/api/uploads/init", html)
+        self.assertIn("/api/uploads/publish", html)
+        self.assertIn("Продолжить загрузку", html)
+
+        # 2. Test real 25 MB video + photo mixed album stored losslessly in 16 MB + 9 MB chunks
+        async def _run_large():
+            bot = _FakeBot(-10012345)
+            st = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec46")
+            prof = UserProfile(id=901, display_name="Иван", username="ivan")
+
+            # Build deterministic 25 MB video payload (25 * 1024 * 1024 bytes) with recognizable boundary bytes
+            big_size = 25 * 1024 * 1024
+            chunk_16 = 16 * 1024 * 1024
+            big_video = (b"HDR0" + b"A" * (chunk_16 - 8) + b"MID1" + b"MID2" + b"B" * (big_size - chunk_16 - 8) + b"END9")
+            self.assertEqual(len(big_video), big_size)
+
+            photo_bytes = b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (800).to_bytes(4, "big") + (600).to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+
+            rec = await st.publish_uploaded_files(
+                bot,
+                prof,
+                files=[
+                    ("photo.png", photo_bytes, "image/png"),
+                    ("big_4k_clip.mp4", big_video, "video/mp4"),
+                ],
+                title="Смешанный альбом с большим видео",
+            )
+            self.assertEqual(len(rec.items), 2)
+            # Photo stored as single item
+            self.assertEqual(rec.items[0].media_type, "photo")
+            self.assertEqual(rec.items[0].chunk_file_ids, [])
+            # 25 MB video split losslessly into 2 chunks (16 MB + 9 MB)
+            v_item = rec.items[1]
+            self.assertEqual(v_item.media_type, "video")
+            self.assertEqual(v_item.file_size, big_size)
+            self.assertEqual(v_item.chunk_size, chunk_16)
+            self.assertEqual(len(v_item.chunk_file_ids), 2)
+            self.assertEqual(len(v_item.chunk_msg_ids), 2)
+
+            # Persistence roundtrip in index
+            st2 = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec46")
+            reloaded = await st2.get_publication_by_code(bot, rec.code)
+            self.assertIsNotNone(reloaded)
+            assert reloaded is not None
+            self.assertEqual(reloaded.items[1].file_size, big_size)
+            self.assertEqual(reloaded.items[1].chunk_file_ids, v_item.chunk_file_ids)
+
+            # Test resumable server-side upload session (init -> chunks -> ready -> drop)
+            rt = wh_mod._AsyncRuntime()
+            sess_info = rt.create_upload_session(901, "clip.mp4", "video/mp4", 6 * 1024 * 1024)
+            self.assertEqual(sess_info["total_chunks"], 2)
+            rt.write_upload_chunk(901, sess_info["upload_id"], 0, b"X" * (4 * 1024 * 1024))
+            rt.write_upload_chunk(901, sess_info["upload_id"], 1, b"Y" * (2 * 1024 * 1024))
+            ready = rt.get_ready_upload_session(901, sess_info["upload_id"])
+            self.assertEqual(ready["path"].stat().st_size, 6 * 1024 * 1024)
+            rt.drop_upload_session(sess_info["upload_id"])
+            self.assertFalse(ready["path"].exists())
+
+            # Test cross-chunk byte-range read (reading across the 16 MB boundary: [16MB-4 .. 16MB+3] == b"MID1MID2")
+            rt._chunk_bytes_cache[v_item.chunk_file_ids[0]] = big_video[:chunk_16]
+            rt._chunk_bytes_cache[v_item.chunk_file_ids[1]] = big_video[chunk_16:]
+            cross = rt.read_chunked_media_range(v_item, chunk_16 - 4, chunk_16 + 3)
+            self.assertEqual(cross, b"MID1MID2")
+            tail = rt.read_chunked_media_range(v_item, big_size - 4, big_size - 1)
+            self.assertEqual(tail, b"END9")
+
+        asyncio.run(_run_large())

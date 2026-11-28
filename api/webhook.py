@@ -10,7 +10,9 @@ import json
 import logging
 from pathlib import Path
 import threading
+import tempfile
 import time
+import uuid
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler
 from collections import OrderedDict
@@ -313,6 +315,10 @@ class _AsyncRuntime:
         self._file_path_cache: dict[str, tuple[str, float]] = {}
         self._media_bytes_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self._auto_thumb_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._chunk_bytes_cache: OrderedDict[str, bytes] = OrderedDict()
+        self._upload_sessions: dict[str, dict[str, Any]] = {}
+        self._upload_dir = Path(tempfile.gettempdir()) / "frankphoto_chunked_uploads"
+        self._upload_dir.mkdir(parents=True, exist_ok=True)
         self.bot_username: str = ""
         self.subtitle_service: SubtitleService | None = None
 
@@ -573,6 +579,163 @@ class _AsyncRuntime:
         return self.run(_download(), timeout=30.0)
 
 
+    def fetch_media_item_meta(
+        self,
+        code: str,
+        key: str,
+        *,
+        download: bool = False,
+        thumb: bool = False,
+    ) -> MediaItem | None:
+        _, settings, bot, dp = self.ensure_started()
+        if decode_publication_code(code, settings.link_secret) is None:
+            return None
+        storage: TelegramChannelStorage = dp["storage"]
+
+        async def _get() -> MediaItem | None:
+            rec = await storage.get_publication_by_code(bot, code)
+            if rec is None:
+                return None
+            if download and not rec.allow_download:
+                raise PermissionDeniedError("Автор запретил скачивание файлов этого альбома.")
+            if key == "cover":
+                return rec.cover_item or (rec.items[rec.cover_index] if rec.items else None)
+            if key.isdigit():
+                idx = int(key)
+                return rec.items[idx] if 0 <= idx < len(rec.items) else None
+            return None
+
+        return self.run(_get(), timeout=20.0)
+
+    def fetch_telegram_chunk_bytes(self, file_id: str) -> bytes | None:
+        """Скачивает один 16 МБ чанк из Telegram с LRU-кешем (макс. 4 чанка в RAM)."""
+        if file_id in self._chunk_bytes_cache:
+            self._chunk_bytes_cache.move_to_end(file_id)
+            return self._chunk_bytes_cache[file_id]
+
+        _, _, bot, _ = self.ensure_started()
+
+        async def _dl() -> bytes | None:
+            now = time.monotonic()
+            cached = self._file_path_cache.get(file_id)
+            file_path = cached[0] if cached and cached[1] > now else None
+            if not file_path:
+                tg_file = await bot.get_file(file_id)
+                if not tg_file.file_path:
+                    return None
+                file_path = tg_file.file_path
+                self._file_path_cache[file_id] = (file_path, now + FILE_PATH_CACHE_TTL)
+            buf = io.BytesIO()
+            await bot.download_file(file_path, destination=buf)
+            return buf.getvalue()
+
+        raw = self.run(_dl(), timeout=60.0)
+        if raw is not None:
+            self._chunk_bytes_cache[file_id] = raw
+            self._chunk_bytes_cache.move_to_end(file_id)
+            while len(self._chunk_bytes_cache) > 4:
+                self._chunk_bytes_cache.popitem(last=False)
+        return raw
+
+    def read_chunked_media_range(self, item: MediaItem, start: int, end: int) -> bytes:
+        """Возвращает точный диапазон байт [start..end] из чанкованного видео, скачивая только нужные чанки."""
+        csize = int(item.chunk_size or (16 * 1024 * 1024))
+        total = int(item.file_size or 0)
+        if not item.chunk_file_ids or total <= 0:
+            return b""
+        start = max(0, min(start, total - 1))
+        end = max(start, min(end, total - 1))
+        first_ci = start // csize
+        last_ci = min(len(item.chunk_file_ids) - 1, end // csize)
+        parts: list[bytes] = []
+        for ci in range(first_ci, last_ci + 1):
+            chunk_data = self.fetch_telegram_chunk_bytes(item.chunk_file_ids[ci])
+            if not chunk_data:
+                raise StorageError("Не удалось загрузить фрагмент видео из хранилища.")
+            c_start_global = ci * csize
+            s_off = max(0, start - c_start_global)
+            e_off = min(len(chunk_data), (end - c_start_global) + 1)
+            if e_off > s_off:
+                parts.append(chunk_data[s_off:e_off])
+        return b"".join(parts)
+
+    def cleanup_old_upload_sessions(self) -> None:
+        now = time.time()
+        for uid in list(self._upload_sessions.keys()):
+            sess = self._upload_sessions.get(uid)
+            if sess and (now - float(sess.get("updated_at", 0))) > 3600:
+                self.drop_upload_session(uid)
+
+    def create_upload_session(self, user_id: int, filename: str, mime_type: str, total_size: int) -> dict[str, Any]:
+        self.cleanup_old_upload_sessions()
+        if total_size <= 0 or total_size > TelegramChannelStorage.MAX_FILE_BYTES:
+            raise ValidationError("Файл слишком большой (максимум 500 МБ).")
+        upload_id = uuid.uuid4().hex
+        chunk_size = 4 * 1024 * 1024  # 4 МБ на один HTTP-чанк
+        stage_path = self._upload_dir / f"{upload_id}.bin"
+        stage_path.write_bytes(b"")
+        sess = {
+            "upload_id": upload_id,
+            "user_id": user_id,
+            "filename": filename or "media.bin",
+            "mime_type": mime_type or "application/octet-stream",
+            "total_size": int(total_size),
+            "chunk_size": chunk_size,
+            "total_chunks": max(1, (int(total_size) + chunk_size - 1) // chunk_size),
+            "received_chunks": set(),
+            "path": stage_path,
+            "updated_at": time.time(),
+        }
+        self._upload_sessions[upload_id] = sess
+        return {
+            "upload_id": upload_id,
+            "chunk_size": chunk_size,
+            "total_chunks": sess["total_chunks"],
+        }
+
+    def write_upload_chunk(self, user_id: int, upload_id: str, chunk_index: int, raw_bytes: bytes) -> dict[str, Any]:
+        sess = self._upload_sessions.get(upload_id)
+        if not sess or sess["user_id"] != user_id:
+            raise ValidationError("Сессия загрузки не найдена или истекла.")
+        if chunk_index < 0 or chunk_index >= sess["total_chunks"]:
+            raise ValidationError("Некорректный номер фрагмента загрузки.")
+        if len(raw_bytes) > sess["chunk_size"] + 1024 * 1024:
+            raise ValidationError("Слишком большой фрагмент загрузки.")
+        offset = chunk_index * sess["chunk_size"]
+        stage_path: Path = sess["path"]
+        with stage_path.open("r+b") as fh:
+            fh.seek(offset)
+            fh.write(raw_bytes)
+        sess["received_chunks"].add(chunk_index)
+        sess["updated_at"] = time.time()
+        return {
+            "upload_id": upload_id,
+            "chunk_index": chunk_index,
+            "received": len(sess["received_chunks"]),
+            "total_chunks": sess["total_chunks"],
+        }
+
+    def get_ready_upload_session(self, user_id: int, upload_id: str) -> dict[str, Any]:
+        sess = self._upload_sessions.get(upload_id)
+        if not sess or sess["user_id"] != user_id:
+            raise ValidationError("Загруженный файл не найден. Повторите загрузку.")
+        stage_path: Path = sess["path"]
+        if not stage_path.exists():
+            raise ValidationError("Временный файл загрузки потерян. Повторите загрузку.")
+        if len(sess["received_chunks"]) < sess["total_chunks"]:
+            raise ValidationError("Загрузка файла не завершена. Нажмите «Продолжить загрузку».")
+        return sess
+
+    def drop_upload_session(self, upload_id: str) -> None:
+        sess = self._upload_sessions.pop(upload_id, None)
+        if sess:
+            p_stage = sess.get("path")
+            if isinstance(p_stage, Path) and p_stage.exists():
+                try:
+                    p_stage.unlink()
+                except Exception:
+                    pass
+
 _RUNTIME = _AsyncRuntime()
 
 
@@ -672,6 +835,50 @@ class handler(BaseHTTPRequestHandler):
                     thumb = query.get("thumb", ["0"])[0] == "1"
                     quality = query.get("quality", [""])[0].strip()
                     viewer = self._auth_user(required=False)
+                    # Быстрый путь для крупных чанкованных видео (> 18 МБ): потоковый HTTP 206 Range без загрузки всего видео в RAM
+                    if not thumb and not quality:
+                        meta_item = _RUNTIME.fetch_media_item_meta(parts[0], parts[1], download=download, thumb=False)
+                        if meta_item is not None and meta_item.chunk_file_ids and meta_item.file_size > 0:
+                            total_len = int(meta_item.file_size)
+                            mime_type = meta_item.mime_type or "video/mp4"
+                            ext = _mime_to_ext(mime_type)
+                            disp = f'attachment; filename="media.{ext}"' if download else f'inline; filename="media.{ext}"'
+                            range_header = self.headers.get("Range", "").strip()
+                            if range_header.startswith("bytes=") and not download:
+                                spec = range_header.removeprefix("bytes=").split(",")[0].strip()
+                                start_s, end_s = spec.split("-", 1)
+                                start = int(start_s) if start_s else 0
+                                # Ограничиваем один Range-ответ 4 МБ для быстрого старта и перемотки видео
+                                max_slice = 4 * 1024 * 1024
+                                req_end = int(end_s) if end_s else min(total_len - 1, start + max_slice - 1)
+                                start = max(0, min(start, total_len - 1))
+                                end = max(start, min(req_end, total_len - 1, start + max_slice - 1))
+                                chunk_slice = _RUNTIME.read_chunked_media_range(meta_item, start, end)
+                                actual_end = start + len(chunk_slice) - 1
+                                self.send_response(206)
+                                self.send_header("Content-Type", mime_type)
+                                self.send_header("Accept-Ranges", "bytes")
+                                self.send_header("Content-Range", f"bytes {start}-{actual_end}/{total_len}")
+                                self.send_header("Content-Length", str(len(chunk_slice)))
+                                self.send_header("Cache-Control", "public, max-age=86400")
+                                self.end_headers()
+                                self.wfile.write(chunk_slice)
+                                return
+                            # Полная потоковая отдача (скачивание или плеер без Range): пишем по 16 МБ чанкам
+                            self.send_response(200)
+                            self.send_header("Content-Type", mime_type)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Length", str(total_len))
+                            self.send_header("Cache-Control", "public, max-age=86400")
+                            self.send_header("Content-Disposition", disp)
+                            self.end_headers()
+                            for cfid in meta_item.chunk_file_ids:
+                                cbytes = _RUNTIME.fetch_telegram_chunk_bytes(cfid)
+                                if not cbytes:
+                                    break
+                                self.wfile.write(cbytes)
+                            return
+
                     media = _RUNTIME.fetch_media_bytes(
                         parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
                     )
@@ -1350,6 +1557,113 @@ class handler(BaseHTTPRequestHandler):
             if path == "/api/upload" or (path.startswith("/api/albums/") and (path.endswith("/photos") or path.endswith("/comments") or path.endswith("/react"))):
                 if _RUNTIME.run(storage.is_user_blocked(bot, user.id)):
                     raise PermissionDeniedError("Ваш аккаунт заблокирован администратором.")
+
+            if path.startswith("/api/uploads/"):
+                if _RUNTIME.run(storage.is_user_blocked(bot, user.id)):
+                    raise PermissionDeniedError("Ваш аккаунт заблокирован администратором.")
+
+                if path == "/api/uploads/init":
+                    body = self._read_json_body()
+                    fname = str(body.get("filename", "media.bin")).strip() or "media.bin"
+                    mime = str(body.get("mime_type", "")).strip()
+                    total_size = int(body.get("total_size", 0) or 0)
+                    ext = Path(fname).suffix.lower()
+                    if mime.lower() in ("", "application/octet-stream"):
+                        ext_map = {
+                            ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+                            ".mkv": "video/x-matroska", ".m4v": "video/mp4", ".mp3": "audio/mpeg",
+                            ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+                            ".flac": "audio/flac", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                            ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+                        }
+                        mime = ext_map.get(ext, mime or "application/octet-stream")
+                    if not (mime.lower() in ALLOWED_UPLOAD_MIMES or mime.lower().startswith(("image/", "video/", "audio/"))):
+                        raise ValidationError(f"Неподдерживаемый формат файла: {fname}")
+                    info = _RUNTIME.create_upload_session(user.id, fname, mime, total_size)
+                    self._send_json(200, {"ok": True, **info})
+                    return
+
+                if path.endswith("/chunk"):
+                    uid_part = path.removeprefix("/api/uploads/").removesuffix("/chunk").strip("/")
+                    qs = parse_qs(parsed.query)
+                    idx_raw = (qs.get("index", [""])[0] or self.headers.get("X-Chunk-Index", "")).strip()
+                    if not idx_raw.isdigit():
+                        raise ValidationError("Не указан номер фрагмента загрузки.")
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length <= 0 or length > 8 * 1024 * 1024:
+                        raise ValidationError("Некорректный размер фрагмента.")
+                    raw_chunk = self.rfile.read(length)
+                    st = _RUNTIME.write_upload_chunk(user.id, uid_part, int(idx_raw), raw_chunk)
+                    self._send_json(200, {"ok": True, **st})
+                    return
+
+                if path == "/api/uploads/publish":
+                    body = self._read_json_body()
+                    album_code = str(body.get("album_code", "")).strip()
+                    items_spec = body.get("items") or []
+                    if not isinstance(items_spec, list) or not items_spec:
+                        raise ValidationError("Нет загруженных файлов для публикации.")
+                    files_to_store: list[tuple[str, bytes | Path, str]] = []
+                    thumbs_to_store: dict[int, tuple[str, bytes, str]] = {}
+                    used_ids: list[str] = []
+                    for i, entry in enumerate(items_spec):
+                        uid = str(entry.get("upload_id", "")).strip()
+                        sess = _RUNTIME.get_ready_upload_session(user.id, uid)
+                        used_ids.append(uid)
+                        files_to_store.append((sess["filename"], sess["path"], sess["mime_type"]))
+                        th_uid = str(entry.get("thumb_upload_id", "")).strip()
+                        if th_uid:
+                            try:
+                                th_sess = _RUNTIME.get_ready_upload_session(user.id, th_uid)
+                                used_ids.append(th_uid)
+                                thumbs_to_store[i] = (th_sess["filename"], th_sess["path"].read_bytes(), th_sess["mime_type"])
+                            except Exception:
+                                pass
+                    custom_cover_tuple: tuple[str, bytes, str] | None = None
+                    cov_uid = str(body.get("cover_upload_id", "")).strip()
+                    if cov_uid:
+                        cov_sess = _RUNTIME.get_ready_upload_session(user.id, cov_uid)
+                        used_ids.append(cov_uid)
+                        custom_cover_tuple = (cov_sess["filename"], cov_sess["path"].read_bytes(), cov_sess["mime_type"])
+
+                    try:
+                        if album_code:
+                            rec = _RUNTIME.run(
+                                storage.append_uploaded_files(
+                                    bot=bot,
+                                    user_id=user.id,
+                                    code=album_code,
+                                    files=files_to_store,
+                                    thumbnails=thumbs_to_store or None,
+                                ),
+                                timeout=300.0,
+                            )
+                            _RUNTIME.schedule_auto_subtitles_for_items(rec, max(0, len(rec.items) - len(files_to_store)))
+                            self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
+                        else:
+                            rec = _RUNTIME.run(
+                                storage.publish_uploaded_files(
+                                    bot=bot,
+                                    profile=profile,
+                                    files=files_to_store,
+                                    title=str(body.get("title", "")),
+                                    description=str(body.get("description", "")),
+                                    game=str(body.get("game", "")),
+                                    hashtags=str(body.get("hashtags", "")),
+                                    cover_index=int(body.get("cover_index", 0) or 0),
+                                    custom_cover=custom_cover_tuple,
+                                    thumbnails=thumbs_to_store or None,
+                                    allow_download=bool(body.get("allow_download", True)),
+                                    visibility="link_only" if str(body.get("visibility", "public")) == "link_only" else "public",
+                                ),
+                                timeout=300.0,
+                            )
+                            _RUNTIME.schedule_auto_subtitles_for_items(rec, 0)
+                            self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
+                    finally:
+                        for uid in used_ids:
+                            _RUNTIME.drop_upload_session(uid)
+                    return
 
             if path == "/api/upload":
                 content_type = self.headers.get("Content-Type", "")

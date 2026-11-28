@@ -3187,19 +3187,20 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       display: inline-flex;
     }}
 
-    /* ===== v39: Интерфейс самостоятельного приложения, fullscreen и safe-area Telegram ===== */
+    /* ===== v45: Чистый Fullscreen Telegram Mini App + официальные Safe Area переменные ===== */
     :root {{
-      --fp-vh: 100dvh;
-      --fp-safe-top: env(safe-area-inset-top, 0px);
-      --fp-safe-bottom: env(safe-area-inset-bottom, 0px);
-      --fp-safe-left: env(safe-area-inset-left, 0px);
-      --fp-safe-right: env(safe-area-inset-right, 0px);
+      --fp-vh: var(--tg-viewport-stable-height, 100dvh);
+      --fp-safe-top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+      --fp-safe-bottom: max(var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)), var(--tg-content-safe-area-inset-bottom, 0px));
+      --fp-safe-left: max(var(--tg-safe-area-inset-left, env(safe-area-inset-left, 0px)), var(--tg-content-safe-area-inset-left, 0px));
+      --fp-safe-right: max(var(--tg-safe-area-inset-right, env(safe-area-inset-right, 0px)), var(--tg-content-safe-area-inset-right, 0px));
     }}
     html {{
       height: auto;
       overflow-y: auto;
       overflow-x: clip;
       -webkit-overflow-scrolling: touch;
+      background: var(--bg);
     }}
     body {{
       height: auto;
@@ -3223,23 +3224,60 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       padding-right: calc(14px + var(--fp-safe-right, 0px));
     }}
     body.tg-fullscreen .header {{
-      padding-top: calc(8px + var(--fp-safe-top, 0px));
+      padding-top: calc(6px + var(--fp-safe-top, 0px));
     }}
-    /* v44: Адаптация под системные кнопки Telegram в полноэкранном и видео-режиме (без перекрытий) */
-    #lightbox.open .lightbox-header,
-    #lightbox.open .lightbox-bar {{
-      padding-top: calc(10px + var(--fp-safe-top, 0px)) !important;
-      padding-left: calc(12px + var(--fp-safe-left, 0px)) !important;
-      padding-right: calc(12px + var(--fp-safe-right, 0px)) !important;
+    /* v45: Полноэкранный видеоплеер без лишних внешних рамок и без перекрытий системными кнопками Telegram */
+    #lightbox.open {{
+      padding: 0 !important;
+      height: var(--fp-vh, 100dvh) !important;
     }}
-    #lightbox.open .fp-video-enhance-badge {{
-      top: calc(56px + var(--fp-safe-top, 0px));
+    #lightbox.open .carousel-slide {{
+      min-height: var(--fp-vh, 100dvh) !important;
+      max-height: var(--fp-vh, 100dvh) !important;
+    }}
+    #lightbox.open .fp-video-wrap,
+    #lightbox.open .fp-video-wrap video {{
+      max-height: var(--fp-vh, 100dvh) !important;
+    }}
+    #lightbox.open .lightbox-counter {{
+      top: calc(12px + var(--fp-safe-top, 0px)) !important;
+      left: calc(14px + var(--fp-safe-left, 0px)) !important;
+    }}
+    #lightbox.open .fs-toggle-btn {{
+      top: calc(10px + var(--fp-safe-top, 0px)) !important;
+      right: calc(14px + var(--fp-safe-right, 0px)) !important;
+    }}
+    #lightbox.open .fp-enhance-badge {{
+      top: calc(54px + var(--fp-safe-top, 0px));
+      left: calc(14px + var(--fp-safe-left, 0px));
+    }}
+    #lightbox.open .fp-sub-status-pill {{
+      top: calc(54px + var(--fp-safe-top, 0px));
     }}
     #lightbox.open .fp-video-bar {{
-      padding-bottom: calc(10px + var(--fp-safe-bottom, 0px));
+      left: calc(10px + var(--fp-safe-left, 0px));
+      right: calc(10px + var(--fp-safe-right, 0px));
+      bottom: calc(10px + var(--fp-safe-bottom, 0px));
     }}
-    #lightbox.open .fp-sub-layer {{
-      bottom: calc(58px + var(--fp-safe-bottom, 0px));
+    #lightbox.open .fp-sub-overlay {{
+      bottom: calc(64px + var(--fp-safe-bottom, 0px));
+      left: calc(12px + var(--fp-safe-left, 0px));
+      right: calc(12px + var(--fp-safe-right, 0px));
+    }}
+    #lightbox.open .fp-video-wrap.controls-hidden .fp-sub-overlay {{
+      bottom: calc(20px + var(--fp-safe-bottom, 0px));
+    }}
+    body.landscape-video-fs #lightbox.open .lightbox-counter {{
+      display: none !important;
+    }}
+    body.landscape-video-fs #lightbox.open .fs-toggle-btn {{
+      top: max(10px, var(--fp-safe-top, 0px)) !important;
+      right: max(14px, var(--fp-safe-right, 0px)) !important;
+    }}
+    body.landscape-video-fs #lightbox.open .fp-video-bar {{
+      left: max(12px, var(--fp-safe-left, 0px));
+      right: max(12px, var(--fp-safe-right, 0px));
+      bottom: max(10px, var(--fp-safe-bottom, 0px));
     }}
     .card-cover .video-fallback-poster {{
       width: 100%;
@@ -3492,7 +3530,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <input id="fileInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
           {ic_upload}
           <strong style="font-size:15px;">Выбрать фото, видео или музыку</strong>
-          <span style="font-size:12.5px;color:var(--muted);">Без ограничений по количеству (до 20 МБ на файл — лимит Telegram)</span>
+          <span style="font-size:12.5px;color:var(--muted);">Фото, видео и музыка в исходном качестве</span>
         </label>
 
         <div>
@@ -3655,7 +3693,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v44</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v46</div>
       </div>
     </section>
 
@@ -3807,6 +3845,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       const PlatformBridge = (() => {{
         let backHandler = null;
         let backBound = false;
+        let fsAttempted = false;
+        let fsUnsupported = false;
+        let fsRetryBound = false;
 
         function tg() {{
           return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
@@ -3816,7 +3857,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         function isTelegram() {{
           const app = tg();
-          return Boolean(app && (app.initData || app.platform && app.platform !== "unknown"));
+          return Boolean(app && (app.initData || (app.platform && app.platform !== "unknown")));
+        }}
+        function hasApiVersion(minVer) {{
+          const app = tg();
+          if (!app) return false;
+          if (typeof app.isVersionAtLeast === "function") {{
+            try {{ return Boolean(app.isVersionAtLeast(String(minVer))); }} catch (_) {{}}
+          }}
+          const cur = parseFloat(String(app.version || "0"));
+          return Number.isFinite(cur) && cur >= parseFloat(String(minVer));
+        }}
+        function requestTelegramFullscreen(fromGesture = false) {{
+          const app = tg();
+          if (!app || fsUnsupported) return false;
+          if (app.isFullscreen) {{
+            document.body.classList.add("tg-fullscreen");
+            return true;
+          }}
+          if (fsAttempted && !fromGesture) return false;
+          if (!hasApiVersion("8.0") || typeof app.requestFullscreen !== "function") {{
+            fsUnsupported = true;
+            return false;
+          }}
+          fsAttempted = true;
+          try {{
+            app.requestFullscreen();
+            return true;
+          }} catch (_) {{
+            fsUnsupported = true;
+            return false;
+          }}
         }}
         function syncViewportVars() {{
           const root = document.documentElement;
@@ -3824,74 +3895,113 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const vh = (app && Number(app.viewportStableHeight || app.viewportHeight)) || window.innerHeight || 0;
           if (vh > 100) root.style.setProperty("--fp-vh", `${{Math.round(vh)}}px`);
 
-          let topInset = 0;
-          let bottomInset = 0;
-          let leftInset = 0;
-          let rightInset = 0;
           if (app) {{
             const sa = app.safeAreaInset || {{}};
             const csa = app.contentSafeAreaInset || {{}};
-            topInset = (Number(sa.top) || 0) + (Number(csa.top) || 0);
-            bottomInset = Math.max(Number(sa.bottom) || 0, Number(csa.bottom) || 0);
-            leftInset = Math.max(Number(sa.left) || 0, Number(csa.left) || 0);
-            rightInset = Math.max(Number(sa.right) || 0, Number(csa.right) || 0);
+            const saTop = Math.max(0, Number(sa.top) || 0);
+            const saBottom = Math.max(0, Number(sa.bottom) || 0);
+            const saLeft = Math.max(0, Number(sa.left) || 0);
+            const saRight = Math.max(0, Number(sa.right) || 0);
+            const csaTop = Math.max(0, Number(csa.top) || 0);
+            const csaBottom = Math.max(0, Number(csa.bottom) || 0);
+            const csaLeft = Math.max(0, Number(csa.left) || 0);
+            const csaRight = Math.max(0, Number(csa.right) || 0);
+
+            const hasObjInsets = (saTop + saBottom + saLeft + saRight + csaTop + csaBottom + csaLeft + csaRight) > 0;
             document.body.classList.toggle("tg-fullscreen", Boolean(app.isFullscreen));
+
+            if (hasObjInsets) {{
+              // Ограничиваем верхний отступ разумным пределом (на случай аномальных значений WebView)
+              const topInset = Math.min(160, saTop + csaTop);
+              const bottomInset = Math.min(96, Math.max(saBottom, csaBottom));
+              const leftInset = Math.min(64, Math.max(saLeft, csaLeft));
+              const rightInset = Math.min(64, Math.max(saRight, csaRight));
+              root.style.setProperty("--fp-safe-top", `${{Math.round(topInset)}}px`);
+              root.style.setProperty("--fp-safe-bottom", `${{Math.round(bottomInset)}}px`);
+              root.style.setProperty("--fp-safe-left", `${{Math.round(leftInset)}}px`);
+              root.style.setProperty("--fp-safe-right", `${{Math.round(rightInset)}}px`);
+            }} else {{
+              // Фолбэк на официальные CSS-переменные Telegram (--tg-safe-area-inset-* / --tg-content-safe-area-inset-*)
+              root.style.removeProperty("--fp-safe-top");
+              root.style.removeProperty("--fp-safe-bottom");
+              root.style.removeProperty("--fp-safe-left");
+              root.style.removeProperty("--fp-safe-right");
+            }}
           }}
-          if (topInset > 0) root.style.setProperty("--fp-safe-top", `${{Math.round(topInset)}}px`);
-          else root.style.removeProperty("--fp-safe-top");
-          if (bottomInset > 0) root.style.setProperty("--fp-safe-bottom", `${{Math.round(bottomInset)}}px`);
-          else root.style.removeProperty("--fp-safe-bottom");
-          if (leftInset > 0) root.style.setProperty("--fp-safe-left", `${{Math.round(leftInset)}}px`);
-          else root.style.removeProperty("--fp-safe-left");
-          if (rightInset > 0) root.style.setProperty("--fp-safe-right", `${{Math.round(rightInset)}}px`);
-          else root.style.removeProperty("--fp-safe-right");
         }}
-        function syncThemeColors(theme) {{
-          const bg = theme === "light" ? "#f5f6f8" : "#0b0b0d";
+        function applyChromeColors(colorHex) {{
+          const col = String(colorHex || "#0B0B0D");
           const metaTheme = document.querySelector('meta[name="theme-color"]');
-          if (metaTheme) metaTheme.setAttribute("content", bg);
+          if (metaTheme) metaTheme.setAttribute("content", col);
           const app = tg();
           if (app) {{
-            try {{ if (typeof app.setHeaderColor === "function") app.setHeaderColor(bg); }} catch (_) {{}}
-            try {{ if (typeof app.setBackgroundColor === "function") app.setBackgroundColor(bg); }} catch (_) {{}}
-            try {{ if (typeof app.setBottomBarColor === "function") app.setBottomBarColor(bg); }} catch (_) {{}}
+            try {{ if (typeof app.setHeaderColor === "function") app.setHeaderColor(col); }} catch (_) {{}}
+            try {{ if (typeof app.setBackgroundColor === "function") app.setBackgroundColor(col); }} catch (_) {{}}
+            try {{
+              if (typeof app.setBottomBarColor === "function" && hasApiVersion("7.10")) {{
+                app.setBottomBarColor(col);
+              }}
+            }} catch (_) {{}}
           }}
           const ah = androidHost();
           if (ah && typeof ah.setSystemBarColor === "function") {{
-            try {{ ah.setSystemBarColor(bg); }} catch (_) {{}}
+            try {{ ah.setSystemBarColor(col); }} catch (_) {{}}
           }}
+        }}
+        function syncThemeColors(theme) {{
+          const bg = theme === "light" ? "#F5F6F8" : "#0B0B0D";
+          applyChromeColors(bg);
+        }}
+        function syncVerticalSwipes(lockSwipes) {{
+          const app = tg();
+          if (!app || !hasApiVersion("7.7")) return;
+          try {{
+            const fnName = lockSwipes ? "disableVerticalSwipes" : "enableVerticalSwipes";
+            if (typeof app[fnName] === "function") app[fnName]();
+          }} catch (_) {{}}
         }}
         function initApp() {{
           const app = tg();
           if (app) {{
             try {{ app.ready(); }} catch (_) {{}}
-            try {{ app.expand(); }} catch (_) {{}}
-            // Официальный полноэкранный режим Telegram Mini Apps (Bot API 8.0+), если поддерживается клиентом
-            try {{
-              if (typeof app.requestFullscreen === "function" && !app.isFullscreen) {{
-                app.requestFullscreen();
-              }}
-            }} catch (_) {{}}
-            // Вертикальную прокрутку страницы не блокируем (в fullscreen закрытие идёт через кнопку Telegram)
-            // Скрываем лишние нижние кнопки Telegram, если они были активны
+            try {{ if (typeof app.expand === "function") app.expand(); }} catch (_) {{}}
+            syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
+            // Официальный полноэкранный режим Telegram Mini Apps (Bot API 8.0+) — один запрос при старте
+            requestTelegramFullscreen(false);
+            // Скрываем лишние системные кнопки Telegram, если они были активны
             try {{ if (app.MainButton && typeof app.MainButton.hide === "function") app.MainButton.hide(); }} catch (_) {{}}
             try {{ if (app.SecondaryButton && typeof app.SecondaryButton.hide === "function") app.SecondaryButton.hide(); }} catch (_) {{}}
             try {{ if (app.SettingsButton && typeof app.SettingsButton.hide === "function") app.SettingsButton.hide(); }} catch (_) {{}}
             try {{ if (typeof app.disableClosingConfirmation === "function") app.disableClosingConfirmation(); }} catch (_) {{}}
-            // Повторно запрашиваем официальный fullscreen по первому касанию, если Telegram отклонил авто-запрос на старте
-            const retryFsOnce = () => {{
-              try {{
-                if (typeof app.expand === "function") app.expand();
-                if (typeof app.requestFullscreen === "function" && !app.isFullscreen) app.requestFullscreen();
-                if (app.SettingsButton && typeof app.SettingsButton.hide === "function") app.SettingsButton.hide();
-              }} catch (_) {{}}
-              syncViewportVars();
-            }};
-            window.addEventListener("pointerdown", retryFsOnce, {{ once: true, passive: true }});
             if (typeof app.onEvent === "function") {{
-              ["viewportChanged", "safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged", "fullscreenFailed"].forEach((ev) => {{
+              ["viewportChanged", "safeAreaChanged", "contentSafeAreaChanged"].forEach((ev) => {{
                 try {{ app.onEvent(ev, syncViewportVars); }} catch (_) {{}}
               }});
+              try {{
+                app.onEvent("fullscreenChanged", () => {{
+                  document.body.classList.toggle("tg-fullscreen", Boolean(app.isFullscreen));
+                  syncViewportVars();
+                }});
+              }} catch (_) {{}}
+              try {{
+                app.onEvent("fullscreenFailed", (ev) => {{
+                  const errCode = ev && ev.error ? String(ev.error) : "";
+                  if (errCode === "UNSUPPORTED") fsUnsupported = true;
+                  syncViewportVars();
+                }});
+              }} catch (_) {{}}
+            }}
+            // Однократная попытка войти в fullscreen по первому касанию, только если старт не перевёл окно в fullscreen и API поддерживается
+            if (!fsRetryBound && !fsUnsupported) {{
+              fsRetryBound = true;
+              const retryFsOnce = () => {{
+                if (!app.isFullscreen && !fsUnsupported) {{
+                  try {{ if (typeof app.expand === "function") app.expand(); }} catch (_) {{}}
+                  requestTelegramFullscreen(true);
+                }}
+                syncViewportVars();
+              }};
+              window.addEventListener("pointerdown", retryFsOnce, {{ once: true, passive: true }});
             }}
           }}
           syncViewportVars();
@@ -3958,6 +4068,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           initApp,
           syncViewportVars,
           syncThemeColors,
+          applyChromeColors,
+          requestTelegramFullscreen,
+          syncVerticalSwipes,
+          hasApiVersion,
           extractInitData,
           syncBackButton,
           openLink,
@@ -4023,14 +4137,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       // Тема (тёмная / светлая)
       function applyTheme(theme) {{
         document.documentElement.setAttribute("data-theme", theme);
-        localStorage.setItem("photobot_theme", theme);
+        try {{ localStorage.setItem("photobot_theme", theme); }} catch (_) {{}}
         const btn = $("themeToggleBtn");
         btn.innerHTML = theme === "light"
           ? `${{iconSvg("moon")}} Тёмная`
           : `${{iconSvg("sun")}} Светлая`;
         PlatformBridge.syncThemeColors(theme);
       }}
-      applyTheme(localStorage.getItem("photobot_theme") || "dark");
+      let _savedTheme = "dark";
+      try {{ _savedTheme = localStorage.getItem("photobot_theme") || "dark"; }} catch (_) {{}}
+      applyTheme(_savedTheme);
       function renderNotifToggle(enabled) {{
         const btn = $("notifToggleBtn");
         btn.textContent = enabled ? "Включены" : "Отключены";
@@ -7535,18 +7651,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
         }});
         syncTelegramBackButton();
-        const tgApp = getTelegramWebApp();
-        if (tgApp) {{
-          try {{ tgApp.expand(); }} catch (_) {{}}
-          try {{
-            if (typeof tgApp.requestFullscreen === "function" && !tgApp.isFullscreen) {{
-              tgApp.requestFullscreen();
-            }}
-          }} catch (_) {{}}
-          try {{ if (typeof tgApp.setHeaderColor === "function") tgApp.setHeaderColor("#000000"); }} catch (_) {{}}
-          try {{ if (typeof tgApp.setBackgroundColor === "function") tgApp.setBackgroundColor("#000000"); }} catch (_) {{}}
-          try {{ if (typeof tgApp.setBottomBarColor === "function") tgApp.setBottomBarColor("#000000"); }} catch (_) {{}}
-        }}
+        PlatformBridge.syncVerticalSwipes(true);
+        PlatformBridge.applyChromeColors("#000000");
+        PlatformBridge.requestTelegramFullscreen(false);
+        PlatformBridge.syncViewportVars();
         if (!autoLandscape && document.documentElement && typeof document.documentElement.requestFullscreen === "function" && !document.fullscreenElement) {{
           try {{ document.documentElement.requestFullscreen().catch(() => {{}}); }} catch (_) {{}}
         }}
@@ -7561,7 +7669,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (document.fullscreenElement && typeof document.exitFullscreen === "function") {{
           try {{ document.exitFullscreen().catch(() => {{}}); }} catch (_) {{}}
         }}
+        PlatformBridge.syncVerticalSwipes(false);
         PlatformBridge.syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
+        PlatformBridge.syncViewportVars();
         state.autoLandscapeFs = false;
         if (!fromOrientation) state.manualLightbox = false;
         syncStageSlidesInstant(state.currentPhotoIdx);
@@ -7569,14 +7679,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         syncTelegramBackButton();
         if (screen.orientation && typeof screen.orientation.unlock === "function") {{
           try {{ screen.orientation.unlock(); }} catch (_) {{}}
-        }}
-        const tgApp = getTelegramWebApp();
-        if (tgApp) {{
-          try {{
-            if (typeof tgApp.exitFullscreen === "function" && tgApp.isFullscreen) {{
-              tgApp.exitFullscreen();
-            }}
-          }} catch (_) {{}}
         }}
       }}
 
@@ -8127,8 +8229,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }} else {{
             previewBody = `<img src="${{entry.url}}" alt="" />`;
           }}
+          let upBadge = "";
+          if (entry.uploadState === "uploaded") {{
+            upBadge = `<span class="upload-thumb-status" style="background:rgba(22,163,74,0.88);color:#fff;">Загружено</span>`;
+          }} else if (entry.uploadState === "uploading") {{
+            upBadge = `<span class="upload-thumb-status">${{escapeHtml(entry.uploadProgressText || "Загрузка…")}}</span>`;
+          }} else if (entry.uploadState === "error") {{
+            upBadge = `<div class="upload-thumb-err"><span>${{escapeHtml(entry.uploadError || "Сбой сети при загрузке")}}</span></div>`;
+          }}
           card.innerHTML = `
             ${{previewBody}}
+            ${{upBadge}}
             <button type="button" class="card-delete-x" title="Убрать">${{iconSvg("close", "ic ic-sm")}}</button>
           `;
           const playBtn = card.querySelector(".upload-play-btn");
@@ -8198,6 +8309,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             thumbBlob: null,
             thumbUrl: "",
             thumbError: "",
+            uploadId: "",
+            uploadedThumbId: "",
+            uploadedChunks: new Set(),
+            uploadState: "pending",
+            uploadProgressText: "",
+            uploadError: "",
           }};
           state.uploadFiles.push(entry);
           if (isVid) generateUploadThumb(entry);
@@ -8257,102 +8374,165 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const btn = $("publishBtn");
         btn.disabled = true;
         const total = state.uploadFiles.length;
-        // Проверяем лимит Telegram Bot API на один файл (20 МБ), но количество файлов и публикаций не ограничено
-        const oversized = state.uploadFiles.find((e) => e.file && e.file.size > 20 * 1024 * 1024);
-        if (oversized) {{
+        const MAX_SINGLE_FILE = 500 * 1024 * 1024;
+        const tooHuge = state.uploadFiles.find((e) => e.file && e.file.size > MAX_SINGLE_FILE);
+        if (tooHuge) {{
           btn.disabled = false;
           btn.textContent = "Опубликовать альбом";
-          showToast(`Файл «${{oversized.file.name}}» больше 20 МБ (ограничение Telegram Bot API)`);
+          showToast(`Файл «${{tooHuge.file.name}}» превышает допустимый размер 500 МБ`);
           return;
         }}
-        // Умная нарезка порций по размеру (до 15 МБ на запрос — никогда не превышает лимит порции)
-        const batches = [];
-        let curBatch = [];
-        let curBytes = 0;
-        const MAX_BATCH_BYTES = 15 * 1024 * 1024;
-        const MAX_BATCH_FILES = 3;
-        for (const entry of state.uploadFiles) {{
-          const sz = (entry.file ? entry.file.size : 0) + (entry.thumbBlob ? entry.thumbBlob.size : 0);
-          if (curBatch.length && (curBytes + sz > MAX_BATCH_BYTES || curBatch.length >= MAX_BATCH_FILES)) {{
-            batches.push(curBatch);
-            curBatch = [];
-            curBytes = 0;
-          }}
-          curBatch.push(entry);
-          curBytes += sz;
-        }}
-        if (curBatch.length) batches.push(curBatch);
 
-        try {{
-          const firstBatch = batches[0];
-          btn.textContent = batches.length > 1 ? `Загрузка 1–${{firstBatch.length}} из ${{total}}…` : "Публикация…";
+        const sendBinaryChunk = (url, blobPart, onPct) => new Promise((resolve, reject) => {{
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", url);
+          if (state.initData) xhr.setRequestHeader("X-Telegram-Init-Data", state.initData);
+          if (state.authToken) xhr.setRequestHeader("X-Telegram-Auth-Token", state.authToken);
+          xhr.setRequestHeader("Content-Type", "application/octet-stream");
+          xhr.upload.onprogress = (ev) => {{
+            if (ev.lengthComputable && typeof onPct === "function") {{
+              onPct(ev.loaded / Math.max(1, ev.total));
+            }}
+          }};
+          xhr.onload = () => {{
+            let parsed = null;
+            try {{ parsed = JSON.parse(xhr.responseText); }} catch (_) {{}}
+            if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+            else reject(new Error((parsed && parsed.error) || "Не удалось передать фрагмент файла"));
+          }};
+          xhr.onerror = () => reject(new Error("Потеряно соединение при передаче файла"));
+          xhr.send(blobPart);
+        }});
 
-          const fd = new FormData();
-          fd.append("title", $("uploadTitle").value.trim());
-          fd.append("game", $("uploadGame").value.trim());
-          fd.append("hashtags", $("uploadHashtags").value.trim());
-          fd.append("description", $("uploadDesc").value.trim());
-          fd.append("cover_index", "0");
-          fd.append("visibility", state.uploadVisibility);
-          fd.append("allow_download", $("uploadAllowDownload").checked ? "1" : "0");
-          firstBatch.forEach((entry, bIdx) => {{
-            fd.append("photos", entry.file, entry.file.name);
-            if (entry.thumbBlob) fd.append(`thumb_${{bIdx}}`, entry.thumbBlob, `thumb_${{bIdx}}.jpg`);
-          }});
-          if (state.coverFile) fd.append("cover", state.coverFile, state.coverFile.name);
-
-          const uploadWithProgress = (url, formData, labelPrefix) => new Promise((resolve, reject) => {{
-            const xhr = new XMLHttpRequest();
-            xhr.open("POST", url);
-            if (state.initData) xhr.setRequestHeader("X-Telegram-Init-Data", state.initData);
-            if (state.authToken) xhr.setRequestHeader("X-Telegram-Auth-Token", state.authToken);
-            xhr.upload.onprogress = (ev) => {{
-              if (ev.lengthComputable) {{
-                const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
-                btn.textContent = `${{labelPrefix}} ${{pct}}%…`;
-              }}
-            }};
-            xhr.onload = () => {{
-              let parsed = null;
-              try {{ parsed = JSON.parse(xhr.responseText); }} catch (_) {{}}
-              if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
-              else reject(new Error((parsed && parsed.error) || "Ошибка загрузки"));
-            }};
-            xhr.onerror = () => reject(new Error("Ошибка сети при загрузке"));
-            xhr.send(formData);
-          }});
-
-          const res = await uploadWithProgress("/api/upload", fd, batches.length > 1 ? `Часть 1/${{batches.length}}:` : "Загрузка:");
-          const albumCode = res.album.code;
-
-          let uploadedSoFar = firstBatch.length;
-          for (let b = 1; b < batches.length; b++) {{
-            const chunk = batches[b];
-            const fromN = uploadedSoFar + 1;
-            const toN = uploadedSoFar + chunk.length;
-            btn.textContent = `Загрузка ${{toN}} из ${{total}}…`;
-            const chunkFd = new FormData();
-            chunk.forEach((entry, cIdx) => {{
-              chunkFd.append("photos", entry.file, entry.file.name);
-              if (entry.thumbBlob) chunkFd.append(`thumb_${{cIdx}}`, entry.thumbBlob, `thumb_${{cIdx}}.jpg`);
+        async function uploadBlobResumable(blob, filename, mimeType, stateHolder, onProgress) {{
+          if (!stateHolder.uploadId) {{
+            const initRes = await apiFetch("/api/uploads/init", {{
+              method: "POST",
+              headers: {{ "Content-Type": "application/json" }},
+              body: JSON.stringify({{
+                filename: filename || "media.bin",
+                mime_type: mimeType || blob.type || "application/octet-stream",
+                total_size: blob.size,
+              }}),
             }});
-            await uploadWithProgress(
-              `/api/albums/${{encodeURIComponent(albumCode)}}/photos`,
-              chunkFd,
-              `Файлы ${{fromN}}–${{toN}}/${{total}}:`
-            );
-            uploadedSoFar = toN;
+            stateHolder.uploadId = initRes.upload_id;
+            stateHolder.chunkSize = initRes.chunk_size || (4 * 1024 * 1024);
+            stateHolder.totalChunks = initRes.total_chunks || Math.max(1, Math.ceil(blob.size / stateHolder.chunkSize));
+            if (!(stateHolder.uploadedChunks instanceof Set)) stateHolder.uploadedChunks = new Set();
+          }}
+          const csize = stateHolder.chunkSize || (4 * 1024 * 1024);
+          const totalChunks = stateHolder.totalChunks || Math.max(1, Math.ceil(blob.size / csize));
+          for (let ci = 0; ci < totalChunks; ci++) {{
+            if (stateHolder.uploadedChunks.has(ci)) continue;
+            const start = ci * csize;
+            const end = Math.min(blob.size, start + csize);
+            const slice = blob.slice(start, end);
+            let sentOk = false;
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {{
+              try {{
+                await sendBinaryChunk(
+                  `/api/uploads/${{encodeURIComponent(stateHolder.uploadId)}}/chunk?index=${{ci}}`,
+                  slice,
+                  (frac) => {{
+                    if (typeof onProgress === "function") {{
+                      const overall = Math.min(99, Math.round(((ci + frac) / totalChunks) * 100));
+                      onProgress(overall);
+                    }}
+                  }}
+                );
+                stateHolder.uploadedChunks.add(ci);
+                sentOk = true;
+                break;
+              }} catch (err) {{
+                lastErr = err;
+                if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+              }}
+            }}
+            if (!sentOk) throw (lastErr || new Error("Сбой сети при загрузке файла"));
+          }}
+          if (typeof onProgress === "function") onProgress(100);
+          return stateHolder.uploadId;
+        }}
+
+        let hadError = false;
+        try {{
+          // 1. Загружаем обложку альбома, если выбрана вручную
+          let coverUploadId = state.coverUploadId || "";
+          if (state.coverFile && !coverUploadId) {{
+            const covHolder = {{ uploadId: "", uploadedChunks: new Set() }};
+            btn.textContent = "Загрузка обложки…";
+            coverUploadId = await uploadBlobResumable(state.coverFile, state.coverFile.name, state.coverFile.type, covHolder);
+            state.coverUploadId = coverUploadId;
           }}
 
+          // 2. Пошагово загружаем все файлы смешанного альбома (фото + видео любой величины без сжатия)
+          for (let i = 0; i < state.uploadFiles.length; i++) {{
+            const entry = state.uploadFiles[i];
+            if (entry.uploadState === "uploaded" && entry.uploadId) continue;
+            entry.uploadState = "uploading";
+            entry.uploadError = "";
+            entry.uploadProgressText = "0%";
+            renderUploadPreview();
+            try {{
+              await uploadBlobResumable(entry.file, entry.file.name, entry.file.type, entry, (pct) => {{
+                entry.uploadProgressText = `${{pct}}%`;
+                btn.textContent = `Файл ${{i + 1}}/${{total}}: ${{pct}}%…`;
+              }});
+              if (entry.thumbBlob && !entry.uploadedThumbId) {{
+                const thHolder = {{ uploadId: "", uploadedChunks: new Set() }};
+                entry.uploadedThumbId = await uploadBlobResumable(entry.thumbBlob, `thumb_${{i}}.jpg`, "image/jpeg", thHolder);
+              }}
+              entry.uploadState = "uploaded";
+              entry.uploadProgressText = "100%";
+              renderUploadPreview();
+            }} catch (fileErr) {{
+              entry.uploadState = "error";
+              entry.uploadError = (fileErr && fileErr.message) ? fileErr.message : "Ошибка загрузки файла";
+              hadError = true;
+              renderUploadPreview();
+              // Не сбрасываем остальные выбранные файлы: продолжаем загружать остальные, чтобы пользователь мог повторить только сбойный
+            }}
+          }}
+
+          if (hadError) {{
+            showToast("Часть файлов не загрузилась. Нажмите «Продолжить загрузку» или уберите сбойный файл.");
+            return;
+          }}
+
+          // 3. Финальная публикация альбома в исходном качестве (без потери качества, разрешения и звука)
+          btn.textContent = "Публикация альбома…";
+          const pubRes = await apiFetch("/api/uploads/publish", {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{
+              title: $("uploadTitle").value.trim(),
+              game: $("uploadGame").value.trim(),
+              hashtags: $("uploadHashtags").value.trim(),
+              description: $("uploadDesc").value.trim(),
+              cover_index: 0,
+              cover_upload_id: coverUploadId,
+              visibility: state.uploadVisibility,
+              allow_download: $("uploadAllowDownload").checked,
+              items: state.uploadFiles.map((e) => ({{
+                upload_id: e.uploadId,
+                thumb_upload_id: e.uploadedThumbId || "",
+              }})),
+            }}),
+          }});
+          const albumCode = pubRes.album.code;
+          state.coverUploadId = "";
           resetUploadForm();
           showToast("Публикация добавлена!");
           await refreshLists();
           await openAlbum(albumCode);
         }} catch (err) {{
-          showToast(err.message);
+          hadError = true;
+          showToast((err && err.message) || "Не удалось завершить публикацию. Попробуйте продолжить загрузку.");
         }} finally {{
           btn.disabled = false;
-          btn.textContent = "Опубликовать альбом";
+          const hasPartial = state.uploadFiles.some((e) => e.uploadState === "error" || e.uploadState === "uploaded");
+          btn.textContent = (hadError && hasPartial) ? "Продолжить загрузку" : "Опубликовать альбом";
         }}
       }});
 

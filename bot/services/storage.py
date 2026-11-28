@@ -10,6 +10,7 @@ import secrets
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 from aiogram import Bot
@@ -197,6 +198,10 @@ class MediaItem:
     height: int = 0
     quality_variants: list[dict[str, Any]] = field(default_factory=list)
     subtitles: list[dict[str, Any]] = field(default_factory=list)
+    file_size: int = 0
+    chunk_size: int = 0
+    chunk_file_ids: list[str] = field(default_factory=list)
+    chunk_msg_ids: list[int] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -251,6 +256,10 @@ class MediaItem:
             height=int(data.get("height", 0) or 0),
             quality_variants=qv_list,
             subtitles=subs_list,
+            file_size=int(data.get("file_size", 0) or 0),
+            chunk_size=int(data.get("chunk_size", 0) or 0),
+            chunk_file_ids=[str(x) for x in (data.get("chunk_file_ids") or []) if x],
+            chunk_msg_ids=[int(x) for x in (data.get("chunk_msg_ids") or []) if str(x).isdigit()],
         )
 
 
@@ -890,11 +899,182 @@ class TelegramChannelStorage:
 
         return record
 
+    TELEGRAM_SINGLE_LIMIT_BYTES = 18 * 1024 * 1024
+    TELEGRAM_CHUNK_BYTES = 16 * 1024 * 1024
+    MAX_FILE_BYTES = 500 * 1024 * 1024
+
+    async def _send_doc_with_retry(
+        self,
+        bot: Bot,
+        raw_chunk: bytes,
+        filename: str,
+        caption: str | None = None,
+    ) -> Any:
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                return await bot.send_document(
+                    chat_id=self.channel_id,
+                    document=BufferedInputFile(raw_chunk, filename=filename),
+                    caption=caption,
+                    disable_notification=True,
+                )
+            except (TelegramBadRequest, TelegramForbiddenError):
+                raise
+            except Exception as exc:
+                last_exc = exc
+                retry_after = getattr(exc, "retry_after", None)
+                if attempt < 2 and retry_after is not None:
+                    await asyncio.sleep(min(float(retry_after) + 0.5, 12.0))
+                    continue
+                if attempt < 2:
+                    await asyncio.sleep(0.8 * (attempt + 1))
+                    continue
+                raise StorageError(f"Не удалось сохранить файл {filename}: {exc}") from exc
+        raise StorageError(f"Не удалось сохранить файл {filename}: {last_exc}")
+
+    async def _store_single_or_chunked_file(
+        self,
+        bot: Bot,
+        idx: int,
+        filename: str,
+        payload: bytes | Path,
+        mime_type: str,
+        *,
+        caption: str | None = None,
+        thumb_tuple: tuple[str, bytes, str] | None = None,
+    ) -> tuple[list[int], MediaItem]:
+        """Сохраняет файл в канал-хранилище без перекодирования и потери качества.
+
+        Файлы <= 18 МБ отправляются одним сообщением.
+        Файлы > 18 МБ (до 500 МБ) прозрачно режутся побайтово на части по 16 МБ,
+        чтобы уложиться в лимит getFile (20 МБ) стандартного Telegram Bot API
+        и отдаваться через HTTP 206 Range без загрузки всего видео в RAM.
+        """
+        is_path = isinstance(payload, Path)
+        total_size = payload.stat().st_size if is_path else len(payload)
+        if total_size <= 0:
+            raise ValidationError(f"Файл «{filename}» пустой.")
+        if total_size > self.MAX_FILE_BYTES:
+            raise ValidationError(f"Файл «{filename}» превышает максимальный размер 500 МБ.")
+
+        safe_mime = mime_type or "image/jpeg"
+        mtype = infer_media_type(safe_mime)
+        base_name = filename or f"media_{idx + 1}.bin"
+
+        # Сохраняем превью (если передано)
+        thumb_fid = ""
+        thumb_mime = "image/jpeg"
+        w_px, h_px = 0, 0
+        if thumb_tuple is not None:
+            t_name, t_bytes, t_mime = thumb_tuple
+            if t_bytes and len(t_bytes) <= 5 * 1024 * 1024:
+                try:
+                    sent_th = await self._send_doc_with_retry(
+                        bot, t_bytes, t_name or f"thumb_{idx + 1}.jpg", None
+                    )
+                    tf, _ = _extract_sent_file_ids(sent_th)
+                    if tf:
+                        thumb_fid = tf
+                        thumb_mime = t_mime or "image/jpeg"
+                except Exception:
+                    pass
+                w_px, h_px = detect_image_dimensions(t_bytes)
+
+        if total_size <= self.TELEGRAM_SINGLE_LIMIT_BYTES:
+            raw_bytes = payload.read_bytes() if is_path else payload
+            sent = await self._send_doc_with_retry(bot, raw_bytes, base_name, caption)
+            fid, fuid = _extract_sent_file_ids(sent)
+            if not fid:
+                raise StorageError(f"Не удалось получить идентификатор файла {base_name}.")
+            if not thumb_fid:
+                thumb_fid = _extract_sent_thumb_id(sent)
+            if mtype == "photo":
+                pw, ph = detect_image_dimensions(raw_bytes)
+                if pw and ph:
+                    w_px, h_px = pw, ph
+            return [sent.message_id], MediaItem(
+                file_id=fid,
+                file_unique_id=fuid,
+                is_document=True,
+                mime_type=safe_mime,
+                msg_id=sent.message_id,
+                media_type=mtype,
+                filename=base_name,
+                thumb_file_id=thumb_fid,
+                thumb_mime_type=thumb_mime,
+                width=w_px,
+                height=h_px,
+                file_size=total_size,
+            )
+
+        # Крупный файл (> 18 МБ): побайтовая нарезка на части по 16 МБ без сжатия и потери качества
+        chunk_size = self.TELEGRAM_CHUNK_BYTES
+        chunk_fids: list[str] = []
+        chunk_mids: list[int] = []
+        first_fuid = ""
+        part_idx = 0
+        if is_path:
+            with payload.open("rb") as fh:
+                while True:
+                    part = fh.read(chunk_size)
+                    if not part:
+                        break
+                    sent_p = await self._send_doc_with_retry(
+                        bot,
+                        part,
+                        f"{base_name}.part{part_idx:03d}",
+                        caption if part_idx == 0 else None,
+                    )
+                    pfid, pfuid = _extract_sent_file_ids(sent_p)
+                    if not pfid:
+                        raise StorageError(f"Не удалось сохранить часть {part_idx + 1} файла {base_name}.")
+                    if part_idx == 0:
+                        first_fuid = pfuid
+                    chunk_fids.append(pfid)
+                    chunk_mids.append(sent_p.message_id)
+                    part_idx += 1
+        else:
+            for offset in range(0, total_size, chunk_size):
+                part = payload[offset : offset + chunk_size]
+                sent_p = await self._send_doc_with_retry(
+                    bot,
+                    part,
+                    f"{base_name}.part{part_idx:03d}",
+                    caption if part_idx == 0 else None,
+                )
+                pfid, pfuid = _extract_sent_file_ids(sent_p)
+                if not pfid:
+                    raise StorageError(f"Не удалось сохранить часть {part_idx + 1} файла {base_name}.")
+                if part_idx == 0:
+                    first_fuid = pfuid
+                chunk_fids.append(pfid)
+                chunk_mids.append(sent_p.message_id)
+                part_idx += 1
+
+        return chunk_mids, MediaItem(
+            file_id=chunk_fids[0],
+            file_unique_id=first_fuid or f"chunked_{chunk_mids[0]}",
+            is_document=True,
+            mime_type=safe_mime,
+            msg_id=chunk_mids[0],
+            media_type=mtype,
+            filename=base_name,
+            thumb_file_id=thumb_fid,
+            thumb_mime_type=thumb_mime,
+            width=w_px,
+            height=h_px,
+            file_size=total_size,
+            chunk_size=chunk_size,
+            chunk_file_ids=chunk_fids,
+            chunk_msg_ids=chunk_mids,
+        )
+
     async def publish_uploaded_files(
         self,
         bot: Bot,
         profile: UserProfile,
-        files: list[tuple[str, bytes, str]],
+        files: list[tuple[str, bytes | Path, str]],
         *,
         title: str = "",
         description: str = "",
@@ -919,83 +1099,26 @@ class TelegramChannelStorage:
         msg_ids: list[int] = []
         clean_title = title.strip()[:120]
 
-        for filename, raw_bytes, _ in files:
-            if len(raw_bytes) > 20 * 1024 * 1024:
-                raise ValidationError(f"Файл {filename} превышает лимит 20 МБ.")
+        sem = asyncio.Semaphore(2)
 
-        sem = asyncio.Semaphore(3)
-
-        async def _send_one(idx: int, filename: str, raw_bytes: bytes, mime_type: str) -> tuple[int, MediaItem]:
+        async def _send_one(idx: int, filename: str, payload: bytes | Path, mime_type: str) -> tuple[list[int], MediaItem]:
             async with sem:
-                last_exc: Exception | None = None
-                for attempt in range(2):
-                    try:
-                        sent = await bot.send_document(
-                            chat_id=self.channel_id,
-                            document=BufferedInputFile(raw_bytes, filename=filename or f"media_{idx + 1}.jpg"),
-                            caption=clean_title if idx == 0 and clean_title else None,
-                            disable_notification=True,
-                        )
-                        break
-                    except (TelegramBadRequest, TelegramForbiddenError):
-                        raise
-                    except Exception as exc:
-                        last_exc = exc
-                        retry_after = getattr(exc, "retry_after", None)
-                        if attempt == 0 and retry_after is not None:
-                            await asyncio.sleep(min(float(retry_after) + 0.5, 10.0))
-                            continue
-                        if attempt == 0:
-                            await asyncio.sleep(0.8)
-                            continue
-                        raise StorageError(f"Ошибка Telegram при загрузке {filename}: {exc}") from exc
-                else:
-                    raise StorageError(f"Ошибка Telegram при загрузке {filename}: {last_exc}")
-                fid, fuid = _extract_sent_file_ids(sent)
-                if not fid:
-                    raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
-                safe_mime = mime_type or "image/jpeg"
-                mtype = infer_media_type(safe_mime)
-                thumb_fid = _extract_sent_thumb_id(sent)
-                thumb_mime = "image/jpeg"
-                if thumbnails and idx in thumbnails:
-                    t_name, t_bytes, t_mime = thumbnails[idx]
-                    if t_bytes and len(t_bytes) <= 5 * 1024 * 1024:
-                        try:
-                            sent_th = await bot.send_document(
-                                chat_id=self.channel_id,
-                                document=BufferedInputFile(t_bytes, filename=t_name or f"thumb_{idx + 1}.jpg"),
-                                disable_notification=True,
-                            )
-                            tf, _ = _extract_sent_file_ids(sent_th)
-                            if tf:
-                                thumb_fid = tf
-                                thumb_mime = t_mime or "image/jpeg"
-                        except Exception:
-                            pass
-                w_px, h_px = detect_image_dimensions(raw_bytes) if mtype == "photo" else (0, 0)
-                if (not w_px or not h_px) and thumbnails and idx in thumbnails:
-                    w_px, h_px = detect_image_dimensions(thumbnails[idx][1])
-                return sent.message_id, MediaItem(
-                    file_id=fid,
-                    file_unique_id=fuid,
-                    is_document=True,
-                    mime_type=safe_mime,
-                    msg_id=sent.message_id,
-                    media_type=mtype,
-                    filename=filename or f"media_{idx + 1}",
-                    thumb_file_id=thumb_fid,
-                    thumb_mime_type=thumb_mime,
-                    width=w_px,
-                    height=h_px,
+                return await self._store_single_or_chunked_file(
+                    bot,
+                    idx,
+                    filename,
+                    payload,
+                    mime_type,
+                    caption=clean_title if idx == 0 and clean_title else None,
+                    thumb_tuple=thumbnails.get(idx) if thumbnails else None,
                 )
 
         try:
             results = await asyncio.gather(
                 *[_send_one(idx, fn, rb, mt) for idx, (fn, rb, mt) in enumerate(files)]
             )
-            for mid, item in results:
-                msg_ids.append(mid)
+            for mids, item in results:
+                msg_ids.extend(mids)
                 saved_items.append(item)
 
             cover_item: MediaItem | None = None
@@ -1055,7 +1178,7 @@ class TelegramChannelStorage:
         bot: Bot,
         user_id: int,
         code: str,
-        files: list[tuple[str, bytes, str]],
+        files: list[tuple[str, bytes | Path, str]],
         *,
         thumbnails: dict[int, tuple[str, bytes, str]] | None = None,
     ) -> PublicationRecord:
@@ -1074,55 +1197,17 @@ class TelegramChannelStorage:
         added_items: list[MediaItem] = []
         added_mids: list[int] = []
         try:
-            for idx, (filename, raw_bytes, mime_type) in enumerate(files):
-                if len(raw_bytes) > 20 * 1024 * 1024:
-                    raise ValidationError(f"Файл {filename} превышает лимит 20 МБ.")
-                sent = await bot.send_document(
-                    chat_id=self.channel_id,
-                    document=BufferedInputFile(raw_bytes, filename=filename or f"photo_{idx + 1}.jpg"),
-                    disable_notification=True,
+            for idx, (filename, payload, mime_type) in enumerate(files):
+                mids, item = await self._store_single_or_chunked_file(
+                    bot,
+                    idx,
+                    filename,
+                    payload,
+                    mime_type,
+                    thumb_tuple=thumbnails.get(idx) if thumbnails else None,
                 )
-                fid, fuid = _extract_sent_file_ids(sent)
-                if not fid:
-                    raise StorageError(f"Telegram не вернул file_id для файла {filename}.")
-                added_mids.append(sent.message_id)
-                safe_mime = mime_type or "image/jpeg"
-                thumb_fid = _extract_sent_thumb_id(sent)
-                thumb_mime = "image/jpeg"
-                if thumbnails and idx in thumbnails:
-                    t_name, t_bytes, t_mime = thumbnails[idx]
-                    if t_bytes and len(t_bytes) <= 5 * 1024 * 1024:
-                        try:
-                            sent_th = await bot.send_document(
-                                chat_id=self.channel_id,
-                                document=BufferedInputFile(t_bytes, filename=t_name or f"thumb_{idx + 1}.jpg"),
-                                disable_notification=True,
-                            )
-                            tf, _ = _extract_sent_file_ids(sent_th)
-                            if tf:
-                                thumb_fid = tf
-                                thumb_mime = t_mime or "image/jpeg"
-                        except Exception:
-                            pass
-                mtype_a = infer_media_type(safe_mime)
-                aw_px, ah_px = detect_image_dimensions(raw_bytes) if mtype_a == "photo" else (0, 0)
-                if (not aw_px or not ah_px) and thumbnails and idx in thumbnails:
-                    aw_px, ah_px = detect_image_dimensions(thumbnails[idx][1])
-                added_items.append(
-                    MediaItem(
-                        file_id=fid,
-                        file_unique_id=fuid,
-                        is_document=True,
-                        mime_type=safe_mime,
-                        msg_id=sent.message_id,
-                        media_type=mtype_a,
-                        filename=filename or f"media_{idx + 1}",
-                        thumb_file_id=thumb_fid,
-                        thumb_mime_type=thumb_mime,
-                        width=aw_px,
-                        height=ah_px,
-                    )
-                )
+                added_mids.extend(mids)
+                added_items.append(item)
         except (ValidationError, StorageError):
             raise
         except Exception as exc:
