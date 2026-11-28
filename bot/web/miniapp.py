@@ -431,6 +431,95 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       transition: transform 0.14s ease, background 0.14s ease;
     }}
     .video-sound-btn:active {{ transform: scale(0.92); }}
+    .fp-video-wrap {{
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      overflow: hidden;
+    }}
+    .fp-video-wrap video {{
+      width: 100%;
+      height: 100%;
+      max-height: 62dvh;
+      object-fit: contain;
+      display: block;
+      background: #000;
+    }}
+    .lightbox .fp-video-wrap video {{
+      max-height: 100dvh;
+    }}
+    .fp-video-center-btn {{
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(14, 14, 18, 0.72);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      z-index: 6;
+      transition: opacity 0.18s ease, transform 0.14s ease;
+    }}
+    .fp-video-wrap.is-playing .fp-video-center-btn {{
+      opacity: 0;
+      pointer-events: none;
+    }}
+    .fp-video-bar {{
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: rgba(12, 12, 16, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px);
+      color: #fff;
+    }}
+    .fp-video-btn {{
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }}
+    .fp-video-btn:active {{ transform: scale(0.9); }}
+    .fp-video-time {{
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: rgba(255, 255, 255, 0.88);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }}
+    .fp-video-seek {{
+      flex: 1;
+      min-width: 60px;
+      height: 4px;
+      accent-color: #ffffff;
+      cursor: pointer;
+    }}
     .card-cover video.card-video-thumb {{
       width: 100%;
       height: 100%;
@@ -2432,195 +2521,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       text-overflow: ellipsis;
       white-space: nowrap;
     }}
-    /* Полноэкранная вертикальная Лента скриншотов */
-    body.reel-active .header {{ display: none; }}
-    body.reel-active .container {{
-      padding: 0;
-      max-width: 100%;
-    }}
-    .reel-shell {{
-      position: fixed;
-      inset: 0;
-      bottom: 0;
-      background: #000;
-      z-index: 60;
-      display: flex;
-      flex-direction: column;
-    }}
-    .reel-track {{
-      flex: 1;
-      height: 100%;
-      overflow-y: auto;
-      overflow-x: hidden;
-      scroll-snap-type: y mandatory;
-      scroll-behavior: auto;
-      overscroll-behavior-y: contain;
-      scrollbar-width: none;
-      -webkit-overflow-scrolling: touch;
-    }}
-    .reel-track::-webkit-scrollbar {{ display: none; }}
-    .reel-slide {{
-      position: relative;
-      width: 100%;
-      height: 100%;
-      min-height: 100%;
-      scroll-snap-align: start;
-      scroll-snap-stop: always;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #000;
-      overflow: hidden;
-      user-select: none;
-      -webkit-user-select: none;
-      contain: layout style;
-    }}
-    .reel-slide img,
-    .reel-slide video {{
-      width: 100%;
-      height: 100%;
-      max-width: 100%;
-      max-height: 100%;
-      object-fit: contain;
-      display: block;
-      background: #000;
-    }}
-    .reel-topbar {{
-      position: absolute;
-      top: calc(12px + env(safe-area-inset-top) + var(--tg-content-safe-area-inset-top, 0px));
-      left: 12px;
-      right: 12px;
-      z-index: 12;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
-    }}
-    .reel-topbar > * {{ pointer-events: auto; }}
-    .reel-counter {{
-      padding: 5px 11px;
-      border-radius: 999px;
-      background: rgba(11, 11, 13, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 600;
-      backdrop-filter: blur(8px);
-    }}
-    .reel-actions {{
-      position: absolute;
-      right: 10px;
-      bottom: 84px;
-      z-index: 12;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      transition: opacity 0.2s ease;
-    }}
-    .reel-act-btn {{
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 3px;
-      background: none;
-      border: none;
-      color: #fff;
-      cursor: pointer;
-      padding: 0;
-      font-size: 11px;
-      font-weight: 600;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
-    }}
-    .reel-act-circle {{
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      background: rgba(14, 14, 18, 0.68);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      backdrop-filter: blur(8px);
-      transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
-    }}
-    .reel-act-btn.active .reel-act-circle {{
-      background: #ffffff;
-      color: #0b0b0d;
-      border-color: #ffffff;
-    }}
-    .reel-act-btn:active .reel-act-circle {{ transform: scale(0.9); }}
-    .reel-meta {{
-      position: absolute;
-      left: 0;
-      right: 68px;
-      bottom: 0;
-      z-index: 11;
-      padding: 28px 14px 14px;
-      background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.78) 100%);
-      color: #fff;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
-    }}
-    .reel-meta-game {{
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 11.5px;
-      font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.14);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      backdrop-filter: blur(8px);
-      margin-bottom: 6px;
-    }}
-    .reel-meta-title {{
-      font-size: 14.5px;
-      font-weight: 600;
-      margin: 0 0 2px;
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
-    }}
-    .reel-meta-sub {{
-      font-size: 12.5px;
-      color: rgba(255, 255, 255, 0.82);
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
-    }}
-    .reel-shell.hud-hidden .reel-topbar,
-    .reel-shell.hud-hidden .reel-actions,
-    .reel-shell.hud-hidden .reel-meta {{
-      opacity: 0;
-      pointer-events: none;
-    }}
-    .reel-like-burst {{
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%) scale(0.4);
-      z-index: 15;
-      width: 76px;
-      height: 76px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.92);
-      color: #0b0b0d;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
-      pointer-events: none;
-      animation: reelBurst 0.65s ease forwards;
-    }}
-    @keyframes reelBurst {{
-      0% {{ opacity: 0; transform: translate(-50%, -50%) scale(0.4); }}
-      25% {{ opacity: 1; transform: translate(-50%, -50%) scale(1.1); }}
-      65% {{ opacity: 1; transform: translate(-50%, -50%) scale(1); }}
-      100% {{ opacity: 0; transform: translate(-50%, -50%) scale(1.25); }}
-    }}
     .move-photo-btn {{
       position: absolute;
       left: 4px;
@@ -2996,7 +2896,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v30</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v31</div>
       </div>
     </section>
 
@@ -3184,8 +3084,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         feedScrollY: 0,
         lastViewSource: "recommendations",
         currentAuthorId: 0,
-        reelSlideEnteredAt: 0,
-        reelLastCode: "",
         mineSubTab: "own",
         uploadVisibility: "public",
         searchQuery: "",
@@ -3396,7 +3294,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const tgApp = getTelegramWebApp();
         if (!tgApp || !tgApp.BackButton) return;
         const needBack = $("lightbox").classList.contains("open")
-          || state.currentView === "reel"
           || state.currentView === "album"
           || state.currentView === "author"
           || state.currentView === "admin"
@@ -3487,6 +3384,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
 
 
+          const cardVid = card.querySelector("video.card-video-thumb");
+          if (cardVid) {{
+            cardVid.addEventListener("loadeddata", () => {{
+              try {{ if (cardVid.currentTime < 0.05) cardVid.currentTime = Math.min(0.15, cardVid.duration || 0.15); }} catch (_) {{}}
+            }}, {{ once: true }});
+          }}
           card.addEventListener("click", () => openAlbum(item.code));
           container.appendChild(card);
         }});
@@ -3616,7 +3519,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
       function setVideoMutedPref(muted) {{
         try {{ localStorage.setItem(VIDEO_MUTE_KEY, muted ? "1" : "0"); }} catch (_) {{}}
-        document.querySelectorAll(".video-sound-btn").forEach((btn) => {{
+        document.querySelectorAll(".video-sound-btn, .video-sound-btn-inline").forEach((btn) => {{
           btn.innerHTML = iconSvg(muted ? "volume-off" : "volume-on", "ic");
           btn.setAttribute("aria-label", muted ? "Включить звук" : "Выключить звук");
         }});
@@ -3642,6 +3545,180 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (id === "stageTrack") el.dataset.key = "";
         }});
       }}
+      function formatVideoTime(sec) {{
+        if (!Number.isFinite(sec) || sec < 0) return "0:00";
+        const s = Math.floor(sec);
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${{m}}:${{r < 10 ? "0" : ""}}${{r}}`;
+      }}
+
+      function buildCustomVideoPlayer(item, idx, canDownload) {{
+        const wrap = document.createElement("div");
+        wrap.className = "fp-video-wrap";
+
+        const v = document.createElement("video");
+        v.src = item.url;
+        if (item.thumb_url) v.poster = item.thumb_url;
+        v.controls = false;
+        v.removeAttribute("controls");
+        v.playsInline = true;
+        v.setAttribute("playsinline", "");
+        v.setAttribute("webkit-playsinline", "");
+        v.preload = "metadata";
+        v.muted = getVideoMutedPref();
+        v.volume = 1.0;
+        v.dataset.slideIdx = String(idx);
+        if (!canDownload) {{
+          v.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
+        }}
+        wrap.appendChild(v);
+
+        const centerBtn = document.createElement("button");
+        centerBtn.type = "button";
+        centerBtn.className = "fp-video-center-btn";
+        centerBtn.setAttribute("aria-label", "Воспроизвести");
+        centerBtn.innerHTML = iconSvg("play", "ic ic-lg");
+        wrap.appendChild(centerBtn);
+
+        const bar = document.createElement("div");
+        bar.className = "fp-video-bar";
+        bar.addEventListener("click", (e) => e.stopPropagation());
+
+        const playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "fp-video-btn";
+        playBtn.setAttribute("aria-label", "Воспроизвести");
+        playBtn.innerHTML = iconSvg("play", "ic");
+
+        const seek = document.createElement("input");
+        seek.type = "range";
+        seek.className = "fp-video-seek";
+        seek.min = "0";
+        seek.max = "1000";
+        seek.value = "0";
+        seek.step = "1";
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "fp-video-time";
+        timeEl.textContent = "0:00 / 0:00";
+
+        const soundBtn = document.createElement("button");
+        soundBtn.type = "button";
+        soundBtn.className = "fp-video-btn video-sound-btn-inline";
+        const initMuted = getVideoMutedPref();
+        soundBtn.setAttribute("aria-label", initMuted ? "Включить звук" : "Выключить звук");
+        soundBtn.innerHTML = iconSvg(initMuted ? "volume-off" : "volume-on", "ic");
+
+        bar.appendChild(playBtn);
+        bar.appendChild(seek);
+        bar.appendChild(timeEl);
+        bar.appendChild(soundBtn);
+        wrap.appendChild(bar);
+
+        let seeking = false;
+        let checkedNoAudio = false;
+        const syncPlayUI = () => {{
+          const playing = !v.paused && !v.ended;
+          wrap.classList.toggle("is-playing", playing);
+          playBtn.innerHTML = iconSvg(playing ? "pause" : "play", "ic");
+          playBtn.setAttribute("aria-label", playing ? "Пауза" : "Воспроизвести");
+        }};
+        const syncSoundIcon = () => {{
+          const m = v.muted || v.volume === 0;
+          soundBtn.innerHTML = iconSvg(m ? "volume-off" : "volume-on", "ic");
+          soundBtn.setAttribute("aria-label", m ? "Включить звук" : "Выключить звук");
+        }};
+        const hasAudioTrack = () => {{
+          if (typeof v.mozHasAudio === "boolean") return v.mozHasAudio;
+          if (v.audioTracks && typeof v.audioTracks.length === "number") return v.audioTracks.length > 0;
+          if (typeof v.webkitAudioDecodedByteCount === "number" && v.currentTime > 0.4) {{
+            return v.webkitAudioDecodedByteCount > 0;
+          }}
+          return true;
+        }};
+        const togglePlay = () => {{
+          if (v.paused || v.ended) {{
+            pauseAllVideos(v);
+            const wantMuted = getVideoMutedPref();
+            v.muted = wantMuted;
+            v.volume = 1.0;
+            syncSoundIcon();
+            const pr = v.play();
+            if (pr && typeof pr.catch === "function") {{
+              pr.catch(() => {{
+                v.muted = true;
+                syncSoundIcon();
+                const pr2 = v.play();
+                if (pr2 && typeof pr2.catch === "function") pr2.catch(() => {{}});
+              }});
+            }}
+          }} else {{
+            v.pause();
+          }}
+        }};
+
+        v.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
+        centerBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
+        playBtn.addEventListener("click", (e) => {{ e.stopPropagation(); togglePlay(); }});
+
+        soundBtn.addEventListener("click", (e) => {{
+          e.stopPropagation();
+          const nextMuted = !v.muted;
+          v.muted = nextMuted;
+          if (!nextMuted) v.volume = 1.0;
+          setVideoMutedPref(nextMuted);
+          syncSoundIcon();
+          if (!nextMuted && !hasAudioTrack()) {{
+            showToast("В этом видеофайле нет звуковой дорожки");
+          }}
+          if (!nextMuted && v.paused) {{
+            togglePlay();
+          }}
+        }});
+
+        v.addEventListener("loadedmetadata", () => {{
+          timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+        }});
+        v.addEventListener("timeupdate", () => {{
+          if (!seeking && Number.isFinite(v.duration) && v.duration > 0) {{
+            seek.value = String(Math.round((v.currentTime / v.duration) * 1000));
+          }}
+          timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          if (!checkedNoAudio && !v.muted && v.currentTime > 0.6) {{
+            checkedNoAudio = true;
+            if (!hasAudioTrack()) {{
+              showToast("В этом видеофайле нет звуковой дорожки");
+            }}
+          }}
+        }});
+        v.addEventListener("play", () => {{
+          pauseAllVideos(v);
+          syncPlayUI();
+        }});
+        v.addEventListener("pause", syncPlayUI);
+        v.addEventListener("ended", syncPlayUI);
+        v.addEventListener("volumechange", () => {{
+          syncSoundIcon();
+        }});
+
+        seek.addEventListener("input", () => {{
+          seeking = true;
+          if (Number.isFinite(v.duration) && v.duration > 0) {{
+            const t = (Number(seek.value) / 1000) * v.duration;
+            timeEl.textContent = `${{formatVideoTime(t)}} / ${{formatVideoTime(v.duration)}}`;
+          }}
+        }});
+        seek.addEventListener("change", () => {{
+          if (Number.isFinite(v.duration) && v.duration > 0) {{
+            try {{ v.currentTime = (Number(seek.value) / 1000) * v.duration; }} catch (_) {{}}
+          }}
+          seeking = false;
+        }});
+
+        return wrap;
+      }}
+
       function syncDownloadsInUI(code, count) {{
         if (!code || typeof count !== "number") return;
         document.querySelectorAll(`[data-downloads-code="${{code}}"]`).forEach((el) => {{
@@ -3673,10 +3750,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       function buildDirectLink(albumCode, photoIdx = -1) {{
         const hasPhoto = Number.isInteger(photoIdx) && photoIdx > 0;
-        const startParam = hasPhoto ? `${{albumCode}}_${{photoIdx}}` : albumCode;
+        const param = hasPhoto ? `${{albumCode}}_p${{photoIdx}}` : albumCode;
         if (BOT_USERNAME) {{
           const appPath = MINIAPP_SHORT_NAME ? `/${{encodeURIComponent(MINIAPP_SHORT_NAME)}}` : "";
-          return `https://t.me/${{BOT_USERNAME}}${{appPath}}?startapp=${{encodeURIComponent(startParam)}}`;
+          return `https://t.me/${{BOT_USERNAME}}${{appPath}}?startapp=${{encodeURIComponent(param)}}`;
         }}
         return hasPhoto
           ? `${{window.location.origin}}/a/${{encodeURIComponent(albumCode)}}?photo=${{photoIdx}}`
@@ -4006,50 +4083,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               const slide = document.createElement("div");
               slide.className = "carousel-slide";
               if (item.media_type === "video") {{
-                const v = document.createElement("video");
-                v.src = item.url;
-                if (item.thumb_url) v.poster = item.thumb_url;
-                v.controls = true;
-                v.playsInline = true;
-                v.setAttribute("playsinline", "");
-                v.setAttribute("webkit-playsinline", "");
-                v.preload = "metadata";
-                v.muted = getVideoMutedPref();
-                v.dataset.slideIdx = String(idx);
-                if (!canDownload) {{
-                  v.setAttribute("controlsList", "nodownload");
-                  v.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
-                }}
-                v.addEventListener("play", () => {{
-                  pauseAllVideos(v);
-                  const wantMuted = getVideoMutedPref();
-                  if (v.muted !== wantMuted) {{
-                    try {{ v.muted = wantMuted; }} catch (_) {{}}
-                  }}
-                }});
-                v.addEventListener("volumechange", () => {{
-                  const isMuted = v.muted || v.volume === 0;
-                  setVideoMutedPref(isMuted);
-                }});
-                slide.appendChild(v);
-                const soundBtn = document.createElement("button");
-                soundBtn.type = "button";
-                soundBtn.className = "video-sound-btn";
-                const initMuted = getVideoMutedPref();
-                soundBtn.setAttribute("aria-label", initMuted ? "Включить звук" : "Выключить звук");
-                soundBtn.innerHTML = iconSvg(initMuted ? "volume-off" : "volume-on", "ic");
-                soundBtn.addEventListener("click", (e) => {{
-                  e.stopPropagation();
-                  const nextMuted = !v.muted;
-                  v.muted = nextMuted;
-                  if (!nextMuted && v.volume === 0) v.volume = 1;
-                  setVideoMutedPref(nextMuted);
-                  if (!nextMuted && v.paused) {{
-                    const p = v.play();
-                    if (p && typeof p.catch === "function") p.catch(() => {{}});
-                  }}
-                }});
-                slide.appendChild(soundBtn);
+                slide.appendChild(buildCustomVideoPlayer(item, idx, canDownload));
               }} else {{
                 const im = document.createElement("img");
                 im.src = item.url;
@@ -4072,42 +4106,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               const lbSlide = document.createElement("div");
               lbSlide.className = "carousel-slide";
               if (item.media_type === "video") {{
-                const lv = document.createElement("video");
-                lv.src = item.url;
-                if (item.thumb_url) lv.poster = item.thumb_url;
-                lv.controls = true;
-                lv.playsInline = true;
-                lv.setAttribute("playsinline", "");
-                lv.setAttribute("webkit-playsinline", "");
-                lv.preload = "metadata";
-                lv.muted = getVideoMutedPref();
-                lv.dataset.slideIdx = String(idx);
-                if (!canDownload) {{
-                  lv.setAttribute("controlsList", "nodownload");
-                  lv.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание"); }});
-                }}
-                lv.addEventListener("play", () => {{
-                  pauseAllVideos(lv);
-                }});
-                lv.addEventListener("volumechange", () => {{
-                  const isMuted = lv.muted || lv.volume === 0;
-                  setVideoMutedPref(isMuted);
-                }});
-                lbSlide.appendChild(lv);
-                const lbSoundBtn = document.createElement("button");
-                lbSoundBtn.type = "button";
-                lbSoundBtn.className = "video-sound-btn";
-                const initMutedLb = getVideoMutedPref();
-                lbSoundBtn.setAttribute("aria-label", initMutedLb ? "Включить звук" : "Выключить звук");
-                lbSoundBtn.innerHTML = iconSvg(initMutedLb ? "volume-off" : "volume-on", "ic");
-                lbSoundBtn.addEventListener("click", (e) => {{
-                  e.stopPropagation();
-                  const nextMuted = !lv.muted;
-                  lv.muted = nextMuted;
-                  if (!nextMuted && lv.volume === 0) lv.volume = 1;
-                  setVideoMutedPref(nextMuted);
-                }});
-                lbSlide.appendChild(lbSoundBtn);
+                lbSlide.appendChild(buildCustomVideoPlayer(item, idx, canDownload));
               }} else {{
                 const lim = document.createElement("img");
                 lim.src = item.url;
@@ -4221,6 +4220,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 ? `<img src="${{p.thumb_url}}" alt="" /><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`
                 : `<video class="thumb-video-preview" src="${{p.url}}#t=0.1" muted playsinline preload="metadata"></video><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`)
             : `<img src="${{p.url}}" alt="" />`;
+          const tVid = btn.querySelector("video.thumb-video-preview");
+          if (tVid) {{
+            tVid.addEventListener("loadeddata", () => {{
+              try {{ if (tVid.currentTime < 0.05) tVid.currentTime = Math.min(0.15, tVid.duration || 0.15); }} catch (_) {{}}
+            }}, {{ once: true }});
+          }}
           btn.addEventListener("click", () => scrollToSlide(idx));
           wrap.appendChild(btn);
 
