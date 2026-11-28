@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import hashlib
 import importlib.util
 import threading
@@ -272,6 +273,80 @@ def _encode_multipart_formdata(
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
+_WHISPER_HALLUCINATION_PHRASES: tuple[str, ...] = (
+    "субтитры создавал",
+    "субтитры сделал",
+    "редактор субтитров",
+    "корректор субтитров",
+    "продолжение следует",
+    "подпишитесь на канал",
+    "подписывайтесь на канал",
+    "ставьте лайки",
+    "спасибо за просмотр",
+    "thank you for watching",
+    "thanks for watching",
+    "please subscribe",
+    "subtitles by",
+    "amara.org",
+    "dimatorzok",
+    "dima torzok",
+    "mbc 뉴스",
+    "ご視聴ありがとう",
+    "시청해주셔서 감사합니다",
+)
+
+
+def _is_hallucinated_segment(seg: Any, text: str) -> bool:
+    """Отсеивает галлюцинации Whisper (тишина, музыка без речи, зацикливание, штампы)."""
+    clean = (text or "").strip()
+    if not clean:
+        return True
+    # Только пунктуация, ноты, скобки или слишком короткий мусор
+    alnum = re.sub(r"[^\wА-Яа-яЁё]+", "", clean)
+    if len(alnum) < 2:
+        return True
+
+    norm = re.sub(r"\s+", " ", clean.lower()).strip(" .!?,;:-—…♪♫[]()")
+    for phrase in _WHISPER_HALLUCINATION_PHRASES:
+        if phrase in norm:
+            return True
+
+    # Проверка метрик уверенности Whisper (поддерживает и объекты faster-whisper, и dict OpenAI/Groq)
+    def _metric(name: str, default: float) -> float:
+        try:
+            val = seg.get(name) if isinstance(seg, dict) else getattr(seg, name, None)
+            return float(val) if val is not None else default
+        except Exception:
+            return default
+
+    no_speech = _metric("no_speech_prob", 0.0)
+    avg_logprob = _metric("avg_logprob", 0.0)
+    comp_ratio = _metric("compression_ratio", 1.0)
+    if no_speech > 0.62:
+        return True
+    if avg_logprob < -1.05:
+        return True
+    if comp_ratio > 2.2:
+        return True
+
+    # Патологическое повторение одного слова подряд или в пределах одной реплики
+    words = re.findall(r"[\wА-Яа-яЁё]+", norm)
+    if len(words) >= 4:
+        run = 1
+        for i in range(1, len(words)):
+            if words[i] == words[i - 1]:
+                run += 1
+                if run >= 4:
+                    return True
+            else:
+                run = 1
+    if len(words) >= 6:
+        most_common = max(words.count(w) for w in set(words))
+        if (most_common / len(words)) >= 0.65:
+            return True
+    return False
+
+
 class SubtitleService:
     """Управление субтитрами, кешем WebVTT и текстовым ИИ-переводом (без озвучки)."""
 
@@ -285,6 +360,8 @@ class SubtitleService:
         builtin_translate_enabled: bool = True,
         local_whisper_enabled: bool = True,
         local_whisper_model: str = "tiny",
+        groq_api_key: str = "",
+        groq_asr_model: str = "whisper-large-v3-turbo",
         openai_api_key: str = "",
         openai_base_url: str = "https://api.openai.com/v1",
         asr_model: str = "whisper-1",
@@ -306,6 +383,8 @@ class SubtitleService:
         self._whisper_model_instance: Any = None
         self._local_whisper_error: str = ""
         self._no_speech_keys: set[str] = set()
+        self.groq_api_key = groq_api_key.strip()
+        self.groq_asr_model = groq_asr_model.strip() or "whisper-large-v3-turbo"
         self.openai_api_key = openai_api_key.strip()
         self.openai_base_url = (openai_base_url.strip() or "https://api.openai.com/v1").rstrip("/")
         self.asr_model = asr_model.strip() or "whisper-1"
@@ -330,6 +409,8 @@ class SubtitleService:
     def get_provider_status(self) -> dict[str, Any]:
         if self.subtitle_service_url:
             asr_provider = "frankphoto_service"
+        elif self.groq_api_key:
+            asr_provider = "groq"
         elif self.openai_api_key:
             asr_provider = "openai"
         elif self.hf_api_token:
@@ -831,7 +912,8 @@ class SubtitleService:
         """Реальное распознавание речи в WebVTT: собственный сервис FrankPhoto -> Hugging Face -> OpenAI."""
         if self.subtitle_service_url:
             return self._transcribe_via_frankphoto_service(media_bytes, mime_type, source_lang)
-        if self.openai_api_key:
+        use_groq = bool(self.groq_api_key)
+        if use_groq or self.openai_api_key:
             pass
         elif self.hf_api_token:
             return self._transcribe_via_huggingface(media_bytes, mime_type, source_lang)
@@ -844,9 +926,13 @@ class SubtitleService:
             ext = "webm"
         elif "quicktime" in (mime_type or "").lower():
             ext = "mov"
+        api_base = "https://api.groq.com/openai/v1" if use_groq else self.openai_base_url
+        api_key = self.groq_api_key if use_groq else self.openai_api_key
+        api_model = self.groq_asr_model if use_groq else self.asr_model
         fields = {
-            "model": self.asr_model,
+            "model": api_model,
             "response_format": "verbose_json",
+            "temperature": "0",
         }
         if source_lang and source_lang != "auto":
             fields["language"] = source_lang
@@ -859,11 +945,11 @@ class SubtitleService:
             content_type=mime_type or "video/mp4",
         )
         req = urllib.request.Request(
-            f"{self.openai_base_url}/audio/transcriptions",
+            f"{api_base}/audio/transcriptions",
             data=body,
             method="POST",
             headers={
-                "Authorization": f"Bearer {self.openai_api_key}",
+                "Authorization": f"Bearer {api_key}",
                 "Content-Type": content_type,
             },
         )
@@ -882,11 +968,11 @@ class SubtitleService:
         cues: list[SubtitleCue] = []
         for seg in segments:
             text = str(seg.get("text", "")).strip()
-            if not text:
+            if _is_hallucinated_segment(seg, text):
                 continue
             start = float(seg.get("start", 0.0))
             end = float(seg.get("end", start + 1.0))
-            cues.append(SubtitleCue(start=start, end=max(end, start + 0.2), text=text))
+            cues.extend(split_long_cue(SubtitleCue(start=start, end=max(end, start + 0.2), text=text)))
         if not cues and str(data.get("text", "")).strip():
             cues.append(SubtitleCue(start=0.0, end=5.0, text=str(data["text"]).strip()))
         return format_vtt(cues), detected
@@ -1328,24 +1414,26 @@ class SubtitleService:
 
                 has_onnx = importlib.util.find_spec("onnxruntime") is not None
                 gentle_vad = {
-                    "threshold": 0.30,
-                    "min_speech_duration_ms": 120,
+                    "threshold": 0.38,
+                    "min_speech_duration_ms": 150,
                     "min_silence_duration_ms": 450,
-                    "speech_pad_ms": 350,
+                    "speech_pad_ms": 300,
                 }
 
                 def _run_chunk(chunk_in: Any, offset_sec: float, chunk_dur_sec: float, forced_lang: str) -> tuple[list[SubtitleCue], str]:
-                    # На коротких видео (<= 14с) отключаем VAD сразу, чтобы не терять первые/последние слова
-                    use_vad_here = has_onnx and chunk_dur_sec > 14.0
+                    # Включаем VAD уже на роликах > 6с, чтобы музыка без речи не порождала галлюцинации
+                    use_vad_here = has_onnx and chunk_dur_sec > 6.0
                     beam = 2 if chunk_dur_sec <= 320.0 else 1
                     kw: dict[str, Any] = {
                         "vad_filter": use_vad_here,
                         "beam_size": beam,
-                        "temperature": (0.0, 0.2, 0.4),
-                        "compression_ratio_threshold": 2.4,
-                        "log_prob_threshold": -1.0,
-                        "condition_on_previous_text": True,
-                        "no_speech_threshold": 0.65,
+                        "temperature": (0.0, 0.2),
+                        "compression_ratio_threshold": 2.2,
+                        "log_prob_threshold": -0.95,
+                        "condition_on_previous_text": False,
+                        "no_speech_threshold": 0.60,
+                        "repetition_penalty": 1.15,
+                        "no_repeat_ngram_size": 3,
                     }
                     if use_vad_here:
                         kw["vad_parameters"] = gentle_vad
@@ -1385,7 +1473,7 @@ class SubtitleService:
                     chunk_cues: list[SubtitleCue] = []
                     for seg in segs_out:
                         txt = (getattr(seg, "text", "") or "").strip()
-                        if not txt:
+                        if _is_hallucinated_segment(seg, txt):
                             continue
                         st = offset_sec + float(getattr(seg, "start", 0.0) or 0.0)
                         en = offset_sec + float(getattr(seg, "end", st - offset_sec + 1.0) or (st - offset_sec + 1.0))
@@ -1433,6 +1521,10 @@ class SubtitleService:
                         detected = det_lang
             return format_vtt(cues), detected
         finally:
+            # Освобождаем модель Whisper из RAM сразу после транскрибации (критично для Render Free 512 МБ, чтобы не падали загрузки с 502/503)
+            with self._whisper_lock:
+                self._whisper_model_instance = None
+            gc.collect()
             if tmp_path and tmp_path.exists():
                 try:
                     tmp_path.unlink()

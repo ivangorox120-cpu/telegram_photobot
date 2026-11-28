@@ -4174,7 +4174,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v55</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v56</div>
       </div>
     </section>
 
@@ -7044,7 +7044,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             ) {{
               this._autoSubKicked = true;
               const autoMode = (this.aiPrefs.enabled && this.aiPrefs.showMode !== "original") ? "translate" : "original";
-              this.requestSubtitles(autoMode, false);
+              this.requestSubtitles(autoMode, false, !this.aiPrefs.enabled);
             }}
           }},
           async uploadSubtitleFile(vttText, lang = "en", label = "") {{
@@ -7106,12 +7106,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               this.requestSubtitles(this.aiPrefs.showMode === "original" ? "original" : "translate");
             }}
           }},
-          async requestSubtitles(mode = "translate", forceRetry = false) {{
+          async requestSubtitles(mode = "translate", forceRetry = false, silentAuto = false) {{
             if (!albumCode) return;
             if (pollTimer) {{ clearTimeout(pollTimer); pollTimer = null; }}
             this.subJobStatus = "processing";
             this.subStatusMessage = "Запрос субтитров…";
-            this.setStatusPill("Подготовка субтитров…");
+            if (!silentAuto || this.aiPrefs.enabled) {{
+              this.setStatusPill("Подготовка субтитров…");
+            }}
             try {{
               const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles/generate`, {{
                 method: "POST",
@@ -7127,7 +7129,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (res && res.provider) this.providerStatus = res.provider;
               const job = res && res.job;
               if (!job) return;
-              await this.handleJobState(job);
+              await this.handleJobState(job, Boolean(silentAuto));
             }} catch (err) {{
               this.subJobStatus = "error";
               this.subStatusMessage = (err && err.message) || "Ошибка обработки субтитров";
@@ -9437,7 +9439,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             let parsed = null;
             try {{ parsed = JSON.parse(xhr.responseText); }} catch (_) {{}}
             if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
-            else reject(new Error((parsed && parsed.error) || "Не удалось передать фрагмент файла"));
+            else {{
+              const err = new Error((parsed && parsed.error) || (xhr.status >= 500 ? "Сервер временно занят — повторная попытка…" : "Не удалось передать фрагмент файла"));
+              err.status = xhr.status;
+              err.code = (parsed && parsed.code) || "";
+              reject(err);
+            }}
           }};
           xhr.onabort = () => reject(new Error("Загрузка отменена"));
           xhr.onerror = () => reject(new Error("Потеряно соединение при передаче файла"));
@@ -9447,72 +9454,88 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
 
         async function uploadBlobResumable(blob, filename, mimeType, stateHolder, onProgress) {{
-          if (!stateHolder.uploadId) {{
-            let initRes = null;
-            let initErr = null;
-            for (let ia = 0; ia < 4; ia++) {{
-              if (state.uploadAborted) throw new Error("Загрузка отменена");
-              try {{
-                initRes = await apiFetch("/api/uploads/init", {{
-                  method: "POST",
-                  headers: {{ "Content-Type": "application/json" }},
-                  body: JSON.stringify({{
-                    filename: filename || "media.bin",
-                    mime_type: mimeType || blob.type || "application/octet-stream",
-                    total_size: blob.size,
-                  }}),
-                }});
-                break;
-              }} catch (err) {{
-                initErr = err;
-                const stCode = err && err.status;
-                if (stCode && stCode < 500 && stCode !== 429) throw err;
-                if (ia < 3) {{
-                  if (typeof onProgress === "function") onProgress(0);
-                  await new Promise((r) => setTimeout(r, 1500 * (ia + 1)));
+          for (let sessionAttempt = 0; sessionAttempt < 2; sessionAttempt++) {{
+            if (!stateHolder.uploadId) {{
+              let initRes = null;
+              let initErr = null;
+              for (let ia = 0; ia < 5; ia++) {{
+                if (state.uploadAborted) throw new Error("Загрузка отменена");
+                try {{
+                  initRes = await apiFetch("/api/uploads/init", {{
+                    method: "POST",
+                    headers: {{ "Content-Type": "application/json" }},
+                    body: JSON.stringify({{
+                      filename: filename || "media.bin",
+                      mime_type: mimeType || blob.type || "application/octet-stream",
+                      total_size: blob.size,
+                    }}),
+                  }});
+                  break;
+                }} catch (err) {{
+                  initErr = err;
+                  const stCode = err && err.status;
+                  if (stCode && stCode < 500 && stCode !== 429) throw err;
+                  if (ia < 4) {{
+                    if (typeof onProgress === "function") onProgress(0);
+                    await new Promise((r) => setTimeout(r, 2000 * (ia + 1)));
+                  }}
                 }}
               }}
+              if (!initRes) throw (initErr || new Error("Сервер временно занят — нажмите «Продолжить загрузку»"));
+              stateHolder.uploadId = initRes.upload_id;
+              stateHolder.chunkSize = initRes.chunk_size || (2 * 1024 * 1024);
+              stateHolder.totalChunks = initRes.total_chunks || Math.max(1, Math.ceil(blob.size / stateHolder.chunkSize));
+              if (!(stateHolder.uploadedChunks instanceof Set)) stateHolder.uploadedChunks = new Set();
             }}
-            if (!initRes) throw (initErr || new Error("Сервер временно недоступен — нажмите «Продолжить загрузку»"));
-            stateHolder.uploadId = initRes.upload_id;
-            stateHolder.chunkSize = initRes.chunk_size || (2 * 1024 * 1024);
-            stateHolder.totalChunks = initRes.total_chunks || Math.max(1, Math.ceil(blob.size / stateHolder.chunkSize));
-            if (!(stateHolder.uploadedChunks instanceof Set)) stateHolder.uploadedChunks = new Set();
-          }}
-          const csize = stateHolder.chunkSize || (4 * 1024 * 1024);
-          const totalChunks = stateHolder.totalChunks || Math.max(1, Math.ceil(blob.size / csize));
-          for (let ci = 0; ci < totalChunks; ci++) {{
-            if (state.uploadAborted) throw new Error("Загрузка отменена");
-            if (stateHolder.uploadedChunks.has(ci)) continue;
-            const start = ci * csize;
-            const end = Math.min(blob.size, start + csize);
-            const slice = blob.slice(start, end);
-            let sentOk = false;
-            let lastErr = null;
-            for (let attempt = 0; attempt < 4; attempt++) {{
-              try {{
-                await sendBinaryChunk(
-                  `/api/uploads/${{encodeURIComponent(stateHolder.uploadId)}}/chunk?index=${{ci}}`,
-                  slice,
-                  (frac) => {{
-                    if (typeof onProgress === "function") {{
-                      const overall = Math.min(99, Math.round(((ci + frac) / totalChunks) * 100));
-                      onProgress(overall);
+            const csize = stateHolder.chunkSize || (2 * 1024 * 1024);
+            const totalChunks = stateHolder.totalChunks || Math.max(1, Math.ceil(blob.size / csize));
+            let needSessionReset = false;
+            for (let ci = 0; ci < totalChunks; ci++) {{
+              if (state.uploadAborted) throw new Error("Загрузка отменена");
+              if (stateHolder.uploadedChunks.has(ci)) continue;
+              const start = ci * csize;
+              const end = Math.min(blob.size, start + csize);
+              const slice = blob.slice(start, end);
+              let sentOk = false;
+              let lastErr = null;
+              for (let attempt = 0; attempt < 5; attempt++) {{
+                try {{
+                  await sendBinaryChunk(
+                    `/api/uploads/${{encodeURIComponent(stateHolder.uploadId)}}/chunk?index=${{ci}}`,
+                    slice,
+                    (frac) => {{
+                      if (typeof onProgress === "function") {{
+                        const overall = Math.min(99, Math.round(((ci + frac) / totalChunks) * 100));
+                        onProgress(overall);
+                      }}
                     }}
+                  );
+                  stateHolder.uploadedChunks.add(ci);
+                  sentOk = true;
+                  break;
+                }} catch (err) {{
+                  lastErr = err;
+                  const st = err && err.status;
+                  const code = (err && err.code) || "";
+                  if (st === 410 || code === "session_expired" || (st === 400 && /Сессия загрузки/i.test((err && err.message) || ""))) {{
+                    needSessionReset = true;
+                    break;
                   }}
-                );
-                stateHolder.uploadedChunks.add(ci);
-                sentOk = true;
-                break;
-              }} catch (err) {{
-                lastErr = err;
-                if (attempt < 3) await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+                  if (attempt < 4) await new Promise((r) => setTimeout(r, 1800 * (attempt + 1)));
+                }}
               }}
+              if (needSessionReset) break;
+              if (!sentOk) throw (lastErr || new Error("Сервер временно занят — нажмите «Продолжить загрузку»"));
             }}
-            if (!sentOk) throw (lastErr || new Error("Сбой сети при загрузке файла"));
+            if (needSessionReset && sessionAttempt === 0) {{
+              stateHolder.uploadId = "";
+              stateHolder.uploadedChunks = new Set();
+              continue;
+            }}
+            if (needSessionReset) throw new Error("Сессия загрузки сбросилась — нажмите «Продолжить загрузку»");
+            if (typeof onProgress === "function") onProgress(100);
+            return stateHolder.uploadId;
           }}
-          if (typeof onProgress === "function") onProgress(100);
-          return stateHolder.uploadId;
         }}
 
         state.uploadAborted = false;

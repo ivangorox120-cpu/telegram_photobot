@@ -396,6 +396,8 @@ class _AsyncRuntime:
                         builtin_translate_enabled=settings.builtin_translate_enabled,
                         local_whisper_enabled=settings.local_whisper_enabled,
                         local_whisper_model=settings.local_whisper_model,
+                        groq_api_key=settings.groq_api_key,
+                        groq_asr_model=settings.groq_asr_model,
                         openai_api_key=settings.openai_api_key,
                         openai_base_url=settings.openai_base_url,
                         asr_model=settings.asr_model,
@@ -409,11 +411,11 @@ class _AsyncRuntime:
                     self._started = True
 
                     async def _startup_backfill() -> None:
-                        await asyncio.sleep(6.0)
+                        await asyncio.sleep(25.0)
                         try:
                             storage_bf: TelegramChannelStorage = dp["storage"]
                             self.media_pipeline.ensure_workers(process_coro=self._run_media_pipeline_task)
-                            pending_list = await storage_bf.list_videos_needing_subtitles(bot, limit=30)
+                            pending_list = await storage_bf.list_videos_needing_subtitles(bot, limit=10)
                             for p_code, p_idx, p_uid in pending_list:
                                 self.media_pipeline.enqueue(album_code=p_code, media_idx=p_idx, file_unique_id=p_uid)
                             if pending_list:
@@ -493,8 +495,8 @@ class _AsyncRuntime:
         if item.media_type != "video":
             return
         # Не конкурируем с активной загрузкой файлов за RAM Render Free (512 МБ)
-        for _ in range(20):
-            if (time.time() - float(self._last_upload_activity_ts or 0.0)) >= 12.0:
+        for _ in range(30):
+            if (time.time() - float(self._last_upload_activity_ts or 0.0)) >= 20.0:
                 break
             await asyncio.sleep(2.0)
 
@@ -1985,7 +1987,20 @@ class handler(BaseHTTPRequestHandler):
                     if length <= 0 or length > 8 * 1024 * 1024:
                         raise ValidationError("Некорректный размер фрагмента.")
                     raw_chunk = self.rfile.read(length)
-                    st = _RUNTIME.write_upload_chunk(user.id, uid_part, int(idx_raw), raw_chunk)
+                    try:
+                        st = _RUNTIME.write_upload_chunk(user.id, uid_part, int(idx_raw), raw_chunk)
+                    except ValidationError as exc:
+                        if "не найдена или истекла" in str(exc):
+                            self._send_json(
+                                410,
+                                {
+                                    "ok": False,
+                                    "code": "session_expired",
+                                    "error": "Сессия загрузки истекла на сервере — выполняем повторную загрузку.",
+                                },
+                            )
+                            return
+                        raise
                     self._send_json(200, {"ok": True, **st})
                     return
 
