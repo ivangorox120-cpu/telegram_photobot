@@ -1460,7 +1460,7 @@ class TelegramChannelStorage:
                 codec=str(vid_meta.get("codec", "") or ""),
                 has_audio=bool(vid_meta.get("has_audio", True)),
                 orientation=str(vid_meta.get("orientation", "") or ""),
-                processing_status="queued" if mtype == "video" else "ready",
+                processing_status="uploaded" if mtype == "video" else "ready",
                 processing_message="Ожидает обработки" if mtype == "video" else "",
             )
 
@@ -1529,7 +1529,7 @@ class TelegramChannelStorage:
             codec=str(vid_meta.get("codec", "") or ""),
             has_audio=bool(vid_meta.get("has_audio", True)),
             orientation=str(vid_meta.get("orientation", "") or ""),
-            processing_status="queued" if mtype == "video" else "ready",
+            processing_status="uploaded" if mtype == "video" else "ready",
             processing_message="Ожидает обработки" if mtype == "video" else "",
         )
 
@@ -2652,7 +2652,7 @@ class TelegramChannelStorage:
         async with self._lock:
             for rec in self._by_code.values():
                 for idx, it in enumerate(rec.items):
-                    if it.media_type == "video" and it.processing_status in {"queued", "analyzing", "subtitles", "translating"}:
+                    if it.media_type == "video" and it.processing_status in {"uploaded", "queued", "processing", "analyzing", "subtitles", "subtitles_ready", "translating"}:
                         pending.append((rec.code, idx, it.file_unique_id or it.file_id))
         return pending
 
@@ -2668,7 +2668,7 @@ class TelegramChannelStorage:
                         continue
                     if it.processing_status == "no_speech":
                         continue
-                    if not it.subtitles or it.processing_status in {"queued", "analyzing", "subtitles", "translating"}:
+                    if not it.subtitles or it.processing_status in {"uploaded", "queued", "processing", "analyzing", "subtitles", "subtitles_ready", "translating"}:
                         result.append((rec.code, idx, it.file_unique_id or it.file_id))
                         if len(result) >= limit:
                             return result

@@ -501,20 +501,20 @@ class _AsyncRuntime:
         meta_update: dict[str, Any] | None = None
         if float(item.duration_sec or 0.0) <= 0.0:
             await storage.update_media_processing_state(
-                bot, task.album_code, task.media_idx, status="analyzing", message="Анализ видео…"
+                bot, task.album_code, task.media_idx, status="processing", message="Обработка видео…"
             )
             media = await asyncio.to_thread(self.fetch_media_bytes, task.album_code, str(task.media_idx), download=False, thumb=False)
             if media is not None:
                 meta_update = await asyncio.to_thread(probe_video_metadata, media[0])
                 await storage.update_media_processing_state(
-                    bot, task.album_code, task.media_idx, status="analyzing", message="Метаданные готовы", meta=meta_update
+                    bot, task.album_code, task.media_idx, status="processing", message="Метаданные готовы", meta=meta_update
                 )
 
         prov = sub_svc.get_provider_status()
         persisted_tracks: list[dict[str, Any]] = []
         if prov.get("asr_configured") and not item.subtitles:
             await storage.update_media_processing_state(
-                bot, task.album_code, task.media_idx, status="subtitles", message="Распознавание речи…"
+                bot, task.album_code, task.media_idx, status="processing", message="Подготовка субтитров…"
             )
 
             async def _fetch_bytes() -> tuple[bytes, str] | None:
@@ -548,7 +548,7 @@ class _AsyncRuntime:
                         })
                         if prov.get("translate_configured"):
                             await storage.update_media_processing_state(
-                                bot, task.album_code, task.media_idx, status="translating", message="Перевод субтитров…", subtitles_add=persisted_tracks
+                                bot, task.album_code, task.media_idx, status="subtitles_ready", message="Субтитры готовы, выполняется перевод…", subtitles_add=persisted_tracks
                             )
                             for tgt_lang in self.media_pipeline.pretranslate_langs:
                                 if tgt_lang == (orig_tr.lang or "").lower():

@@ -2722,24 +2722,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       scroll-snap-align: none !important;
       scroll-snap-stop: normal !important;
       opacity: 0;
+      visibility: hidden;
       pointer-events: none;
-      transform: translate3d(100%, 0, 0);
-      will-change: transform;
+      transform: translate3d(0, 0, 0) scale(0.985);
+      will-change: transform, opacity;
       z-index: 0;
     }}
     #stageTrack .carousel-slide.is-active {{
       opacity: 1;
+      visibility: visible;
       pointer-events: auto;
-      transform: translate3d(0, 0, 0);
+      transform: translate3d(0, 0, 0) scale(1);
       z-index: 2;
     }}
     #stageTrack .carousel-slide.is-leaving {{
-      opacity: 1;
+      opacity: 0;
+      visibility: visible;
       pointer-events: none;
       z-index: 1;
     }}
     #stageTrack .carousel-slide.is-animating {{
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
     }}
 
     /* Полноэкранный режим альбома: изолированный вертикальный свайп внутри текущего альбома */
@@ -4171,7 +4174,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v54</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v55</div>
       </div>
     </section>
 
@@ -4717,6 +4720,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         {{ key: "👍", icon: "thumb-up", label: "Лайк" }},
         {{ key: "👎", icon: "thumb-down", label: "Дизлайк" }},
       ];
+
+      const fpDiag = window.__FP_DIAG__ = {{
+        reconnects: 0,
+        playerErrors: 0,
+        lastPlayerError: "",
+        seekErrors: 0,
+        repeatRequests: 0,
+        videoLoadMs: 0,
+        subtitleLoadMs: 0,
+        slideSwitchMs: 0,
+      }};
 
       const state = {{
         initData: "",
@@ -7330,9 +7344,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
         }}
 
+        let wasPlayingBeforeSeek = false;
         scrub.addEventListener("pointerdown", (e) => {{
           e.stopPropagation();
           seeking = true;
+          wasPlayingBeforeSeek = !v.paused && !v.ended;
           cancelHideControls();
           scrub.classList.add("is-scrubbing");
           try {{ scrub.setPointerCapture(e.pointerId); }} catch (_) {{}}
@@ -7351,13 +7367,35 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const r = ratioFromClientX(e.clientX);
           scrub.classList.remove("is-scrubbing");
           try {{ scrub.releasePointerCapture(e.pointerId); }} catch (_) {{}}
-          if (Number.isFinite(v.duration) && v.duration > 0) {{
-            try {{ v.currentTime = r * v.duration; }} catch (_) {{}}
+          const dur = effDuration();
+          if (Number.isFinite(dur) && dur > 0) {{
+            let targetSec = r * dur;
+            try {{
+              if (v.seekable && v.seekable.length > 0) {{
+                const sMin = v.seekable.start(0);
+                const sMax = v.seekable.end(v.seekable.length - 1);
+                if (Number.isFinite(sMin) && Number.isFinite(sMax) && sMax > sMin) {{
+                  targetSec = Math.max(sMin, Math.min(targetSec, sMax));
+                }}
+              }}
+              v.currentTime = targetSec;
+              if (v.dataset.mediaId) state.videoPositions.set(v.dataset.mediaId, targetSec);
+            }} catch (_) {{
+              fpDiag.seekErrors += 1;
+            }}
             updateScrubVisual(r);
             ctrl.updateSubtitleOverlay();
           }}
           seeking = false;
-          if (!v.paused && !v.ended) scheduleHideControls();
+          if (wasPlayingBeforeSeek) {{
+            if (v.paused && !v.ended) {{
+              const pr = v.play();
+              if (pr && typeof pr.catch === "function") pr.catch(() => {{}});
+            }}
+            scheduleHideControls();
+          }} else {{
+            if (!v.paused) {{ try {{ v.pause(); }} catch (_) {{}} }}
+          }}
         }};
         scrub.addEventListener("pointerup", finishScrub);
         scrub.addEventListener("pointercancel", finishScrub);
@@ -7399,40 +7437,48 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         let netRetryCount = 0;
         let netRetryTimer = null;
+        let loadStartTs = 0;
+        v.addEventListener("loadstart", () => {{ loadStartTs = performance.now(); }});
+        v.addEventListener("canplay", () => {{
+          if (loadStartTs > 0) {{
+            fpDiag.videoLoadMs = Math.round(performance.now() - loadStartTs);
+            loadStartTs = 0;
+          }}
+        }});
         const recoverVideoNetwork = () => {{
-          if (!v.dataset.loadedSrc || netRetryCount >= 2) return;
+          // Только при реальной фатальной ошибке сети (не на stalled и не во время перемотки!)
+          if (!v.dataset.loadedSrc || seeking || v.seeking || netRetryCount >= 2) return;
+          const mediaErr = v.error;
+          if (!mediaErr || mediaErr.code !== 2) return;
           netRetryCount += 1;
+          fpDiag.reconnects += 1;
+          fpDiag.playerErrors += 1;
+          fpDiag.lastPlayerError = mediaErr ? `MEDIA_ERR_${{mediaErr.code}}` : "NETWORK";
           const resumeT = Number.isFinite(v.currentTime) ? v.currentTime : 0;
           const wasPlaying = !v.paused && !v.ended;
-          ctrl.setStatusPill("Переподключение видео…");
           if (netRetryTimer) clearTimeout(netRetryTimer);
           netRetryTimer = setTimeout(() => {{
             netRetryTimer = null;
-            if (!v.dataset.loadedSrc) return;
+            if (!v.dataset.loadedSrc || seeking) return;
             try {{
               const baseUrl = v.dataset.videoUrl || v.dataset.loadedSrc;
               v.src = baseUrl;
               v.load();
               const onRec = () => {{
                 v.removeEventListener("loadedmetadata", onRec);
-                ctrl.setStatusPill("");
                 try {{ if (resumeT > 0.2 && Number.isFinite(v.duration)) v.currentTime = Math.min(resumeT, v.duration); }} catch (_) {{}}
                 if (wasPlaying) v.play().catch(() => {{}});
               }};
               v.addEventListener("loadedmetadata", onRec, {{ once: true }});
-            }} catch (_) {{ ctrl.setStatusPill(""); }}
-          }}, 900 * netRetryCount);
+            }} catch (_) {{}}
+          }}, 1400 * netRetryCount);
         }};
-        v.addEventListener("stalled", () => {{
-          if (!v.paused && v.readyState < 3) recoverVideoNetwork();
-        }});
         v.addEventListener("error", () => {{
-          if (v.dataset.loadedSrc) recoverVideoNetwork();
+          if (v.dataset.loadedSrc && v.error) recoverVideoNetwork();
         }});
         v.addEventListener("playing", () => {{
           netRetryCount = 0;
           if (netRetryTimer) {{ clearTimeout(netRetryTimer); netRetryTimer = null; }}
-          if (subStatusPill.textContent === "Переподключение видео…") ctrl.setStatusPill("");
         }});
         v.addEventListener("durationchange", () => {{
           if (Number.isFinite(v.duration) && v.duration > 0) {{
@@ -8250,24 +8296,28 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
       }}
 
+      let stageAnimTimer = null;
+      let stageAnimSeq = 0;
+
       function syncStageSlidesInstant(idx) {{
+        stageAnimSeq += 1;
+        if (stageAnimTimer) {{ clearTimeout(stageAnimTimer); stageAnimTimer = null; }}
         const st = $("stageTrack");
         if (!st) return;
         const slides = Array.from(st.querySelectorAll(".carousel-slide"));
         slides.forEach((sl, i) => {{
           sl.classList.remove("is-animating", "is-leaving");
+          sl.style.transform = "";
           if (i === idx) {{
             sl.classList.add("is-active");
-            sl.style.transform = "translate3d(0, 0, 0)";
           }} else {{
             sl.classList.remove("is-active");
-            sl.style.transform = i < idx ? "translate3d(0, -100%, 0)" : "translate3d(0, 100%, 0)";
           }}
         }});
       }}
 
-      let stageAnimTimer = null;
       function animateStageSlide(prevIdx, nextIdx, direction, axis = "x") {{
+        const t0 = performance.now();
         const st = $("stageTrack");
         if (!st) return;
         const slides = Array.from(st.querySelectorAll(".carousel-slide"));
@@ -8276,41 +8326,51 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           syncStageSlidesInstant(nextIdx);
           return;
         }}
+        const seq = ++stageAnimSeq;
         if (stageAnimTimer) {{
           clearTimeout(stageAnimTimer);
           stageAnimTimer = null;
         }}
-        const dir = direction >= 0 ? 1 : -1;
-        const tPos = (sign) => axis === "y"
-          ? `translate3d(0, ${{sign > 0 ? "100%" : "-100%"}}, 0)`
-          : `translate3d(${{sign > 0 ? "100%" : "-100%"}}, 0, 0)`;
+        // Мгновенно сбрасываем любые незавершённые переходы при быстром перелистывании
         slides.forEach((sl, i) => {{
           sl.classList.remove("is-animating", "is-leaving");
           if (i !== prevIdx && i !== nextIdx) {{
             sl.classList.remove("is-active");
-            sl.style.transform = i < nextIdx ? tPos(-1) : tPos(1);
+            sl.style.transform = "";
           }}
         }});
+        const dir = direction >= 0 ? 1 : -1;
+        const shiftIn = axis === "y"
+          ? `translate3d(0, ${{dir > 0 ? "18px" : "-18px"}}, 0) scale(0.99)`
+          : `translate3d(${{dir > 0 ? "18px" : "-18px"}}, 0, 0) scale(0.99)`;
+        const shiftOut = axis === "y"
+          ? `translate3d(0, ${{dir > 0 ? "-14px" : "14px"}}, 0) scale(0.985)`
+          : `translate3d(${{dir > 0 ? "-14px" : "14px"}}, 0, 0) scale(0.985)`;
+
         const outSlide = slides[prevIdx];
         const inSlide = slides[nextIdx];
-        outSlide.classList.add("is-leaving");
         outSlide.classList.remove("is-active");
-        outSlide.style.transform = "translate3d(0, 0, 0)";
+        outSlide.classList.add("is-leaving");
+        outSlide.style.transform = "translate3d(0, 0, 0) scale(1)";
 
         inSlide.classList.add("is-active");
-        inSlide.style.transform = dir > 0 ? tPos(1) : tPos(-1);
+        inSlide.style.transform = shiftIn;
         void inSlide.offsetWidth;
 
         outSlide.classList.add("is-animating");
         inSlide.classList.add("is-animating");
-        outSlide.style.transform = dir > 0 ? tPos(-1) : tPos(1);
-        inSlide.style.transform = "translate3d(0, 0, 0)";
+        outSlide.style.transform = shiftOut;
+        inSlide.style.transform = "translate3d(0, 0, 0) scale(1)";
 
         stageAnimTimer = setTimeout(() => {{
+          if (seq !== stageAnimSeq) return;
           stageAnimTimer = null;
           outSlide.classList.remove("is-leaving", "is-animating");
+          outSlide.style.transform = "";
           inSlide.classList.remove("is-animating");
-        }}, 310);
+          inSlide.style.transform = "";
+          fpDiag.slideSwitchMs = Math.round(performance.now() - t0);
+        }}, 215);
       }}
 
       function virtualizeAlbumVideos(activeIdx) {{
