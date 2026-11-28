@@ -557,7 +557,12 @@ class handler(BaseHTTPRequestHandler):
             return
 
         _RUNTIME.ensure_started()
-        self._send_html(render_miniapp_html("", _RUNTIME.bot_username))
+        init_code = (
+            query.get("tgWebAppStartParam", [""])[0]
+            or query.get("startapp", [""])[0]
+            or query.get("album", [""])[0]
+        ).strip()
+        self._send_html(render_miniapp_html(init_code, _RUNTIME.bot_username))
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)

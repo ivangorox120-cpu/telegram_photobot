@@ -1622,7 +1622,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v23</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v24</div>
       </div>
     </section>
   </main>
@@ -2106,7 +2106,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "") ->
         const hasPhoto = Number.isInteger(photoIdx) && photoIdx >= 0;
         if (BOT_USERNAME) {{
           const param = hasPhoto ? `${{albumCode}}_p${{photoIdx}}` : albumCode;
-          return `https://t.me/${{BOT_USERNAME}}?startapp=${{encodeURIComponent(param)}}`;
+          return `https://t.me/${{BOT_USERNAME}}?start=${{encodeURIComponent(param)}}`;
         }}
         return hasPhoto
           ? `${{window.location.origin}}/a/${{encodeURIComponent(albumCode)}}?photo=${{photoIdx}}`

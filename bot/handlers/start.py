@@ -25,7 +25,7 @@ def _signed_miniapp_url(message: Message, settings: Settings, start_code: str = 
     """Формирует URL Mini App с криптографически подписанным токеном текущего пользователя."""
     if not settings.public_base_url.startswith("https://"):
         return ""
-    base = f"{settings.public_base_url}/app"
+    base = f"{settings.public_base_url}/a/{quote(start_code, safe='')}" if start_code else f"{settings.public_base_url}/app"
     params: list[str] = []
     if message.from_user:
         user = TelegramWebAppUser(
