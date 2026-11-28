@@ -3494,7 +3494,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v40</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v41</div>
       </div>
     </section>
 
@@ -4429,6 +4429,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (!el) return;
           el.querySelectorAll("video").forEach((v) => {{
             try {{
+              if (v._fpCtrl && typeof v._fpCtrl.cleanup === "function") v._fpCtrl.cleanup();
               v.pause();
               v.removeAttribute("src");
               v.load();
@@ -4467,8 +4468,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           mode: getVideoEnhancePref(),
           gl: null,
           program: null,
+          buffer: null,
           texture: null,
+          locs: null,
           supported: false,
+          destroyed: false,
           maxTexSize: 2048,
           running: false,
           rafId: 0,
@@ -4479,19 +4483,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           targetW: 0,
           targetH: 0,
           lastFps: 0,
-          statusText: "Ожидание видео…",
-          engineText: "WebGL GPU (CAS + сглаживание артефактов)",
+          framesRendered: 0,
+          consecutiveErrors: 0,
+          lastError: "",
+          cachedCfg: null,
+          cfgDirty: true,
+          statusText: "Ожидание первого кадра видео…",
+          engineText: "Локальный WebGL GPU (CAS + подавление артефактов, без нейросети)",
         }};
 
         function initWebGL() {{
+          if (stateObj.destroyed) return false;
           if (stateObj.gl) return true;
           try {{
             const opts = {{ alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: false }};
             const gl = canvasEl.getContext("webgl2", opts) || canvasEl.getContext("webgl", opts);
             if (!gl) {{
               stateObj.supported = false;
-              stateObj.engineText = "WebGL недоступен (оригинал)";
-              stateObj.statusText = "Устройство не поддерживает WebGL — используется исходный плеер.";
+              stateObj.lastError = "Контекст WebGL недоступен в этом WebView/браузере.";
+              stateObj.engineText = "WebGL недоступен (исходный плеер)";
+              stateObj.statusText = stateObj.lastError;
+              console.warn("[FrankPhoto GPU]", stateObj.lastError);
               return false;
             }}
             const vsSrc = "attribute vec2 a_pos; varying vec2 v_uv; void main() {{ v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }}";
@@ -4515,30 +4527,47 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               "  float diff = abs(luma(c) - luma(avg));",
               "  vec3 base = mix(c, avg, u_denoise * smoothstep(0.08, 0.01, diff));",
               "  vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);",
-              "  vec3 weight = -sqrt(amp) * mix(0.06, 0.22, u_sharp);",
+              "  vec3 weight = -sqrt(amp) * mix(0.08, 0.24, u_sharp);",
               "  vec3 outColor = (base + (n + s + w + e) * weight) / (1.0 + 4.0 * weight);",
               "  gl_FragColor = vec4(clamp(outColor, 0.0, 1.0), 1.0);",
               "}}"
             ].join(" ");
 
-            const compile = (type, srcText) => {{
+            const compile = (type, srcText, label) => {{
               const sh = gl.createShader(type);
               gl.shaderSource(sh, srcText);
               gl.compileShader(sh);
               if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {{
+                const log = gl.getShaderInfoLog(sh) || "unknown shader error";
+                console.warn("[FrankPhoto GPU] Shader compile failed:", label, log);
+                stateObj.lastError = `Ошибка компиляции шейдера (${{label}}): ${{log.slice(0, 120)}}`;
                 gl.deleteShader(sh);
                 return null;
               }}
               return sh;
             }};
-            const vs = compile(gl.VERTEX_SHADER, vsSrc);
-            const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
-            if (!vs || !fs) return false;
+            const vs = compile(gl.VERTEX_SHADER, vsSrc, "VS");
+            const fs = compile(gl.FRAGMENT_SHADER, fsSrc, "FS");
+            if (!vs || !fs) {{
+              stateObj.supported = false;
+              stateObj.statusText = stateObj.lastError || "Ошибка инициализации GPU-шейдера.";
+              return false;
+            }}
             const prog = gl.createProgram();
             gl.attachShader(prog, vs);
             gl.attachShader(prog, fs);
             gl.linkProgram(prog);
-            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+            gl.deleteShader(vs);
+            gl.deleteShader(fs);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {{
+              const log = gl.getProgramInfoLog(prog) || "link error";
+              console.warn("[FrankPhoto GPU] Program link failed:", log);
+              stateObj.lastError = `Ошибка линковки GPU-программы: ${{log.slice(0, 120)}}`;
+              stateObj.supported = false;
+              stateObj.statusText = stateObj.lastError;
+              gl.deleteProgram(prog);
+              return false;
+            }}
 
             const buf = gl.createBuffer();
             gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -4556,45 +4585,69 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
             stateObj.gl = gl;
             stateObj.program = prog;
+            stateObj.buffer = buf;
             stateObj.texture = tex;
+            stateObj.locs = {{
+              uTex: gl.getUniformLocation(prog, "u_tex"),
+              uTexel: gl.getUniformLocation(prog, "u_texel"),
+              uSharp: gl.getUniformLocation(prog, "u_sharp"),
+              uDenoise: gl.getUniformLocation(prog, "u_denoise"),
+            }};
             stateObj.maxTexSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
             stateObj.supported = true;
+            stateObj.lastError = "";
+            stateObj.cfgDirty = true;
             return true;
-          }} catch (_) {{
+          }} catch (err) {{
             stateObj.supported = false;
-            stateObj.engineText = "WebGL недоступен (оригинал)";
+            stateObj.lastError = `Ошибка WebGL: ${{(err && err.message) || err}}`;
+            stateObj.engineText = "WebGL недоступен (исходный плеер)";
+            stateObj.statusText = stateObj.lastError;
+            console.warn("[FrankPhoto GPU] initWebGL exception:", err);
             return false;
           }}
         }}
 
-        function computeTargetDims() {{
+        function computeTargetDims(forceRecompute = false) {{
           const sw = Number(videoEl.videoWidth || 0);
           const sh = Number(videoEl.videoHeight || 0);
+          if (!forceRecompute && !stateObj.cfgDirty && stateObj.cachedCfg && sw === stateObj.srcW && sh === stateObj.srcH) {{
+            return stateObj.cachedCfg;
+          }}
           stateObj.srcW = sw;
           stateObj.srcH = sh;
-          if (!sw || !sh) return {{ active: false, tw: 0, th: 0, sharp: 0, denoise: 0, badge: "" }};
+          stateObj.cfgDirty = false;
+          if (!sw || !sh) {{
+            stateObj.cachedCfg = {{ active: false, tw: 0, th: 0, sharp: 0, denoise: 0, badge: "" }};
+            return stateObj.cachedCfg;
+          }}
           if (stateObj.mode === "off") {{
             stateObj.targetW = sw;
             stateObj.targetH = sh;
-            stateObj.statusText = "Обработка выключена (исходное видео).";
-            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+            stateObj.statusText = "Обработка выключена (показывается исходное видео).";
+            stateObj.cachedCfg = {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+            return stateObj.cachedCfg;
           }}
           if (sw >= 3840 || sh >= 2160) {{
             stateObj.targetW = sw;
             stateObj.targetH = sh;
             stateObj.statusText = "Видео уже в 4K — повторное масштабирование не требуется.";
-            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "4K" }};
+            stateObj.cachedCfg = {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "4K" }};
+            return stateObj.cachedCfg;
           }}
           if (!stateObj.supported) {{
             stateObj.targetW = sw;
             stateObj.targetH = sh;
-            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+            stateObj.statusText = stateObj.lastError || "WebGL недоступен на этом устройстве — показывается исходное видео.";
+            stateObj.cachedCfg = {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+            return stateObj.cachedCfg;
           }}
           if (stateObj.adaptiveTier >= 3) {{
             stateObj.targetW = sw;
             stateObj.targetH = sh;
-            stateObj.statusText = "Обработка приостановлена из-за высокой нагрузки на устройство.";
-            return {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+            stateObj.statusText = `GPU-обработка приостановлена из-за падения FPS (${{stateObj.lastFps || "<20"}} FPS). Используется исходное видео.`;
+            stateObj.cachedCfg = {{ active: false, tw: sw, th: sh, sharp: 0, denoise: 0, badge: "" }};
+            return stateObj.cachedCfg;
           }}
 
           const isMobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || "");
@@ -4604,37 +4657,49 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const maxCap = Math.min(3840, stateObj.maxTexSize);
 
           let maxLongSide = 1920;
-          let sharp = 0.55;
+          let sharp = 0.56;
           let denoise = 0.22;
+          let limitReason = "";
           if (stateObj.mode === "max") {{
             maxLongSide = Math.min(3840, maxCap);
-            sharp = 0.78;
-            denoise = 0.28;
+            sharp = 0.80;
+            denoise = 0.26;
+            if (maxCap < 3840) limitReason = `лимит GPU MAX_TEXTURE_SIZE=${{stateObj.maxTexSize}}`;
           }} else if (stateObj.mode === "performance") {{
             maxLongSide = Math.min(1920, maxCap);
-            sharp = 0.38;
+            sharp = 0.40;
             denoise = 0.14;
+            limitReason = "режим «Производительность» (до 1080p)";
           }} else {{
-            // Автоматический режим: адаптируется под GPU, RAM и экран устройства
             const capable4K = !isMobile || (memGb >= 6 && cores >= 6 && stateObj.maxTexSize >= 4096);
             maxLongSide = capable4K ? Math.min(3840, maxCap) : Math.min(2560, maxCap);
-            if (isMobile && memGb <= 3) maxLongSide = Math.min(1920, maxCap);
-            sharp = 0.56;
+            if (isMobile && memGb <= 3) {{
+              maxLongSide = Math.min(1920, maxCap);
+              limitReason = "ограничено до 1080p под объём RAM устройства";
+            }} else if (!capable4K) {{
+              limitReason = "ограничено до 2.5K для плавности на мобильном GPU (выберите «Максимальное качество» для 4K)";
+            }}
+            sharp = 0.58;
             denoise = 0.22;
           }}
 
           if (stateObj.adaptiveTier === 1) {{
             maxLongSide = Math.min(maxLongSide, 1920);
             sharp *= 0.85;
+            limitReason = `снижено из-за нагрузки GPU (${{stateObj.lastFps || "<20"}} FPS)`;
           }} else if (stateObj.adaptiveTier === 2) {{
             maxLongSide = Math.min(maxLongSide, 1280);
             sharp *= 0.65;
             denoise = 0.08;
+            limitReason = `лёгкий режим из-за нагрузки GPU (${{stateObj.lastFps || "<20"}} FPS)`;
           }}
 
           const srcLong = Math.max(sw, sh);
-          // Разумный предел локального апскейла (до 2.5x–3x от исходника, не выше maxLongSide)
-          const desiredLong = Math.min(maxLongSide, Math.max(srcLong, Math.round(srcLong * (stateObj.mode === "max" ? 3.0 : (isMobile ? 1.8 * Math.min(1.5, dpr) : 2.5)))));
+          let desiredLong = maxLongSide;
+          if (stateObj.mode !== "max") {{
+            const mult = isMobile ? Math.max(2.0, 1.8 * Math.min(1.5, dpr)) : 2.5;
+            desiredLong = Math.min(maxLongSide, Math.max(srcLong, Math.round(srcLong * mult)));
+          }}
           const scale = desiredLong / srcLong;
           const tw = Math.max(sw, Math.min(maxCap, Math.round(sw * scale)));
           const th = Math.max(sh, Math.min(maxCap, Math.round(sh * scale)));
@@ -4643,10 +4708,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
           const longOut = Math.max(tw, th);
           const badge = longOut >= 3200 ? "4K GPU" : (longOut >= 1900 ? "HD+ GPU" : "GPU");
-          stateObj.statusText = stateObj.adaptiveTier > 0
-            ? `Адаптивное снижение нагрузки: ${{tw}}×${{th}}`
-            : `Локальная GPU-обработка активна: ${{sw}}×${{sh}} → ${{tw}}×${{th}}`;
-          return {{ active: true, tw, th, sharp, denoise, badge }};
+          if (stateObj.framesRendered > 0) {{
+            stateObj.statusText = limitReason
+              ? `Активно (${{sw}}×${{sh}} → ${{tw}}×${{th}}): ${{limitReason}}.`
+              : `Локальный GPU-апскейл активен: ${{sw}}×${{sh}} → ${{tw}}×${{th}} (обработано кадров: ${{stateObj.framesRendered}}).`;
+          }} else {{
+            stateObj.statusText = `Готово к запуску (${{sw}}×${{sh}} → ${{tw}}×${{th}}). Запустите видео для обработки кадров.`;
+          }}
+          stateObj.cachedCfg = {{ active: true, tw, th, sharp, denoise, badge }};
+          return stateObj.cachedCfg;
         }}
 
         function hideCanvas() {{
@@ -4659,19 +4729,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         let windowStart = performance.now();
         let drawTimeSum = 0;
 
-        function renderFrame() {{
-          if (!stateObj.running) return;
-          if (videoEl.paused || videoEl.ended || videoEl.readyState < 2) {{
-            stateObj.running = false;
-            return;
-          }}
+        function drawOneFrame() {{
+          if (stateObj.destroyed || !stateObj.gl || videoEl.readyState < 2) return false;
           const cfg = computeTargetDims();
-          if (!cfg.active || !stateObj.gl) {{
+          if (!cfg.active) {{
             hideCanvas();
-            stateObj.running = false;
-            return;
+            return false;
           }}
-          const t0 = performance.now();
           const gl = stateObj.gl;
           if (canvasEl.width !== cfg.tw || canvasEl.height !== cfg.th) {{
             canvasEl.width = cfg.tw;
@@ -4683,45 +4747,90 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, stateObj.texture);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoEl);
-            gl.uniform1i(gl.getUniformLocation(stateObj.program, "u_tex"), 0);
-            gl.uniform2f(gl.getUniformLocation(stateObj.program, "u_texel"), 1.0 / Math.max(1, stateObj.srcW), 1.0 / Math.max(1, stateObj.srcH));
-            gl.uniform1f(gl.getUniformLocation(stateObj.program, "u_sharp"), cfg.sharp);
-            gl.uniform1f(gl.getUniformLocation(stateObj.program, "u_denoise"), cfg.denoise);
+            gl.uniform1i(stateObj.locs.uTex, 0);
+            gl.uniform2f(stateObj.locs.uTexel, 1.0 / Math.max(1, stateObj.srcW), 1.0 / Math.max(1, stateObj.srcH));
+            gl.uniform1f(stateObj.locs.uSharp, cfg.sharp);
+            gl.uniform1f(stateObj.locs.uDenoise, cfg.denoise);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            if (stateObj.framesRendered === 0) {{
+              const glErr = gl.getError();
+              if (glErr && glErr !== gl.NO_ERROR) {{
+                throw new Error(`WebGL error code 0x${{glErr.toString(16)}}`);
+              }}
+            }}
+            stateObj.framesRendered += 1;
+            stateObj.consecutiveErrors = 0;
+            stateObj.lastError = "";
+            if (stateObj.framesRendered === 1) {{
+              stateObj.cfgDirty = true;
+              computeTargetDims(true);
+            }}
             canvasEl.classList.add("active");
             videoEl.parentElement && videoEl.parentElement.classList.add("is-enhanced");
             if (badgeEl && cfg.badge) {{
               badgeEl.textContent = cfg.badge;
               badgeEl.classList.add("visible");
             }}
-          }} catch (_) {{
-            stateObj.supported = false;
-            hideCanvas();
+            return true;
+          }} catch (err) {{
+            stateObj.consecutiveErrors += 1;
+            const msg = (err && err.message) ? err.message : String(err);
+            console.warn("[FrankPhoto GPU] Frame draw error:", msg);
+            if (stateObj.consecutiveErrors >= 3) {{
+              stateObj.supported = false;
+              stateObj.lastError = `Ошибка GPU-рендера кадров (${{msg.slice(0, 90)}}). Переключено на исходное видео.`;
+              stateObj.statusText = stateObj.lastError;
+              hideCanvas();
+              stop();
+              if (activeSettingsCtrl && activeSettingsCtrl.video === videoEl) renderVideoSettingsSheet();
+            }}
+            return false;
+          }}
+        }}
+
+        function renderFrame() {{
+          if (!stateObj.running || stateObj.destroyed) return;
+          if (videoEl.paused || videoEl.ended) {{
             stateObj.running = false;
             return;
           }}
-
-          const dt = performance.now() - t0;
-          frameCount++;
-          drawTimeSum += dt;
-          const elapsed = performance.now() - windowStart;
-          if (elapsed >= 2000) {{
-            const fps = (frameCount * 1000) / elapsed;
-            const avgDraw = drawTimeSum / Math.max(1, frameCount);
-            stateObj.lastFps = Math.round(fps);
-            if ((fps < 20 || avgDraw > 28) && stateObj.adaptiveTier < 3) {{
-              stateObj.adaptiveTier += 1;
-              if (activeSettingsCtrl && activeSettingsCtrl.video === videoEl) renderVideoSettingsSheet();
+          // Если видео только запускается и первый кадр ещё декодируется — ждём следующий тик вместо навсегда остановить цикл
+          if (videoEl.readyState < 2) {{
+            scheduleNext();
+            return;
+          }}
+          const t0 = performance.now();
+          const ok = drawOneFrame();
+          if (!ok && !stateObj.supported) {{
+            stateObj.running = false;
+            return;
+          }}
+          if (ok) {{
+            const dt = performance.now() - t0;
+            frameCount++;
+            drawTimeSum += dt;
+            const elapsed = performance.now() - windowStart;
+            if (elapsed >= 2000) {{
+              const fps = (frameCount * 1000) / elapsed;
+              const avgDraw = drawTimeSum / Math.max(1, frameCount);
+              stateObj.lastFps = Math.round(fps);
+              if ((fps < 18 || avgDraw > 32) && stateObj.adaptiveTier < 3) {{
+                stateObj.adaptiveTier += 1;
+                stateObj.cfgDirty = true;
+                computeTargetDims(true);
+                console.warn("[FrankPhoto GPU] Adaptive step down to tier", stateObj.adaptiveTier, "FPS:", stateObj.lastFps, "avgDrawMs:", Math.round(avgDraw));
+                if (activeSettingsCtrl && activeSettingsCtrl.video === videoEl) renderVideoSettingsSheet();
+              }}
+              frameCount = 0;
+              drawTimeSum = 0;
+              windowStart = performance.now();
             }}
-            frameCount = 0;
-            drawTimeSum = 0;
-            windowStart = performance.now();
           }}
           scheduleNext();
         }}
 
         function scheduleNext() {{
-          if (!stateObj.running) return;
+          if (!stateObj.running || stateObj.destroyed) return;
           if (typeof videoEl.requestVideoFrameCallback === "function") {{
             stateObj.vfcId = videoEl.requestVideoFrameCallback(() => renderFrame());
           }} else {{
@@ -4730,9 +4839,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
 
         function start() {{
+          if (stateObj.destroyed) return;
           if (stateObj.mode === "off") {{ hideCanvas(); return; }}
           if (!initWebGL()) {{ hideCanvas(); return; }}
-          const cfg = computeTargetDims();
+          const cfg = computeTargetDims(true);
           if (!cfg.active) {{ hideCanvas(); return; }}
           if (stateObj.running) return;
           stateObj.running = true;
@@ -4751,20 +4861,59 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
         }}
 
+        function destroy() {{
+          if (stateObj.destroyed) return;
+          stateObj.destroyed = true;
+          stop();
+          hideCanvas();
+          const gl = stateObj.gl;
+          if (gl) {{
+            try {{
+              if (stateObj.texture) gl.deleteTexture(stateObj.texture);
+              if (stateObj.buffer) gl.deleteBuffer(stateObj.buffer);
+              if (stateObj.program) gl.deleteProgram(stateObj.program);
+              const loseExt = gl.getExtension("WEBGL_lose_context");
+              if (loseExt) loseExt.loseContext();
+            }} catch (_) {{}}
+          }}
+          stateObj.gl = null;
+          stateObj.program = null;
+          stateObj.buffer = null;
+          stateObj.texture = null;
+          stateObj.locs = null;
+        }}
+
         canvasEl.addEventListener("webglcontextlost", (e) => {{
           e.preventDefault();
           stop();
           hideCanvas();
           stateObj.supported = false;
-          stateObj.statusText = "Контекст GPU сброшен — используется исходный плеер.";
+          stateObj.lastError = "Контекст GPU был сброшен системой — используется исходный плеер.";
+          stateObj.statusText = stateObj.lastError;
+          console.warn("[FrankPhoto GPU] webglcontextlost");
         }});
 
         videoEl.addEventListener("play", () => start());
+        videoEl.addEventListener("playing", () => start());
+        videoEl.addEventListener("canplay", () => {{
+          if (!videoEl.paused && !videoEl.ended) start();
+        }});
+        videoEl.addEventListener("loadeddata", () => {{
+          stateObj.cfgDirty = true;
+          computeTargetDims(true);
+          if (!videoEl.paused && !videoEl.ended) start();
+        }});
         videoEl.addEventListener("pause", () => stop());
         videoEl.addEventListener("ended", () => stop());
+        videoEl.addEventListener("seeked", () => {{
+          if (stateObj.mode !== "off" && initWebGL() && videoEl.readyState >= 2) {{
+            drawOneFrame();
+          }}
+        }});
         videoEl.addEventListener("loadedmetadata", () => {{
-          computeTargetDims();
-          if (!videoEl.paused) start();
+          stateObj.cfgDirty = true;
+          computeTargetDims(true);
+          if (!videoEl.paused && !videoEl.ended) start();
         }});
 
         return {{
@@ -4773,29 +4922,41 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             if (!VIDEO_ENHANCE_MODES.includes(nextMode)) return;
             stateObj.mode = nextMode;
             stateObj.adaptiveTier = 0;
+            stateObj.consecutiveErrors = 0;
+            stateObj.cfgDirty = true;
             setVideoEnhancePref(nextMode);
             if (nextMode === "off") {{
               stop();
               hideCanvas();
+              computeTargetDims(true);
             }} else {{
-              computeTargetDims();
-              if (!videoEl.paused && !videoEl.ended) start();
+              if (initWebGL()) {{
+                computeTargetDims(true);
+                if (!videoEl.paused && !videoEl.ended) start();
+                else if (videoEl.readyState >= 2) drawOneFrame();
+              }}
             }}
           }},
+          destroy,
           getSummary() {{
             if (stateObj.mode === "off") return "Выкл";
+            if (stateObj.lastError) return "Ошибка GPU";
             if (stateObj.srcW >= 3840 || stateObj.srcH >= 2160) return "Уже 4K";
             if (stateObj.targetW >= 3200 || stateObj.targetH >= 2000) return `${{enhanceModeLabel(stateObj.mode)}} · 4K`;
             return enhanceModeLabel(stateObj.mode);
           }},
           getInfo() {{
-            computeTargetDims();
+            if (stateObj.mode !== "off" && !stateObj.gl && !stateObj.lastError) initWebGL();
+            computeTargetDims(true);
             return {{
               mode: stateObj.mode,
               supported: stateObj.supported,
               src: stateObj.srcW && stateObj.srcH ? `${{stateObj.srcW}}×${{stateObj.srcH}}` : "определяется…",
               target: stateObj.targetW && stateObj.targetH ? `${{stateObj.targetW}}×${{stateObj.targetH}}` : "—",
               fps: stateObj.lastFps,
+              framesRendered: stateObj.framesRendered,
+              lastError: stateObj.lastError,
+              maxTexSize: stateObj.maxTexSize,
               statusText: stateObj.statusText,
               engineText: stateObj.engineText,
             }};
@@ -4819,16 +4980,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         {{ code: "it", name: "Italiano" }},
         {{ code: "pl", name: "Polski" }},
       ];
-
       function getVideoSpeedPref() {{
         try {{
-          const v = Number(localStorage.getItem("fp_video_speed"));
+          const v = Number(localStorage.getItem("fp_video_speed") || "1");
           return VIDEO_SPEEDS.includes(v) ? v : 1;
         }} catch (_) {{ return 1; }}
       }}
       function setVideoSpeedPref(rate) {{
         try {{ localStorage.setItem("fp_video_speed", String(rate)); }} catch (_) {{}}
       }}
+
       function getSubStylePref() {{
         const def = {{ size: "md", bg: "black", opacity: 0.72 }};
         try {{
@@ -4988,8 +5149,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             card.appendChild(row);
             const note = document.createElement("div");
             note.className = "yt-sheet-note";
-            note.textContent = "Это видео загружено в одном оригинальном качестве. Дополнительные варианты разрешения не созданы.";
+            note.textContent = "Исходный файл в Telegram хранится в одном разрешении. Чтобы включить локальное GPU-улучшение до 4K в реальном времени, откройте пункт ниже.";
             card.appendChild(note);
+            const enhJump = document.createElement("button");
+            enhJump.type = "button";
+            enhJump.className = "yt-sheet-row";
+            enhJump.innerHTML = `<span>Улучшение качества (4K GPU)</span><span class="yt-sheet-row-sub">${{escapeHtml(ctrl.enhancer ? ctrl.enhancer.getSummary() : "Выкл")}} ${{iconSvg("arrow-right", "ic")}}</span>`;
+            enhJump.addEventListener("click", () => {{ activeSettingsView = "enhance"; renderVideoSettingsSheet(); }});
+            card.appendChild(enhJump);
             return;
           }}
           const options = [{{ label: "auto", text: `Автоматическое (${{variants[0].label}})` }}].concat(
@@ -5032,8 +5199,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             card.appendChild(btn);
           }});
           const statBox = document.createElement("div");
-          statBox.className = `yt-sheet-note ${{info.mode !== "off" && info.supported ? "ok" : ""}}`;
-          statBox.innerHTML = `<div><b>Исходник:</b> ${{escapeHtml(info.src)}} · <b>Обработка:</b> ${{escapeHtml(info.target)}}${{info.fps ? ` · ${{info.fps}} FPS` : ""}}</div><div style="margin-top:4px;">${{escapeHtml(info.statusText)}}</div><div style="margin-top:4px;opacity:0.8;">Локальная GPU-обработка (${{escapeHtml(info.engineText)}}). Видео не отправляется в облако, звук не изменяется.</div>`;
+          statBox.className = `yt-sheet-note ${{info.lastError ? "err" : (info.mode !== "off" && info.supported && info.framesRendered > 0 ? "ok" : "")}}`;
+          statBox.innerHTML = `<div><b>Исходник:</b> ${{escapeHtml(info.src)}} · <b>Кадр GPU:</b> ${{escapeHtml(info.target)}}${{info.fps ? ` · ${{info.fps}} FPS` : ""}}</div><div style="margin-top:4px;">${{escapeHtml(info.statusText)}}</div><div style="margin-top:4px;opacity:0.8;">${{escapeHtml(info.engineText)}} (лимит текстуры GPU: ${{info.maxTexSize}}px). Видео не отправляется в облако, звук не изменяется.</div>`;
           card.appendChild(statBox);
           return;
         }}
@@ -5131,8 +5298,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             card.appendChild(genBtn);
           }} else {{
             const provNote = document.createElement("div");
-            provNote.className = "yt-sheet-note";
-            provNote.textContent = "Для автораспознавания речи из видео подключите свой бесплатный сервис из папки subtitle_service/ (FRANKPHOTO_SUBTITLE_SERVICE_URL) или загрузите файл .vtt/.srt выше.";
+            provNote.className = "yt-sheet-note warn";
+            const asrErr = (prov && prov.asr_error) ? ` (${{prov.asr_error}})` : "";
+            provNote.textContent = `Автораспознавание речи сейчас недоступно${{asrErr}}. Подключите faster-whisper / FRANKPHOTO_SUBTITLE_SERVICE_URL / OPENAI_API_KEY в Render или загрузите .vtt/.srt выше.`;
             card.appendChild(provNote);
           }}
           if (ctrl.subStatusMessage) {{
@@ -5140,6 +5308,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             stNote.className = `yt-sheet-note ${{ctrl.subJobStatus === "error" ? "err" : (ctrl.subJobStatus === "provider_unconfigured" ? "warn" : "ok")}}`;
             stNote.textContent = ctrl.subStatusMessage;
             card.appendChild(stNote);
+          }}
+          if (ctrl.subJobStatus === "error") {{
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = "yt-sheet-row";
+            retryBtn.innerHTML = `<span>Повторить перевод субтитров</span><span class="yt-sheet-row-sub">${{iconSvg("arrow-right", "ic")}}</span>`;
+            retryBtn.addEventListener("click", () => {{
+              ctrl.requestSubtitles(prefs.showMode === "original" ? "original" : "translate");
+              renderVideoSettingsSheet();
+            }});
+            card.appendChild(retryBtn);
           }}
           return;
         }}
@@ -5683,7 +5862,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (activeSettingsCtrl === this) renderVideoSettingsSheet();
             }}
           }},
-          async handleJobState(job, silentAuto = false) {{
+          cleanup() {{
+            if (pollTimer) {{ clearTimeout(pollTimer); pollTimer = null; }}
+            try {{ enhancer.destroy(); }} catch (_) {{}}
+          }},
+          async handleJobState(job, silentAuto = false, pollRetry = 0) {{
             this.subJobStatus = job.status || "";
             this.subStatusMessage = job.message || "";
             if (job.original_track_id) this.originalTrackId = job.original_track_id;
@@ -5695,8 +5878,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 pollTimer = null;
                 try {{
                   const res = await apiFetch(`/api/subtitles/jobs/${{encodeURIComponent(job.job_id)}}?code=${{encodeURIComponent(albumCode)}}&idx=${{mediaIndex}}`);
-                  if (res && res.job) await this.handleJobState(res.job, silentAuto);
-                }} catch (_) {{}}
+                  if (res && res.job) {{
+                    await this.handleJobState(res.job, silentAuto, 0);
+                  }} else {{
+                    throw new Error("Сервер не вернул статус задачи субтитров.");
+                  }}
+                }} catch (err) {{
+                  const msg = (err && err.message) ? err.message : "Сетевая ошибка опроса субтитров";
+                  console.warn("[FrankPhoto Subtitles] poll error:", msg);
+                  const isMissing = /job_not_found|404/i.test(msg);
+                  if (!isMissing && pollRetry < 3) {{
+                    await this.handleJobState(job, silentAuto, pollRetry + 1);
+                    return;
+                  }}
+                  this.subJobStatus = "error";
+                  this.subStatusMessage = isMissing
+                    ? "Задача обработки субтитров прервана (сервер перезапустился). Нажмите «Повторить»."
+                    : `Ошибка получения статуса субтитров: ${{msg}}`;
+                  this.setStatusPill("");
+                  this.syncSettingsBadge();
+                  if (activeSettingsCtrl === this) renderVideoSettingsSheet();
+                }}
               }}, 2000);
             }} else if (job.status === "ready") {{
               this.setStatusPill("");

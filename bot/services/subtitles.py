@@ -262,6 +262,7 @@ class SubtitleService:
         self.local_whisper_model = local_whisper_model.strip() or "tiny"
         self._whisper_lock = threading.Lock()
         self._whisper_model_instance: Any = None
+        self._local_whisper_error: str = ""
         self._no_speech_keys: set[str] = set()
         self.openai_api_key = openai_api_key.strip()
         self.openai_base_url = (openai_base_url.strip() or "https://api.openai.com/v1").rstrip("/")
@@ -312,6 +313,7 @@ class SubtitleService:
             "translate_configured": bool(translate_provider),
             "asr_provider": asr_provider,
             "translate_provider": translate_provider,
+            "asr_error": self._local_whisper_error if not asr_provider else "",
             "builtin_translate": translate_provider == "frankphoto_builtin",
             "upload_supported": True,
             "text_only": True,
@@ -321,10 +323,16 @@ class SubtitleService:
 
     def _is_local_whisper_available(self) -> bool:
         if not self.local_whisper_enabled:
+            self._local_whisper_error = "Локальный faster-whisper отключён настройкой LOCAL_WHISPER_ENABLED=0."
             return False
         try:
-            return importlib.util.find_spec("faster_whisper") is not None
-        except Exception:
+            if importlib.util.find_spec("faster_whisper") is None:
+                self._local_whisper_error = "Модуль faster-whisper не установлен в окружении сервера."
+                return False
+            self._local_whisper_error = ""
+            return True
+        except Exception as exc:
+            self._local_whisper_error = f"Ошибка проверки faster-whisper: {exc}"
             return False
 
     def _no_speech_path(self, mkey: str) -> Path:
@@ -612,8 +620,9 @@ class SubtitleService:
                 status="provider_unconfigured",
                 code="asr_not_configured",
                 message=(
-                    "У этого видео нет встроенных субтитров, а сервис распознавания речи не подключён. "
-                    "Добавьте OPENAI_API_KEY в переменные окружения сервера (Render), чтобы включить автосубтитры и ИИ-перевод."
+                    "У этого видео нет встроенных субтитров, а распознавание речи на сервере сейчас недоступно"
+                    + (f" ({status_info.get('asr_error')})" if status_info.get("asr_error") else "")
+                    + ". Установите faster-whisper или укажите FRANKPHOTO_SUBTITLE_SERVICE_URL / OPENAI_API_KEY / HF_API_TOKEN в Render, либо загрузите файл .vtt/.srt."
                 ),
             )
             self._jobs[job.job_id] = job
@@ -655,7 +664,27 @@ class SubtitleService:
             try:
                 cur_orig = orig
                 if cur_orig is None:
-                    job.message = "Загрузка аудиодорожки для распознавания речи…"
+                    # Если параллельно уже идёт автораспознавание этого же видео, ждём его результат, чтобы не декодировать дважды
+                    for active_k, active_jid in list(self._active_by_key.items()):
+                        if active_jid != job.job_id and active_k.startswith(f"{mkey}:original:"):
+                            peer_task = self._tasks.get(active_jid)
+                            if peer_task and not peer_task.done():
+                                job.message = "Ожидание завершения распознавания речи…"
+                                job.updated_at = time.time()
+                                try:
+                                    await asyncio.shield(peer_task)
+                                except Exception:
+                                    pass
+                                cur_orig = self._find_original_track(mkey, src)
+                                break
+                if cur_orig is None and self._is_no_speech_cached(mkey):
+                    job.status = "no_speech"
+                    job.code = "no_speech"
+                    job.message = "В этом видео не обнаружена речь для субтитров."
+                    job.updated_at = time.time()
+                    return
+                if cur_orig is None:
+                    job.message = "Загрузка видео для извлечения речи…"
                     job.updated_at = time.time()
                     media_tuple = await fetch_media_coro_factory()
                     if not media_tuple:
@@ -1001,30 +1030,53 @@ class SubtitleService:
             cues.append(SubtitleCue(start=0.0, end=5.0, text=str(data["text"]).strip()))
         return format_vtt(cues), ("" if source_lang == "auto" else source_lang)
 
-    def _translate_single_gtx(self, text: str, source_lang: str, target_lang: str) -> str:
-        sl = source_lang if source_lang and source_lang != "auto" else "auto"
-        q = urllib.parse.quote(text)
-        url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl={sl}&tl={target_lang}&dt=t&q={q}"
-        req = urllib.request.Request(url, headers={"User-Agent": "FrankPhoto/36"})
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        if isinstance(data, list) and data and isinstance(data[0], list):
-            return "".join(str(part[0]) for part in data[0] if isinstance(part, list) and part and part[0] is not None)
-        raise RuntimeError("Некорректный ответ встроенного переводчика.")
+    @staticmethod
+    def _norm_gtx_lang(code: str) -> str:
+        c = (code or "").strip().lower()
+        if not c or c == "auto":
+            return "auto"
+        if c == "zh":
+            return "zh-CN"
+        return c
 
-    def _translate_single_mymemory(self, text: str, source_lang: str, target_lang: str) -> str:
-        sl = source_lang if source_lang and source_lang != "auto" else "en"
-        qs = urllib.parse.urlencode({"q": text, "langpair": f"{sl}|{target_lang}"})
+    def _translate_single_gtx(self, text: str, source_lang: str, target_lang: str) -> str:
+        sl = self._norm_gtx_lang(source_lang)
+        tl = self._norm_gtx_lang(target_lang)
+        qs = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": tl, "dt": "t"})
+        body = urllib.parse.urlencode({"q": text}).encode("utf-8")
         req = urllib.request.Request(
-            f"https://api.mymemory.translated.net/get?{qs}",
-            headers={"User-Agent": "FrankPhoto/36"},
+            f"https://translate.googleapis.com/translate_a/single?{qs}",
+            data=body,
+            method="POST",
+            headers={
+                "User-Agent": "FrankPhoto/41",
+                "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
+            },
         )
         with urllib.request.urlopen(req, timeout=25) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        tr = (data.get("responseData") or {}).get("translatedText")
-        if tr:
-            return str(tr)
-        raise RuntimeError("MyMemory не вернул перевод.")
+        if isinstance(data, list) and data and isinstance(data[0], list):
+            out = "".join(str(part[0]) for part in data[0] if isinstance(part, list) and part and part[0] is not None)
+            if out.strip():
+                return out
+        raise RuntimeError("Некорректный ответ встроенного переводчика (gtx).")
+
+    def _translate_single_mymemory(self, text: str, source_lang: str, target_lang: str) -> str:
+        sl = source_lang if source_lang and source_lang != "auto" else "en"
+        qs = urllib.parse.urlencode({"q": text[:480], "langpair": f"{sl}|{target_lang}"})
+        req = urllib.request.Request(
+            f"https://api.mymemory.translated.net/get?{qs}",
+            headers={"User-Agent": "FrankPhoto/41"},
+        )
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        status_code = int(data.get("responseStatus") or 0)
+        tr = str((data.get("responseData") or {}).get("translatedText") or "").strip()
+        if status_code and status_code != 200:
+            raise RuntimeError(f"MyMemory вернул статус {status_code}: {tr[:120]}")
+        if not tr or tr.upper().startswith("MYMEMORY WARNING"):
+            raise RuntimeError("Резервный переводчик (MyMemory) временно ограничил лимит запросов.")
+        return tr
 
     def _translate_batch_builtin(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
         """Встроенный бесплатный переводчик FrankPhoto (без платных API-ключей, только текст)."""
@@ -1045,19 +1097,24 @@ class SubtitleService:
                     parts = [p.strip() for p in re.split(r"\s*<<<\s*FP_SUB_SEP\s*>>>\s*", raw_tr)]
                     if len(parts) == len(items):
                         return parts
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("Пакетный перевод gtx не совпал, переход на построчный: %s", exc)
             res: list[str] = []
             for ln in items:
                 try:
                     res.append(self._translate_single_gtx(ln, source_lang, target_lang).strip())
-                except Exception:
-                    res.append(self._translate_single_mymemory(ln, source_lang, target_lang).strip())
+                except Exception as gtx_err:
+                    try:
+                        res.append(self._translate_single_mymemory(ln, source_lang, target_lang).strip())
+                    except Exception as mm_err:
+                        raise RuntimeError(
+                            f"Ошибка перевода субтитров: основной ({gtx_err}) и резервный ({mm_err}) сервисы недоступны."
+                        ) from mm_err
             return res
 
         for line in texts:
             clean = line.replace("\n", " ").strip()
-            if batch and (batch_len + len(clean) + len(sep) > 1600 or len(batch) >= 20):
+            if batch and (batch_len + len(clean) + len(sep) > 900 or len(batch) >= 12):
                 out.extend(_flush(batch))
                 batch = []
                 batch_len = 0
@@ -1084,23 +1141,50 @@ class SubtitleService:
             with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tf:
                 tf.write(media_bytes)
                 tmp_path = Path(tf.name)
+            model_dir = self.cache_dir / "whisper_models"
+            model_dir.mkdir(parents=True, exist_ok=True)
             with self._whisper_lock:
                 if self._whisper_model_instance is None:
-                    from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+                    try:
+                        from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+                    except Exception as exc:
+                        self._local_whisper_error = f"Не удалось импортировать faster-whisper: {exc}"
+                        raise RuntimeError(self._local_whisper_error) from exc
 
                     logger.info("Загрузка встроенной модели faster-whisper (%s, int8, cpu)…", self.local_whisper_model)
-                    self._whisper_model_instance = WhisperModel(
-                        self.local_whisper_model,
-                        device="cpu",
-                        compute_type="int8",
-                        cpu_threads=1,
-                    )
-                kwargs: dict[str, Any] = {"vad_filter": True, "beam_size": 1}
+                    try:
+                        self._whisper_model_instance = WhisperModel(
+                            self.local_whisper_model,
+                            device="cpu",
+                            compute_type="int8",
+                            cpu_threads=1,
+                            download_root=str(model_dir),
+                        )
+                    except Exception as exc:
+                        self._local_whisper_error = f"Не удалось загрузить модель Whisper ({self.local_whisper_model}): {exc}"
+                        raise RuntimeError(self._local_whisper_error) from exc
+
+                use_vad = importlib.util.find_spec("onnxruntime") is not None
+                kwargs: dict[str, Any] = {"vad_filter": use_vad, "beam_size": 1}
                 if source_lang and source_lang != "auto":
                     kwargs["language"] = source_lang
-                segments, info = self._whisper_model_instance.transcribe(str(tmp_path), **kwargs)
+                try:
+                    segments, info = self._whisper_model_instance.transcribe(str(tmp_path), **kwargs)
+                    seg_list = list(segments)
+                except Exception as first_exc:
+                    if use_vad:
+                        logger.warning("faster-whisper с VAD завершился ошибкой (%s), повтор без VAD…", first_exc)
+                        kwargs["vad_filter"] = False
+                        try:
+                            segments, info = self._whisper_model_instance.transcribe(str(tmp_path), **kwargs)
+                            seg_list = list(segments)
+                        except Exception as second_exc:
+                            raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {second_exc}") from second_exc
+                    else:
+                        raise RuntimeError(f"Ошибка распознавания речи (faster-whisper): {first_exc}") from first_exc
+
                 cues: list[SubtitleCue] = []
-                for seg in segments:
+                for seg in seg_list:
                     txt = (getattr(seg, "text", "") or "").strip()
                     if not txt:
                         continue

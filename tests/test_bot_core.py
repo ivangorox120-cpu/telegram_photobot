@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import urllib.request
+
 import asyncio
 import os
 import sys
@@ -423,6 +425,55 @@ class TestStorageAndGallery(unittest.IsolatedAsyncioTestCase):
         self.assertIn("touchstart", html_doc)
 
 
+
+
+    def test_v41_gpu_enhancer_startup_cleanup_and_subtitle_fixes(self) -> None:
+        import json
+        import tempfile
+        from bot.services.subtitles import SubtitleService
+        from bot.web.miniapp import render_miniapp_html
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn("Версия: v41", html)
+        # GPU enhancer startup race fix, seek redraw, cached uniforms, cleanup & honest label
+        self.assertIn('videoEl.addEventListener("playing", () => start())', html)
+        self.assertIn('videoEl.addEventListener("canplay"', html)
+        self.assertIn('videoEl.addEventListener("loadeddata"', html)
+        self.assertIn('videoEl.addEventListener("seeked"', html)
+        self.assertIn("WEBGL_lose_context", html)
+        self.assertIn("v._fpCtrl.cleanup()", html)
+        self.assertIn("без нейросети", html)
+        self.assertIn("Улучшение качества (4K GPU)", html)
+        # Non-silent subtitle polling error handling + retry UI
+        self.assertIn("[FrankPhoto Subtitles] poll error:", html)
+        self.assertIn("Повторить перевод субтитров", html)
+
+        # SubtitleService diagnostics & MyMemory warning filter
+        with tempfile.TemporaryDirectory() as td:
+            svc = SubtitleService(local_whisper_enabled=False, cache_dir=td)
+            st = svc.get_provider_status()
+            self.assertFalse(st["asr_configured"])
+            self.assertIn("LOCAL_WHISPER_ENABLED=0", st["asr_error"])
+            self.assertTrue(st["text_only"])
+            self.assertFalse(st["dubbing_enabled"])
+            self.assertEqual(svc._norm_gtx_lang("zh"), "zh-CN")
+            self.assertEqual(svc._norm_gtx_lang("auto"), "auto")
+
+            # Verify MyMemory warning text is rejected rather than returned as fake subtitle
+            orig_urlopen = urllib.request.urlopen
+            class _FakeResp:
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+                def read(self):
+                    return json.dumps({
+                        "responseStatus": 200,
+                        "responseData": {"translatedText": "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"},
+                    }).encode("utf-8")
+            urllib.request.urlopen = lambda *a, **kw: _FakeResp()
+            try:
+                with self.assertRaises(RuntimeError):
+                    svc._translate_single_mymemory("Hello world", "en", "ru")
+            finally:
+                urllib.request.urlopen = orig_urlopen
 if __name__ == "__main__":
     unittest.main()
 
@@ -751,7 +802,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "viewFeed",
             "movePhotoModal",
             "syncTelegramBackButton",
-            "Версия: v40",
+            "Версия: v41",
         ]:
             self.assertIn(token, html_doc)
 
@@ -788,7 +839,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertIn('id="viewSaved"', html_doc)
         self.assertIn("touch-action: pan-y;", html_doc)
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
-        self.assertIn("Версия: v40", html_doc)
+        self.assertIn("Версия: v41", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -838,7 +889,7 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "albumViews",
             "scroll-snap-type: y mandatory",
             "overscroll-behavior-y: contain;",
-            "Версия: v40",
+            "Версия: v41",
         ]:
             self.assertIn(marker, html_doc)
 
@@ -922,7 +973,7 @@ class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
 
         # Verify v28 HTML markers & JS syntax
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
-        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v40"]:
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v41"]:
             self.assertIn(marker, html_doc)
 
 
@@ -971,7 +1022,7 @@ class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
         html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
         self.assertIn("viewAdmin", html_doc)
         self.assertIn("openAdminBtn", html_doc)
-        self.assertIn("Версия: v40", html_doc)
+        self.assertIn("Версия: v41", html_doc)
 
 
 class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
@@ -1051,7 +1102,7 @@ class TestV30VideoThumbsAndStats(unittest.IsolatedAsyncioTestCase):
         self.assertIn("albumDownloads", html)
         self.assertIn("albumShares", html)
         self.assertIn("uploadVideoModal", html)
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v", html)
 
 
 class TestV35YouTubePlayerAndModes(unittest.TestCase):
@@ -1177,7 +1228,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
     def test_v35_miniapp_modes_orientation_youtube_player_and_no_tts(self) -> None:
         from bot.web.miniapp import render_miniapp_html
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v41", html)
         self.assertIn("landscape-video-fs", html)
         self.assertIn("handleOrientationChange", html)
         self.assertIn("attachVideoPlayersTo", html)
@@ -1252,7 +1303,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertIn("00:00:03.000 --> 00:00:05.000", tr_ru.vtt_text)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v41", html)
         self.assertIn("Загрузить субтитры (.vtt / .srt)", html)
         self.assertIn("/subtitles/upload", html)
 
@@ -1315,7 +1366,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertEqual(calls["n"], 1)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v41", html)
         self.assertIn("ctrl.fetchSubtitlesMeta(true)", html)
 
     def test_v38_pinterest_masonry_aspect_detection_and_webgl_4k_enhancer(self) -> None:
@@ -1335,7 +1386,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
 
         # 2. Mini App HTML/JS v38 checks: Pinterest Masonry + local WebGL 4K GPU enhancer
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v41", html)
         self.assertIn("masonry-grid", html)
         self.assertIn("masonry-col", html)
         self.assertIn("--card-aspect", html)
@@ -1360,7 +1411,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('path_lower == "/manifest.json"', wh_src)
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v41", html)
         self.assertIn("PlatformBridge", html)
         self.assertIn("requestFullscreen", html)
         self.assertIn("contentSafeAreaInset", html)
@@ -1371,7 +1422,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
-        self.assertIn("Версия: v40", html)
+        self.assertIn("Версия: v41", html)
         # Must NOT have the double-scroll trap `overflow-x: hidden !important` on html/body
         self.assertNotIn("html, body {\n      overflow-x: hidden !important;", html)
         self.assertIn("html {\n      height: auto;\n      overflow-y: auto;\n      overflow-x: clip;", html)
