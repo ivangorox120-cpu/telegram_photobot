@@ -215,7 +215,11 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "description": rec.description,
         "game": rec.game,
         "hashtags": list(rec.hashtags),
-        "author_name": rec.author_name or "Автор",
+        "author_name": (_p_card.effective_display_name() if (_p_card := (_RUNTIME.dp["storage"].get_cached_profile(rec.owner_id) if (_RUNTIME.dp and "storage" in _RUNTIME.dp) else None)) else (rec.author_name or "Автор")),
+        "author_photo_url": _p_card.effective_avatar_url() if _p_card else "",
+        "author_frame_id": _p_card.frame_id if _p_card else "",
+        "author_custom_frame_url": _p_card.effective_custom_frame_url() if _p_card else "",
+        "author_name_emoji": _p_card.name_emoji if _p_card else "",
         "count": len(rec.items) or rec.count,
         "cover_url": cover_url,
         "cover_type": cover_type,
@@ -608,6 +612,28 @@ class _AsyncRuntime:
 
         return self.run(_get(), timeout=20.0)
 
+    def fetch_profile_media_bytes(self, user_id: int, slot: str) -> tuple[bytes, str] | None:
+        _, _, bot, dp = self.ensure_started()
+        storage: TelegramChannelStorage = dp["storage"]
+        ref = self.run(storage.get_profile_media_ref(bot, user_id, slot), timeout=15.0)
+        if not ref:
+            return None
+        file_id, mime_type = ref
+        cached = self._media_bytes_cache.get(file_id)
+        if cached is not None:
+            self._media_bytes_cache.move_to_end(file_id)
+            return cached
+        raw = self.fetch_telegram_chunk_bytes(file_id)
+        if raw is None:
+            return None
+        self._media_bytes_cache[file_id] = (raw, mime_type)
+        self._media_bytes_cache.move_to_end(file_id)
+        while len(self._media_bytes_cache) > 24 or sum(len(v[0]) for v in self._media_bytes_cache.values()) > 48 * 1024 * 1024:
+            if len(self._media_bytes_cache) <= 1:
+                break
+            self._media_bytes_cache.popitem(last=False)
+        return raw, mime_type
+
     def fetch_telegram_chunk_bytes(self, file_id: str) -> bytes | None:
         """Скачивает один 16 МБ чанк из Telegram с LRU-кешем (макс. 4 чанка в RAM)."""
         if file_id in self._chunk_bytes_cache:
@@ -909,50 +935,18 @@ class handler(BaseHTTPRequestHandler):
                     thumb = query.get("thumb", ["0"])[0] == "1"
                     quality = query.get("quality", [""])[0].strip()
                     viewer = self._auth_user(required=False)
-                    # Быстрый путь для крупных чанкованных видео (> 18 МБ): потоковый HTTP 206 Range без загрузки всего видео в RAM
                     if not thumb and not quality:
                         meta_item = _RUNTIME.fetch_media_item_meta(parts[0], parts[1], download=download, thumb=False)
-                        if meta_item is not None and meta_item.chunk_file_ids and meta_item.file_size > 0:
-                            total_len = int(meta_item.file_size)
-                            mime_type = meta_item.mime_type or "video/mp4"
-                            ext = _mime_to_ext(mime_type)
-                            disp = f'attachment; filename="media.{ext}"' if download else f'inline; filename="media.{ext}"'
-                            range_header = self.headers.get("Range", "").strip()
-                            if range_header.startswith("bytes=") and not download:
-                                spec = range_header.removeprefix("bytes=").split(",")[0].strip()
-                                start_s, end_s = spec.split("-", 1)
-                                start = int(start_s) if start_s else 0
-                                # Ограничиваем один Range-ответ 4 МБ для быстрого старта и перемотки видео
-                                max_slice = 4 * 1024 * 1024
-                                req_end = int(end_s) if end_s else min(total_len - 1, start + max_slice - 1)
-                                start = max(0, min(start, total_len - 1))
-                                end = max(start, min(req_end, total_len - 1, start + max_slice - 1))
-                                chunk_slice = _RUNTIME.read_chunked_media_range(meta_item, start, end)
-                                actual_end = start + len(chunk_slice) - 1
-                                self.send_response(206)
-                                self.send_header("Content-Type", mime_type)
-                                self.send_header("Accept-Ranges", "bytes")
-                                self.send_header("Content-Range", f"bytes {start}-{actual_end}/{total_len}")
-                                self.send_header("Content-Length", str(len(chunk_slice)))
-                                self.send_header("Cache-Control", "public, max-age=86400")
-                                self.end_headers()
-                                self.wfile.write(chunk_slice)
-                                return
-                            # Полная потоковая отдача (скачивание или плеер без Range): пишем по 16 МБ чанкам
+                        if meta_item is not None and meta_item.file_size > 0:
                             self.send_response(200)
-                            self.send_header("Content-Type", mime_type)
+                            self.send_header("Content-Type", meta_item.mime_type or "video/mp4")
                             self.send_header("Accept-Ranges", "bytes")
-                            self.send_header("Content-Length", str(total_len))
+                            self.send_header("Content-Length", str(int(meta_item.file_size)))
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
                             self.send_header("Cache-Control", "public, max-age=86400")
-                            self.send_header("Content-Disposition", disp)
                             self.end_headers()
-                            for cfid in meta_item.chunk_file_ids:
-                                cbytes = _RUNTIME.fetch_telegram_chunk_bytes(cfid)
-                                if not cbytes:
-                                    break
-                                self.wfile.write(cbytes)
                             return
-
                     media = _RUNTIME.fetch_media_bytes(
                         parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
                     )
@@ -962,6 +956,8 @@ class handler(BaseHTTPRequestHandler):
                         self.send_header("Content-Type", mime_type)
                         self.send_header("Accept-Ranges", "bytes")
                         self.send_header("Content-Length", str(len(data)))
+                        self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
                         self.send_header("Cache-Control", "public, max-age=86400")
                         self.end_headers()
                         return
@@ -1086,7 +1082,9 @@ class handler(BaseHTTPRequestHandler):
                         self._send_json(400, {"ok": False, "error": "bad_author_id"})
                         return
                     viewer = self._auth_user(required=False)
-                    prof = _RUNTIME.run(storage.get_author_profile(bot, int(aid_str), viewer_id=viewer.id if viewer else None))
+                    off = int(query.get("offset", ["0"])[0] or "0")
+                    lim = int(query.get("limit", ["18"])[0] or "18")
+                    prof = _RUNTIME.run(storage.get_author_profile(bot, int(aid_str), viewer_id=viewer.id if viewer else None, offset=off, limit=lim))
                     self._send_json(
                         200,
                         {
@@ -1253,6 +1251,25 @@ class handler(BaseHTTPRequestHandler):
                         self.wfile.write(vtt_bytes)
                         return
 
+                if raw_path.startswith("/media/profile/"):
+                    p_parts = raw_path.removeprefix("/media/profile/").strip("/").split("/")
+                    if len(p_parts) != 2 or not p_parts[0].isdigit():
+                        self._send_json(400, {"ok": False, "error": "bad_profile_media_path"})
+                        return
+                    p_media = _RUNTIME.fetch_profile_media_bytes(int(p_parts[0]), p_parts[1])
+                    if p_media is None:
+                        self._send_json(404, {"ok": False, "error": "profile_media_not_found"})
+                        return
+                    p_data, p_mime = p_media
+                    self.send_response(200)
+                    self.send_header("Content-Type", p_mime)
+                    self.send_header("Content-Length", str(len(p_data)))
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Cache-Control", "public, max-age=86400")
+                    self.end_headers()
+                    self.wfile.write(p_data)
+                    return
+
                 if raw_path.startswith("/media/"):
                     parts = raw_path.removeprefix("/media/").split("/")
                     if len(parts) != 2:
@@ -1262,6 +1279,52 @@ class handler(BaseHTTPRequestHandler):
                     thumb = query.get("thumb", ["0"])[0] == "1"
                     quality = query.get("quality", [""])[0].strip()
                     viewer = self._auth_user(required=False)
+                    # Потоковый HTTP 206 Range для крупных чанкованных видео (> 18 МБ) без загрузки всего файла в RAM
+                    if not thumb and not quality:
+                        meta_item = _RUNTIME.fetch_media_item_meta(parts[0], parts[1], download=download, thumb=False)
+                        if meta_item is not None and meta_item.chunk_file_ids and meta_item.file_size > 0:
+                            total_len = int(meta_item.file_size)
+                            mime_type = meta_item.mime_type or "video/mp4"
+                            ext = _mime_to_ext(mime_type)
+                            disp = f'attachment; filename="media.{ext}"' if download else f'inline; filename="media.{ext}"'
+                            range_header = self.headers.get("Range", "").strip()
+                            if range_header.startswith("bytes=") and not download:
+                                spec = range_header.removeprefix("bytes=").split(",")[0].strip()
+                                start_s, end_s = spec.split("-", 1)
+                                start = int(start_s) if start_s else 0
+                                max_slice = 2 * 1024 * 1024
+                                req_end = int(end_s) if end_s else min(total_len - 1, start + max_slice - 1)
+                                start = max(0, min(start, total_len - 1))
+                                end = max(start, min(req_end, total_len - 1, start + max_slice - 1))
+                                chunk_slice = _RUNTIME.read_chunked_media_range(meta_item, start, end)
+                                actual_end = start + len(chunk_slice) - 1
+                                self.send_response(206)
+                                self.send_header("Content-Type", mime_type)
+                                self.send_header("Accept-Ranges", "bytes")
+                                self.send_header("Content-Range", f"bytes {start}-{actual_end}/{total_len}")
+                                self.send_header("Content-Length", str(len(chunk_slice)))
+                                self.send_header("Access-Control-Allow-Origin", "*")
+                                self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                                self.send_header("Cache-Control", "public, max-age=86400")
+                                self.end_headers()
+                                self.wfile.write(chunk_slice)
+                                return
+                            self.send_response(200)
+                            self.send_header("Content-Type", mime_type)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Length", str(total_len))
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                            self.send_header("Cache-Control", "public, max-age=86400")
+                            self.send_header("Content-Disposition", disp)
+                            self.end_headers()
+                            for cfid in meta_item.chunk_file_ids:
+                                cbytes = _RUNTIME.fetch_telegram_chunk_bytes(cfid)
+                                if not cbytes:
+                                    break
+                                self.wfile.write(cbytes)
+                            return
+
                     media = _RUNTIME.fetch_media_bytes(
                         parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
                     )
@@ -1301,6 +1364,8 @@ class handler(BaseHTTPRequestHandler):
                             self.send_header("Accept-Ranges", "bytes")
                             self.send_header("Content-Range", f"bytes {start}-{end}/{total_len}")
                             self.send_header("Content-Length", str(len(chunk)))
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
                             self.send_header("Cache-Control", "public, max-age=86400")
                             self.end_headers()
                             self.wfile.write(chunk)
@@ -1321,6 +1386,8 @@ class handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Length", str(total_len))
                     self.send_header("ETag", etag)
                     self.send_header("Cache-Control", "public, max-age=86400")
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
                     self.send_header("Content-Disposition", disp)
                     self.end_headers()
                     self.wfile.write(data)
@@ -1622,6 +1689,55 @@ class handler(BaseHTTPRequestHandler):
                     self._send_json(200, {"ok": True})
                     return
                 self._send_json(404, {"ok": False, "error": "admin_route_not_found"})
+                return
+
+            if path == "/api/profile/media":
+                content_type = self.headers.get("Content-Type", "")
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 12 * 1024 * 1024:
+                    raise ValidationError("Размер изображения профиля должен быть до 10 МБ.")
+                raw_body = self.rfile.read(length)
+                fields, files = _parse_multipart(content_type, raw_body)
+                slot = str(fields.get("slot", "")).strip()
+                if not files:
+                    raise ValidationError("Файл изображения не передан.")
+                _, fname, fdata, fmime = files[0]
+                saved_p = _RUNTIME.run(
+                    storage.upload_profile_media(bot, user.id, slot, fname, fdata, fmime),
+                    timeout=60.0,
+                )
+                self._send_json(200, {"ok": True, "user": saved_p.to_public_dict()})
+                return
+
+            if path.startswith("/api/profile/") and "/comments/" in path and path.endswith("/react"):
+                rest = path.removeprefix("/api/profile/").removesuffix("/react")
+                tid_s, cid = rest.split("/comments/", 1)
+                if not tid_s.strip("/").isdigit():
+                    raise ValidationError("Некорректный ID профиля.")
+                body = self._read_json_body()
+                updated_c = _RUNTIME.run(
+                    storage.toggle_profile_comment_reaction(bot, int(tid_s.strip("/")), cid.strip("/"), user.id, str(body.get("emoji", "")))
+                )
+                self._send_json(200, {"ok": True, "comment": updated_c})
+                return
+
+            if path.startswith("/api/profile/") and path.endswith("/comments"):
+                if _RUNTIME.run(storage.is_user_blocked(bot, user.id)):
+                    raise PermissionDeniedError("Ваш аккаунт заблокирован администратором.")
+                tid_s = path.removeprefix("/api/profile/").removesuffix("/comments").strip("/")
+                if not tid_s.isdigit():
+                    raise ValidationError("Некорректный ID профиля.")
+                body = self._read_json_body()
+                created_c = _RUNTIME.run(
+                    storage.add_profile_comment(
+                        bot,
+                        int(tid_s),
+                        profile,
+                        str(body.get("text", "")),
+                        reply_to_id=str(body.get("reply_to_id", "")),
+                    )
+                )
+                self._send_json(201, {"ok": True, "comment": created_c})
                 return
 
             if path == "/api/notifications/read":
@@ -1963,6 +2079,12 @@ class handler(BaseHTTPRequestHandler):
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
 
+            if path == "/api/profile":
+                body = self._read_json_body()
+                saved_p = _RUNTIME.run(storage.update_user_profile(bot, user.id, body))
+                self._send_json(200, {"ok": True, "user": saved_p.to_public_dict()})
+                return
+
             if path.startswith("/api/albums/"):
                 code = path.removeprefix("/api/albums/").strip("/")
                 body = self._read_json_body()
@@ -2006,6 +2128,15 @@ class handler(BaseHTTPRequestHandler):
             assert user is not None
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
+
+            if path.startswith("/api/profile/") and "/comments/" in path:
+                rest = path.removeprefix("/api/profile/")
+                tid_s, cid = rest.split("/comments/", 1)
+                if not tid_s.strip("/").isdigit():
+                    raise ValidationError("Некорректный ID профиля.")
+                deleted = _RUNTIME.run(storage.delete_profile_comment(bot, int(tid_s.strip("/")), cid.strip("/"), user.id))
+                self._send_json(200, {"ok": True, "deleted": deleted})
+                return
 
             if path.startswith("/api/albums/") and "/comments/" in path:
                 rest = path.removeprefix("/api/albums/")

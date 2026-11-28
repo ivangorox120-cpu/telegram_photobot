@@ -3429,6 +3429,323 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .fp-scrub.is-scrubbing .fp-scrub-tooltip {{
       opacity: 1;
     }}
+
+    /* ===== v50: Профили в стиле TikTok, рамки аватаров, кастомные эмодзи, обложки, ссылки и комментарии профиля ===== */
+    .fp-av-wrap {{
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border-radius: 999px;
+    }}
+    .fp-av-wrap .avatar {{
+      position: relative;
+      z-index: 1;
+      overflow: hidden;
+    }}
+    .fp-av-wrap .avatar img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }}
+    .fp-av-frame {{
+      position: absolute;
+      inset: -4px;
+      border-radius: 999px;
+      pointer-events: none;
+      z-index: 2;
+      box-sizing: border-box;
+    }}
+    .fp-av-frame.frame-neon_cyan {{
+      border: 2.5px solid #22d3ee;
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.72), inset 0 0 6px rgba(34, 211, 238, 0.35);
+    }}
+    .fp-av-frame.frame-gold_crown {{
+      border: 2.5px solid #fbbf24;
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
+    }}
+    .fp-av-frame.frame-fire_ring {{
+      border: 2.5px solid #f97316;
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.75);
+    }}
+    .fp-av-frame.frame-cyber_rgb {{
+      padding: 2.5px;
+      background: conic-gradient(#22d3ee, #a855f7, #ec4899, #f59e0b, #22d3ee);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+      animation: fpSpinFrame 6s linear infinite;
+    }}
+    .fp-av-frame.frame-crystal_ice {{
+      border: 2.5px solid #93c5fd;
+      box-shadow: 0 0 14px rgba(147, 197, 253, 0.75);
+    }}
+    .fp-av-frame.frame-sakura {{
+      border: 2.5px solid #f472b6;
+      box-shadow: 0 0 12px rgba(244, 114, 182, 0.7);
+    }}
+    .fp-av-frame-img {{
+      position: absolute;
+      inset: -6px;
+      width: calc(100% + 12px);
+      height: calc(100% + 12px);
+      object-fit: contain;
+      pointer-events: none;
+      z-index: 3;
+    }}
+    @keyframes fpSpinFrame {{
+      to {{ transform: rotate(360deg); }}
+    }}
+    @keyframes fpEmojiPulse {{
+      0%, 100% {{ transform: scale(1) rotate(0deg); }}
+      50% {{ transform: scale(1.12) rotate(4deg); }}
+    }}
+    .fp-cemoji {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      vertical-align: -0.18em;
+      width: 1.25em;
+      height: 1.25em;
+      margin: 0 2px;
+      flex-shrink: 0;
+    }}
+    .fp-cemoji.is-anim {{
+      animation: fpEmojiPulse 2.6s ease-in-out infinite;
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+      .fp-av-frame.frame-cyber_rgb, .fp-cemoji.is-anim {{ animation: none !important; }}
+    }}
+
+    /* Профиль-герой с обложкой, фоном, декоративными эмодзи и акцентом */
+    .prof-shell {{
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 12px;
+    }}
+    .prof-bg-layer {{
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      opacity: 0.24;
+      pointer-events: none;
+      z-index: 0;
+    }}
+    .prof-banner {{
+      position: relative;
+      height: 128px;
+      background: linear-gradient(135deg, #1b2234 0%, #14141c 55%, #241935 100%);
+      background-size: cover;
+      background-position: center 50%;
+      z-index: 1;
+    }}
+    .prof-banner::after {{
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(11, 11, 13, 0.78) 100%);
+    }}
+    .prof-deco-row {{
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      z-index: 2;
+      display: flex;
+      gap: 6px;
+      font-size: 17px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(11, 11, 14, 0.56);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }}
+    .prof-body {{
+      position: relative;
+      z-index: 2;
+      padding: 0 14px 14px;
+      margin-top: -36px;
+    }}
+    .prof-head-row {{
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+    }}
+    .prof-name-line {{
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text);
+    }}
+    .prof-handle {{
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }}
+    .prof-bio {{
+      margin-top: 8px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }}
+    .prof-stats-bar {{
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }}
+    .prof-stat-pill {{
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 6px;
+      text-align: center;
+    }}
+    .prof-stat-num {{
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--prof-accent, var(--text));
+    }}
+    .prof-stat-lbl {{
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }}
+    .prof-links-row {{
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }}
+    .prof-link-card {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+    }}
+    .prof-link-card:active {{ transform: scale(0.97); }}
+
+    /* Единая сетка публикаций в стиле TikTok */
+    .tiktok-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+    }}
+    @media (min-width: 640px) {{
+      .tiktok-grid {{ grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }}
+    }}
+    .tiktok-tile {{
+      position: relative;
+      aspect-ratio: 3 / 4;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }}
+    .tiktok-tile img,
+    .tiktok-tile video {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }}
+    .tiktok-tile-top {{
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(11, 11, 14, 0.72);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 600;
+      backdrop-filter: blur(4px);
+    }}
+    .tiktok-tile-views {{
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(11, 11, 14, 0.66);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+    }}
+
+    /* Модалка редактора профиля */
+    .pe-section {{
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }}
+    .pe-title {{
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }}
+    .pe-pills {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }}
+    .pe-swatch {{
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+    }}
+    .pe-swatch.active {{ border-color: #fff; transform: scale(1.1); }}
+    .pe-link-item {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }}
+    .pe-range-row {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }}
+    .pe-range-row input[type="range"] {{ flex: 1; }}
   </style>
 </head>
 <body>
@@ -3484,24 +3801,55 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
     </section>
 
-    <!-- Профиль другого автора -->
+    <!-- Профиль другого автора (TikTok-стиль + кастомизация + комментарии профиля) -->
     <section id="viewAuthor" class="view">
-      <div class="panel" style="margin-bottom:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-            <div id="authorViewAvatar" class="avatar" style="width:52px;height:52px;font-size:20px;">?</div>
-            <div style="min-width:0;">
-              <div id="authorViewName" style="font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</div>
-              <div id="authorViewStats" style="font-size:12.5px;color:var(--muted);margin-top:2px;"></div>
+      <div id="authorShell" class="prof-shell">
+        <div id="authorBgLayer" class="prof-bg-layer"></div>
+        <div id="authorBanner" class="prof-banner">
+          <div id="authorDecoRow" class="prof-deco-row" style="display:none;"></div>
+        </div>
+        <div class="prof-body">
+          <div class="prof-head-row">
+            <div id="authorAvWrap" class="fp-av-wrap">
+              <div id="authorViewAvatar" class="avatar" style="width:72px;height:72px;font-size:26px;border:3px solid var(--surface);">?</div>
             </div>
+            <button id="authorFollowBtn" class="btn primary" type="button">{ic_user_plus} Подписаться</button>
           </div>
-          <button id="authorFollowBtn" class="btn primary" type="button">{ic_user_plus} Подписаться</button>
+          <div id="authorViewName" class="prof-name-line">—</div>
+          <div id="authorViewHandle" class="prof-handle"></div>
+          <div id="authorViewBio" class="prof-bio" style="display:none;"></div>
+          <div id="authorViewLinks" class="prof-links-row" style="display:none;"></div>
+          <div id="authorViewStats" class="prof-stats-bar"></div>
         </div>
       </div>
-      <div id="authorPostsGrid" class="grid"></div>
-      <div id="authorPostsEmpty" class="empty" style="display:none;">
-        {ic_empty}
-        <div>У этого автора пока нет публичных публикаций.</div>
+      <div class="seg-row" style="margin-bottom:10px;">
+        <button id="authorTabPosts" class="seg-btn active" type="button">Публикации</button>
+        <button id="authorTabComments" class="seg-btn" type="button">Комментарии профиля</button>
+      </div>
+      <div id="authorPostsPane">
+        <div id="authorPostsGrid" class="tiktok-grid"></div>
+        <div style="text-align:center;margin-top:12px;">
+          <button id="authorLoadMoreBtn" class="btn" type="button" style="display:none;">Показать ещё</button>
+        </div>
+        <div id="authorPostsEmpty" class="empty" style="display:none;">
+          {ic_empty}
+          <div>У этого автора пока нет публичных публикаций.</div>
+        </div>
+      </div>
+      <div id="authorCommentsPane" class="comments-box" style="display:none;margin-top:0;">
+        <h3 id="authorCommentsHeading" class="comments-title">Комментарии профиля</h3>
+        <div id="authorCommentsDisabledNote" style="display:none;font-size:13px;color:var(--muted);padding:6px 0;">Владелец отключил комментарии в профиле.</div>
+        <form id="authorCommentForm" class="comment-form">
+          <div id="authorReplyBanner" class="reply-banner">
+            <span id="authorReplyText"></span>
+            <button id="authorCancelReplyBtn" type="button" class="link-btn">Отмена</button>
+          </div>
+          <div class="comment-input-row">
+            <input id="authorCommentInput" class="input" type="text" maxlength="500" placeholder="Написать комментарий в профиль…" />
+            <button class="btn primary" type="submit">Отправить</button>
+          </div>
+        </form>
+        <div id="authorCommentsList"></div>
       </div>
     </section>
 
@@ -3656,27 +4004,70 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
     </section>
 
-    <!-- 5. Профиль и настройки -->
+    <!-- 5. Профиль и настройки (TikTok-стиль + полный редактор + комментарии профиля) -->
     <section id="viewProfile" class="view">
-      <div class="panel">
-        <div style="display:flex;align-items:center;gap:14px;">
-          <div id="profileAvatar" class="avatar" style="width:56px;height:56px;font-size:22px;">?</div>
-          <div>
-            <div id="profileName" style="font-size:18px;font-weight:600;">—</div>
-            <div id="profileUsername" style="font-size:13px;color:var(--muted);"></div>
-            <div id="profileId" style="font-size:12px;color:var(--muted);margin-top:2px;"></div>
-          </div>
+      <div id="myProfileShell" class="prof-shell">
+        <div id="myProfileBgLayer" class="prof-bg-layer"></div>
+        <div id="myProfileBanner" class="prof-banner">
+          <div id="myProfileDecoRow" class="prof-deco-row" style="display:none;"></div>
         </div>
-        <div id="profileStats" style="font-size:14px;color:var(--muted);"></div>
-        <button id="tgLoginBtn" class="btn primary" type="button" style="display:none;">{ic_profile} Войти / зарегистрироваться через Telegram</button>
+        <div class="prof-body">
+          <div class="prof-head-row">
+            <div id="profileAvWrap" class="fp-av-wrap">
+              <div id="profileAvatar" class="avatar" style="width:74px;height:74px;font-size:26px;border:3px solid var(--surface);">?</div>
+            </div>
+            <button id="openProfileEditorBtn" class="btn primary" type="button" style="display:none;">{ic_edit} Редактировать профиль</button>
+          </div>
+          <div id="profileName" class="prof-name-line">—</div>
+          <div id="profileUsername" class="prof-handle"></div>
+          <div id="profileId" style="font-size:11.5px;color:var(--muted);margin-top:2px;"></div>
+          <div id="profileBio" class="prof-bio" style="display:none;"></div>
+          <div id="profileLinks" class="prof-links-row" style="display:none;"></div>
+          <div id="profileStats" style="font-size:13px;color:var(--muted);margin-top:8px;"></div>
+          <div id="myProfileStatsBar" class="prof-stats-bar" style="display:none;"></div>
+          <button id="tgLoginBtn" class="btn primary" type="button" style="display:none;margin-top:10px;">{ic_profile} Войти / зарегистрироваться через Telegram</button>
+        </div>
+      </div>
 
-        <div class="setting-row">
+      <div class="seg-row" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px;">
+        <button id="myProfTabPosts" class="seg-btn active" type="button">Публикации</button>
+        <button id="myProfTabComments" class="seg-btn" type="button">Комментарии</button>
+        <button id="myProfTabSettings" class="seg-btn" type="button">Настройки</button>
+      </div>
+
+      <div id="myProfPostsPane">
+        <div id="myProfileGrid" class="tiktok-grid"></div>
+        <div style="text-align:center;margin-top:12px;">
+          <button id="myProfLoadMoreBtn" class="btn" type="button" style="display:none;">Показать ещё</button>
+        </div>
+        <div id="myProfilePostsEmpty" class="empty" style="display:none;">
+          {ic_empty}
+          <div>У вас пока нет публикаций. Нажмите «Загрузить» внизу.</div>
+        </div>
+      </div>
+
+      <div id="myProfCommentsPane" class="comments-box" style="display:none;margin-top:0;">
+        <h3 id="myProfCommentsHeading" class="comments-title">Комментарии профиля</h3>
+        <form id="myProfCommentForm" class="comment-form">
+          <div id="myProfReplyBanner" class="reply-banner">
+            <span id="myProfReplyText"></span>
+            <button id="myProfCancelReplyBtn" type="button" class="link-btn">Отмена</button>
+          </div>
+          <div class="comment-input-row">
+            <input id="myProfCommentInput" class="input" type="text" maxlength="500" placeholder="Написать комментарий в свой профиль…" />
+            <button class="btn primary" type="submit">Отправить</button>
+          </div>
+        </form>
+        <div id="myProfCommentsList"></div>
+      </div>
+
+      <div id="myProfSettingsPane" class="panel" style="display:none;">
+        <div class="setting-row" style="border-top:none;padding-top:0;">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
             {ic_bell} Уведомления
           </span>
           <button id="notifToggleBtn" class="btn" type="button">Включены</button>
         </div>
-
         <div class="setting-row">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
             {ic_settings} Тема оформления
@@ -3693,7 +4084,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v49</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v50</div>
       </div>
     </section>
 
@@ -3828,6 +4219,117 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <button id="uploadVideoCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
       </div>
       <video id="uploadVideoPlayer" controls playsinline style="width:100%;max-height:62dvh;border-radius:12px;background:#000;display:block;"></video>
+    </div>
+  </div>
+
+  <!-- Полноценный редактор профиля FrankPhoto v50 -->
+  <div id="profileEditorModal" class="modal-backdrop" style="z-index:180;">
+    <div class="modal-card" style="max-width:460px;max-height:88dvh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin:0;font-size:17px;">Редактор профиля</h3>
+        <button id="peCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
+      </div>
+
+      <!-- Живое превью -->
+      <div id="pePreviewShell" class="prof-shell" style="margin-bottom:0;">
+        <div id="pePrevBg" class="prof-bg-layer"></div>
+        <div id="pePrevBanner" class="prof-banner" style="height:86px;">
+          <div id="pePrevDeco" class="prof-deco-row" style="display:none;"></div>
+        </div>
+        <div class="prof-body" style="margin-top:-28px;padding:0 12px 10px;">
+          <div id="pePrevAvWrap" class="fp-av-wrap">
+            <div id="pePrevAvatar" class="avatar" style="width:56px;height:56px;font-size:20px;border:2px solid var(--surface);">?</div>
+          </div>
+          <div id="pePrevName" class="prof-name-line" style="font-size:15.5px;margin-top:6px;">Имя</div>
+          <div id="pePrevHandle" class="prof-handle" style="font-size:12px;"></div>
+          <div id="pePrevBio" class="prof-bio" style="font-size:12px;margin-top:4px;"></div>
+          <div id="pePrevLinks" class="prof-links-row" style="margin-top:6px;"></div>
+        </div>
+      </div>
+
+      <!-- 1. Основное -->
+      <div class="pe-section">
+        <div class="pe-title">Основная информация</div>
+        <input id="peDisplayName" class="input" type="text" maxlength="60" placeholder="Имя профиля" />
+        <input id="peUsername" class="input" type="text" maxlength="25" placeholder="@уникальный_username (латиница, цифры, _)" />
+        <textarea id="peBio" class="textarea" maxlength="400" placeholder="О себе (поддерживает переносы, **жирный**, *курсив*, :spark: и ссылки)"></textarea>
+        <label class="toggle-row">
+          <span>Разрешить комментарии в профиле</span>
+          <input id="peCommentsEnabled" type="checkbox" checked />
+        </label>
+      </div>
+
+      <!-- 2. Аватар и рамка -->
+      <div class="pe-section">
+        <div class="pe-title">Аватар и рамка</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="peAvatarFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <button id="peUploadAvatarBtn" class="mini-btn" type="button">{ic_upload} Загрузить аватар</button>
+          <button id="peResetAvatarBtn" class="mini-btn" type="button">Сбросить</button>
+          <input id="peCustomFrameFile" type="file" accept="image/png,image/webp,image/gif" hidden />
+          <button id="peUploadFrameBtn" class="mini-btn" type="button">{ic_upload} Своя рамка (PNG)</button>
+        </div>
+        <div class="pe-range-row"><span>Позиция X</span><input id="peAvPosX" type="range" min="0" max="100" value="50" /></div>
+        <div class="pe-range-row"><span>Позиция Y</span><input id="peAvPosY" type="range" min="0" max="100" value="50" /></div>
+        <div class="pe-range-row"><span>Масштаб</span><input id="peAvZoom" type="range" min="100" max="250" value="100" /></div>
+        <div id="peFramesRow" class="pe-pills"></div>
+      </div>
+
+      <!-- 3. Обложка, фон и цветовая тема -->
+      <div class="pe-section">
+        <div class="pe-title">Обложка, фон и тема профиля</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="peBannerFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <button id="peUploadBannerBtn" class="mini-btn" type="button">{ic_upload} Загрузить обложку</button>
+          <button id="peClearBannerBtn" class="mini-btn" type="button">Убрать обложку</button>
+          <input id="peBgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <button id="peUploadBgBtn" class="mini-btn" type="button">{ic_upload} Загрузить фон</button>
+          <button id="peClearBgBtn" class="mini-btn" type="button">Убрать фон</button>
+        </div>
+        <div class="pe-range-row"><span>Смещение обложки</span><input id="peBannerPosY" type="range" min="0" max="100" value="50" /></div>
+        <div style="font-size:12px;color:var(--muted);">Пресеты обложки:</div>
+        <div id="peBannerPresets" class="pe-pills"></div>
+        <div style="font-size:12px;color:var(--muted);">Пресеты фона:</div>
+        <div id="peBgPresets" class="pe-pills"></div>
+        <div style="font-size:12px;color:var(--muted);">Акцентный цвет:</div>
+        <div id="peThemeSwatches" class="pe-pills"></div>
+      </div>
+
+      <!-- 4. Кастомные эмодзи -->
+      <div class="pe-section">
+        <div class="pe-title">Кастомный эмодзи у имени</div>
+        <div id="peNameEmojiRow" class="pe-pills"></div>
+        <div class="pe-title" style="margin-top:4px;">Декоративные эмодзи профиля (до 6)</div>
+        <div id="peDecoEmojiRow" class="pe-pills"></div>
+      </div>
+
+      <!-- 5. Ссылки профиля -->
+      <div class="pe-section">
+        <div class="pe-title">Ссылки профиля (до 8)</div>
+        <div id="peLinksList" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input id="peNewLinkTitle" class="input" type="text" maxlength="40" placeholder="Название (YouTube, TG…)" />
+          <select id="peNewLinkIcon" class="input">
+            <option value="telegram">Telegram</option>
+            <option value="youtube">YouTube</option>
+            <option value="discord">Discord</option>
+            <option value="tiktok">TikTok</option>
+            <option value="instagram">Instagram</option>
+            <option value="github">GitHub</option>
+            <option value="vk">VK</option>
+            <option value="globe">Сайт</option>
+          </select>
+        </div>
+        <div class="comment-input-row">
+          <input id="peNewLinkUrl" class="input" type="url" maxlength="300" placeholder="https://..." />
+          <button id="peAddLinkBtn" class="btn" type="button">Добавить</button>
+        </div>
+      </div>
+
+      <div class="actions-row" style="justify-content:flex-end;margin-top:6px;">
+        <button id="peCancelBtn" class="btn" type="button">Отмена</button>
+        <button id="peSaveBtn" class="btn primary" type="button">Сохранить профиль</button>
+      </div>
     </div>
   </div>
 
@@ -4161,6 +4663,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         previousTab: "feed",
         currentView: "feed",
         albumCache: new Map(),
+        profileCache: new Map(),
+        videoPositions: new Map(),
+        uploadAborted: false,
+        uploadActiveXhr: null,
+        authorPostsOffset: 0,
+        authorHasMore: false,
+        authorProfileData: null,
+        myProfileData: null,
+        myPostsOffset: 0,
+        myHasMore: false,
+        profileReplyToId: "",
+        authorReplyToId: "",
         movePhotoIdx: -1,
         uploadFiles: [],
         coverIndex: 0,
@@ -4418,7 +4932,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (name === "feed" && state.feedScrollY > 0) {{
           requestAnimationFrame(() => window.scrollTo(0, state.feedScrollY));
         }}
-        if (name === "profile" && state.user) {{ loadAuthorAnalytics(); }}
+        if (name === "profile" && state.user) {{ loadMyRichProfile(false, false); loadAuthorAnalytics(); }}
         syncTelegramBackButton();
       }}
 
@@ -4515,7 +5029,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </div>
         `;
         card.querySelector(".card-title").textContent = item.title || (item.count > 1 ? "Альбом" : "Фотография");
-        card.querySelector(".card-author").textContent = item.author_name || "Автор";
+        card.querySelector(".card-author").innerHTML = `${{escapeHtml(item.author_name || "Автор")}}${{renderCustomEmojiHtml(item.author_name_emoji || "")}}`;
 
         const coverEl = card.querySelector(".card-cover");
         const imgEl = card.querySelector(".card-cover img");
@@ -4794,8 +5308,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function getVideoEnhancePref() {{
         try {{
           const m = localStorage.getItem("fp_video_enhance_mode");
-          return VIDEO_ENHANCE_MODES.includes(m) ? m : "auto";
-        }} catch (_) {{ return "auto"; }}
+          return VIDEO_ENHANCE_MODES.includes(m) ? m : "off";
+        }} catch (_) {{ return "off"; }}
       }}
       function setVideoEnhancePref(mode) {{
         try {{ localStorage.setItem("fp_video_enhance_mode", mode); }} catch (_) {{}}
@@ -6087,7 +6601,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         wrap.dataset.slideIdx = String(idx);
 
         const v = document.createElement("video");
-        v.src = item.url;
+        v.crossOrigin = "anonymous";
+        v.dataset.videoUrl = item.url || "";
+        v.dataset.mediaId = getMediaStableId(item, idx);
+        v.dataset.loadedSrc = "";
         if (item.thumb_url) v.poster = item.thumb_url;
         v.controls = false;
         v.removeAttribute("controls");
@@ -6096,7 +6613,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         v.playsInline = true;
         v.setAttribute("playsinline", "");
         v.setAttribute("webkit-playsinline", "");
-        v.preload = "auto";
+        v.preload = "none";
         v.muted = getVideoMutedPref();
         v.volume = 1.0;
         v.playbackRate = getVideoSpeedPref();
@@ -6743,8 +7260,54 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (!nextMuted && v.paused) startPlayback(true);
         }});
 
+        let netRetryCount = 0;
+        let netRetryTimer = null;
+        const recoverVideoNetwork = () => {{
+          if (!v.dataset.loadedSrc || netRetryCount >= 2) return;
+          netRetryCount += 1;
+          const resumeT = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+          const wasPlaying = !v.paused && !v.ended;
+          ctrl.setStatusPill("Переподключение видео…");
+          if (netRetryTimer) clearTimeout(netRetryTimer);
+          netRetryTimer = setTimeout(() => {{
+            netRetryTimer = null;
+            if (!v.dataset.loadedSrc) return;
+            try {{
+              const baseUrl = v.dataset.videoUrl || v.dataset.loadedSrc;
+              v.src = baseUrl;
+              v.load();
+              const onRec = () => {{
+                v.removeEventListener("loadedmetadata", onRec);
+                ctrl.setStatusPill("");
+                try {{ if (resumeT > 0.2 && Number.isFinite(v.duration)) v.currentTime = Math.min(resumeT, v.duration); }} catch (_) {{}}
+                if (wasPlaying) v.play().catch(() => {{}});
+              }};
+              v.addEventListener("loadedmetadata", onRec, {{ once: true }});
+            }} catch (_) {{ ctrl.setStatusPill(""); }}
+          }}, 900 * netRetryCount);
+        }};
+        v.addEventListener("stalled", () => {{
+          if (!v.paused && v.readyState < 3) recoverVideoNetwork();
+        }});
+        v.addEventListener("error", () => {{
+          if (v.dataset.loadedSrc) recoverVideoNetwork();
+        }});
+        v.addEventListener("playing", () => {{
+          netRetryCount = 0;
+          if (netRetryTimer) {{ clearTimeout(netRetryTimer); netRetryTimer = null; }}
+          if (subStatusPill.textContent === "Переподключение видео…") ctrl.setStatusPill("");
+        }});
+        v.addEventListener("durationchange", () => {{
+          if (Number.isFinite(v.duration) && v.duration > 0) {{
+            timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          }}
+        }});
         v.addEventListener("loadedmetadata", () => {{
           v.playbackRate = getVideoSpeedPref();
+          const savedPos = state.videoPositions.get(v.dataset.mediaId || "");
+          if (savedPos && savedPos > 0.5 && Number.isFinite(v.duration) && savedPos < v.duration - 0.5 && v.currentTime < 0.3) {{
+            try {{ v.currentTime = savedPos; }} catch (_) {{}}
+          }}
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
           if (Number.isFinite(v.duration) && v.duration > 0) updateScrubVisual(v.currentTime / v.duration);
           if (v.audioTracks && typeof v.audioTracks.length === "number" && v.audioTracks.length === 0) {{
@@ -6759,6 +7322,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             updateScrubVisual(v.currentTime / v.duration);
           }}
           timeEl.textContent = `${{formatVideoTime(v.currentTime)}} / ${{formatVideoTime(v.duration)}}`;
+          if (v.dataset.mediaId && Number.isFinite(v.currentTime) && v.currentTime > 0.3) {{
+            state.videoPositions.set(v.dataset.mediaId, v.currentTime);
+          }}
           ctrl.updateSubtitleOverlay();
           if (!checkedNoAudio && !v.muted && v.currentTime > 0.55) {{
             checkedNoAudio = true;
@@ -6980,21 +7546,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (state.currentView !== "author") state.previousTab = state.currentView || "feed";
         switchView("author", "Автор");
         try {{
-          const res = await apiFetch(`/api/authors/${{encodeURIComponent(authorId)}}`);
-          const a = res.author;
-          $("headerTitle").textContent = a.display_name || "Автор";
-          $("authorViewName").textContent = a.display_name || "Автор";
-          setAvatar($("authorViewAvatar"), a.display_name, a.photo_url);
-          $("authorViewStats").textContent = `Подписчики: ${{a.followers_count || 0}} · Публикации: ${{a.posts_count || 0}} · Просмотры: ${{a.total_views || 0}}`;
-          const fBtn = $("authorFollowBtn");
-          if (state.user && state.user.id === a.id) {{
-            fBtn.style.display = "none";
-          }} else {{
-            fBtn.style.display = "inline-flex";
-            fBtn.classList.toggle("primary", !a.is_following);
-            fBtn.innerHTML = a.is_following ? `${{iconSvg("check", "ic ic-sm")}} Вы подписаны` : `${{iconSvg("user-plus", "ic ic-sm")}} Подписаться`;
-          }}
-          renderCards($("authorPostsGrid"), $("authorPostsEmpty"), a.posts || [], false);
+          await loadAuthorProfilePage(authorId, false, false);
         }} catch (err) {{
           showToast(err.message);
         }}
@@ -7241,6 +7793,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("lightboxNext").style.display = "none";
 
           updateActiveSlideUI(state.currentPhotoIdx);
+          virtualizeAlbumVideos(state.currentPhotoIdx);
           requestAnimationFrame(() => {{
             if (stageTrack.clientHeight) stageTrack.scrollTop = state.currentPhotoIdx * stageTrack.clientHeight;
             if (lbTrack.clientHeight) lbTrack.scrollTop = state.currentPhotoIdx * lbTrack.clientHeight;
@@ -7613,6 +8166,44 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}, 310);
       }}
 
+      function virtualizeAlbumVideos(activeIdx) {{
+        document.querySelectorAll("#stageTrack video, #lightboxTrack video").forEach((v) => {{
+          const sIdx = Number(v.dataset.slideIdx);
+          const dist = Math.abs(sIdx - activeIdx);
+          const targetUrl = v.dataset.videoUrl || "";
+          if (!targetUrl) return;
+          if (dist === 0) {{
+            if (v.dataset.loadedSrc !== targetUrl) {{
+              v.preload = "auto";
+              v.src = targetUrl;
+              v.dataset.loadedSrc = targetUrl;
+              try {{ v.load(); }} catch (_) {{}}
+            }} else {{
+              v.preload = "auto";
+            }}
+          }} else if (dist === 1) {{
+            if (!v.paused) {{ try {{ v.pause(); }} catch (_) {{}} }}
+            if (v.dataset.loadedSrc !== targetUrl) {{
+              v.preload = "metadata";
+              v.src = targetUrl;
+              v.dataset.loadedSrc = targetUrl;
+            }}
+          }} else {{
+            if (!v.paused) {{ try {{ v.pause(); }} catch (_) {{}} }}
+            if (v.dataset.mediaId && Number.isFinite(v.currentTime) && v.currentTime > 0.3) {{
+              state.videoPositions.set(v.dataset.mediaId, v.currentTime);
+            }}
+            if (v.dataset.loadedSrc) {{
+              v.dataset.loadedSrc = "";
+              try {{
+                v.removeAttribute("src");
+                v.load();
+              }} catch (_) {{}}
+            }}
+          }}
+        }});
+      }}
+
       function syncSlideState(idx, autoPlayVideo = false) {{
         const vis = getCurrentAlbumVisuals();
         const visLen = vis.length;
@@ -7636,9 +8227,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         const inLb = $("lightbox").classList.contains("open");
         const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
-        document.querySelectorAll("#stageTrack video, #lightboxTrack video").forEach((v) => {{
-          if (Number(v.dataset.slideIdx) !== idx) v.pause();
-        }});
+        virtualizeAlbumVideos(idx);
         if (autoPlayVideo && activeTrack) {{
           const activeVid = activeTrack.querySelector(`video[data-slide-idx="${{idx}}"]`);
           if (activeVid && typeof activeVid._fpAutoStart === "function") {{
@@ -8564,6 +9153,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       $("cancelUploadBtn").addEventListener("click", () => {{
+        state.uploadAborted = true;
+        if (state.uploadActiveXhr) {{
+          try {{ state.uploadActiveXhr.abort(); }} catch (_) {{}}
+          state.uploadActiveXhr = null;
+          showToast("Загрузка отменена");
+          return;
+        }}
         resetUploadForm();
         switchView("feed", "Лента");
       }});
@@ -8619,7 +9215,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
             else reject(new Error((parsed && parsed.error) || "Не удалось передать фрагмент файла"));
           }};
+          xhr.onabort = () => reject(new Error("Загрузка отменена"));
           xhr.onerror = () => reject(new Error("Потеряно соединение при передаче файла"));
+          state.uploadActiveXhr = xhr;
+          xhr.onloadend = () => {{ if (state.uploadActiveXhr === xhr) state.uploadActiveXhr = null; }};
           xhr.send(blobPart);
         }});
 
@@ -8642,6 +9241,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const csize = stateHolder.chunkSize || (4 * 1024 * 1024);
           const totalChunks = stateHolder.totalChunks || Math.max(1, Math.ceil(blob.size / csize));
           for (let ci = 0; ci < totalChunks; ci++) {{
+            if (state.uploadAborted) throw new Error("Загрузка отменена");
             if (stateHolder.uploadedChunks.has(ci)) continue;
             const start = ci * csize;
             const end = Math.min(blob.size, start + csize);
@@ -8674,6 +9274,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           return stateHolder.uploadId;
         }}
 
+        state.uploadAborted = false;
         let hadError = false;
         try {{
           // 1. Загружаем обложку альбома, если выбрана вручную
@@ -9196,6 +9797,727 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         return "";
       }}
+
+
+      // ===== v50: Система кастомных эмодзи, рамок аватаров, профилей TikTok, редактора и комментариев профиля =====
+      const PROFILE_FRAMES = [
+        {{ id: "", label: "Без рамки" }},
+        {{ id: "neon_cyan", label: "Неон" }},
+        {{ id: "gold_crown", label: "Золото" }},
+        {{ id: "fire_ring", label: "Огонь" }},
+        {{ id: "cyber_rgb", label: "Кибер RGB" }},
+        {{ id: "crystal_ice", label: "Кристалл" }},
+        {{ id: "sakura", label: "Сакура" }},
+      ];
+      const BANNER_PRESETS = [
+        {{ id: "", label: "Стандарт", css: "linear-gradient(135deg, #1b2234 0%, #14141c 55%, #241935 100%)" }},
+        {{ id: "cyber", label: "Кибер", css: "linear-gradient(135deg, #0ea5e9 0%, #6366f1 50%, #ec4899 100%)" }},
+        {{ id: "sunset", label: "Закат", css: "linear-gradient(135deg, #f97316 0%, #ef4444 55%, #7c3aed 100%)" }},
+        {{ id: "emerald", label: "Изумруд", css: "linear-gradient(135deg, #059669 0%, #0d9488 50%, #0284c7 100%)" }},
+        {{ id: "gold", label: "Золото", css: "linear-gradient(135deg, #d97706 0%, #b45309 50%, #1f2937 100%)" }},
+        {{ id: "midnight", label: "Космос", css: "linear-gradient(135deg, #0f172a 0%, #312e81 55%, #581c87 100%)" }},
+      ];
+      const BG_PRESETS = [
+        {{ id: "", label: "Без фона", css: "none" }},
+        {{ id: "aurora", label: "Аврора", css: "radial-gradient(circle at 20% 20%, rgba(56,189,248,0.45), transparent 60%), radial-gradient(circle at 80% 80%, rgba(168,85,247,0.45), transparent 60%)" }},
+        {{ id: "ember", label: "Огонь", css: "radial-gradient(circle at 30% 10%, rgba(249,115,22,0.5), transparent 55%), radial-gradient(circle at 75% 85%, rgba(239,68,68,0.45), transparent 60%)" }},
+        {{ id: "mint", label: "Мята", css: "radial-gradient(circle at 20% 80%, rgba(16,185,129,0.45), transparent 60%), radial-gradient(circle at 85% 20%, rgba(6,182,212,0.45), transparent 60%)" }},
+        {{ id: "rose", label: "Роза", css: "radial-gradient(circle at 50% 0%, rgba(244,114,182,0.45), transparent 65%)" }},
+      ];
+      const PROFILE_THEMES = ["", "#38BDF8", "#A855F7", "#F43F5E", "#10B981", "#F59E0B", "#EC4899"];
+      const CUSTOM_EMOJIS = [
+        {{ token: ":verified:", fallback: "✓", anim: false, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="10" fill="#38bdf8"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' }},
+        {{ token: ":crown:", fallback: "👑", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z" fill="#fbbf24" stroke="#f59e0b" stroke-width="1.2"/></svg>' }},
+        {{ token: ":spark:", fallback: "✨", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z" fill="#fde047"/></svg>' }},
+        {{ token: ":fire:", fallback: "🔥", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2c.8 4-3 6.2-3 9.5a3 3 0 0 0 6 0c0-1.5-.6-2.8-1.3-3.8 3.6 1.8 6.3 5 6.3 8.8A8 8 0 0 1 4 16.5C4 11.2 8.2 6.8 12 2z" fill="#f97316"/></svg>' }},
+        {{ token: ":bolt:", fallback: "⚡", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" fill="#facc15"/></svg>' }},
+        {{ token: ":gem:", fallback: "💎", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><polygon points="6,3 18,3 22,9 12,21 2,9" fill="#38bdf8" stroke="#bae6fd" stroke-width="1.2"/></svg>' }},
+        {{ token: ":star:", fallback: "⭐", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1L12 2z" fill="#fbbf24"/></svg>' }},
+        {{ token: ":heart:", fallback: "❤️", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 21s-8-4.9-9.8-9.6C.8 7.7 3.3 4 7.2 4c2.2 0 3.9 1.2 4.8 2.8C12.9 5.2 14.6 4 16.8 4c3.9 0 6.4 3.7 5 7.4C20 16.1 12 21 12 21z" fill="#f43f5e"/></svg>' }},
+        {{ token: ":gamepad:", fallback: "🎮", anim: false, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="2" y="6" width="20" height="12" rx="5" fill="#a855f7"/><path d="M6 12h4M8 10v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1.2" fill="#fff"/><circle cx="17.8" cy="13" r="1.2" fill="#fff"/></svg>' }},
+        {{ token: ":camera:", fallback: "📷", anim: false, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="6" width="18" height="13" rx="3" fill="#60a5fa"/><circle cx="12" cy="12.5" r="3.5" fill="#0f172a" stroke="#fff" stroke-width="1.5"/></svg>' }},
+        {{ token: ":rocket:", fallback: "🚀", anim: true, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M14 4c3.5 0 6 2.5 6 6-3.2 3.2-6.5 6.5-10 8l-4-4c1.5-3.5 4.8-6.8 8-10z" fill="#f43f5e"/><circle cx="14.5" cy="9.5" r="1.8" fill="#fff"/></svg>' }},
+        {{ token: ":trophy:", fallback: "🏆", anim: false, svg: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 4h10v6a5 5 0 0 1-10 0V4zM9 19h6M12 15v4" fill="#fbbf24" stroke="#f59e0b" stroke-width="1.6" stroke-linecap="round"/></svg>' }},
+      ];
+      const LINK_LABELS = {{ telegram: "Telegram", youtube: "YouTube", discord: "Discord", tiktok: "TikTok", instagram: "Instagram", github: "GitHub", vk: "VK", globe: "Сайт" }};
+
+      function renderCustomEmojiHtml(token) {{
+        const t = String(token || "").trim();
+        if (!t) return "";
+        const found = CUSTOM_EMOJIS.find((e) => e.token === t);
+        if (found) {{
+          return `<span class="fp-cemoji ${{found.anim ? "is-anim" : ""}}" title="${{escapeHtml(found.token)}}">${{found.svg}}</span>`;
+        }}
+        // Безопасный fallback для неизвестного пака / обычного Unicode-эмодзи
+        return `<span class="fp-cemoji">${{escapeHtml(t.slice(0, 4))}}</span>`;
+      }}
+
+      function renderBioHtml(rawText) {{
+        let out = escapeHtml(rawText || "");
+        out = out.replace(/\\*\\*([^\\n*]+)\\*\\*/g, "<strong>$1</strong>");
+        out = out.replace(/\\*([^\\n*]+)\\*/g, "<em>$1</em>");
+        out = out.replace(/:([a-z0-9_]+):/gi, (m) => {{
+          const found = CUSTOM_EMOJIS.find((e) => e.token === m.toLowerCase());
+          return found ? renderCustomEmojiHtml(found.token) : m;
+        }});
+        out = out.replace(/(https?:\\/\\/[^\\s<]+)/gi, (u) => `<a class="rich-link" href="${{u}}" target="_blank" rel="noopener noreferrer">${{u}}</a>`);
+        return out;
+      }}
+
+      function applyAvatarAndFrame(wrapEl, avEl, prof) {{
+        if (!avEl) return;
+        const name = (prof && prof.display_name) || "?";
+        const url = (prof && prof.photo_url) || "";
+        const px = Number(prof && prof.avatar_pos_x);
+        const py = Number(prof && prof.avatar_pos_y);
+        const zm = Number(prof && prof.avatar_zoom);
+        if (url) {{
+          const ox = Number.isFinite(px) ? px : 50;
+          const oy = Number.isFinite(py) ? py : 50;
+          const sc = Number.isFinite(zm) && zm >= 1 ? zm : 1;
+          avEl.innerHTML = `<img src="${{escapeHtml(url)}}" alt="" style="object-position:${{ox}}% ${{oy}}%;transform:scale(${{sc}});transform-origin:${{ox}}% ${{oy}}%;" />`;
+        }} else {{
+          avEl.textContent = (name || "?").trim().charAt(0).toUpperCase() || "?";
+        }}
+        if (!wrapEl) return;
+        wrapEl.querySelectorAll(".fp-av-frame, .fp-av-frame-img").forEach((n) => n.remove());
+        const fid = (prof && prof.frame_id) || "";
+        const cfUrl = (prof && prof.custom_frame_url) || "";
+        if (fid === "custom" && cfUrl) {{
+          const im = document.createElement("img");
+          im.className = "fp-av-frame-img";
+          im.src = cfUrl;
+          im.alt = "";
+          wrapEl.appendChild(im);
+        }} else if (fid) {{
+          const ring = document.createElement("span");
+          ring.className = `fp-av-frame frame-${{fid}}`;
+          wrapEl.appendChild(ring);
+        }}
+      }}
+
+      function applyProfileVisuals(shellEl, bgEl, bannerEl, decoEl, avWrapEl, avEl, nameEl, handleEl, bioEl, linksEl, prof) {{
+        if (!prof) return;
+        if (shellEl) {{
+          if (prof.theme_accent) shellEl.style.setProperty("--prof-accent", prof.theme_accent);
+          else shellEl.style.removeProperty("--prof-accent");
+        }}
+        if (bgEl) {{
+          if (prof.bg_url) {{
+            bgEl.style.backgroundImage = `url("${{prof.bg_url}}")`;
+          }} else {{
+            const bp = BG_PRESETS.find((x) => x.id === (prof.bg_preset || ""));
+            bgEl.style.backgroundImage = bp && bp.css !== "none" ? bp.css : "none";
+          }}
+        }}
+        if (bannerEl) {{
+          const posY = Number.isFinite(Number(prof.banner_pos_y)) ? Number(prof.banner_pos_y) : 50;
+          bannerEl.style.backgroundPosition = `center ${{posY}}%`;
+          if (prof.banner_url) {{
+            bannerEl.style.backgroundImage = `url("${{prof.banner_url}}")`;
+          }} else {{
+            const bnp = BANNER_PRESETS.find((x) => x.id === (prof.banner_preset || "")) || BANNER_PRESETS[0];
+            bannerEl.style.backgroundImage = bnp.css;
+          }}
+        }}
+        if (decoEl) {{
+          const decos = Array.isArray(prof.deco_emojis) ? prof.deco_emojis : [];
+          if (decos.length) {{
+            decoEl.style.display = "flex";
+            decoEl.innerHTML = decos.map((t) => renderCustomEmojiHtml(t)).join("");
+          }} else {{
+            decoEl.style.display = "none";
+            decoEl.innerHTML = "";
+          }}
+        }}
+        applyAvatarAndFrame(avWrapEl, avEl, prof);
+        if (nameEl) {{
+          nameEl.innerHTML = `<span>${{escapeHtml(prof.display_name || "Пользователь")}}</span>${{renderCustomEmojiHtml(prof.name_emoji || "")}}`;
+        }}
+        if (handleEl) {{
+          handleEl.textContent = prof.username ? `@${{prof.username}}` : "";
+        }}
+        if (bioEl) {{
+          if (prof.bio) {{
+            bioEl.style.display = "block";
+            bioEl.innerHTML = renderBioHtml(prof.bio);
+          }} else {{
+            bioEl.style.display = "none";
+            bioEl.innerHTML = "";
+          }}
+        }}
+        if (linksEl) {{
+          const lks = Array.isArray(prof.links) ? prof.links : [];
+          linksEl.innerHTML = "";
+          if (lks.length) {{
+            linksEl.style.display = "flex";
+            lks.forEach((lk) => {{
+              const a = document.createElement("a");
+              a.className = "prof-link-card";
+              a.href = lk.url;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              a.innerHTML = `${{iconSvg("link", "ic ic-sm")}}<span>${{escapeHtml(lk.title || LINK_LABELS[lk.icon] || "Ссылка")}}</span>`;
+              a.addEventListener("click", (e) => {{
+                e.preventDefault();
+                PlatformBridge.openLink(lk.url);
+              }});
+              linksEl.appendChild(a);
+            }});
+          }} else {{
+            linksEl.style.display = "none";
+          }}
+        }}
+      }}
+
+      function renderTikTokGrid(container, emptyEl, items, append = false) {{
+        if (!append) container.innerHTML = "";
+        const arr = Array.isArray(items) ? items : [];
+        if (!append && !arr.length) {{
+          if (emptyEl) emptyEl.style.display = "flex";
+          return;
+        }}
+        if (emptyEl) emptyEl.style.display = "none";
+        arr.forEach((item) => {{
+          const tile = document.createElement("div");
+          tile.className = "tiktok-tile";
+          const mediaHtml = item.cover_type === "audio"
+            ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-lg")}}<span>Музыка</span></div>`
+            : `<img src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
+          const topBadge = item.count > 1
+            ? `<span class="tiktok-tile-top">${{iconSvg("album", "ic ic-sm")}}${{item.count}}</span>`
+            : (item.cover_type === "video" || item.has_video ? `<span class="tiktok-tile-top">${{iconSvg("play", "ic ic-sm")}}</span>` : "");
+          tile.innerHTML = `
+            ${{mediaHtml}}
+            ${{topBadge}}
+            <span class="tiktok-tile-views">${{iconSvg("eye", "ic ic-sm")}}${{item.views_count || 0}}</span>
+          `;
+          tile.addEventListener("click", () => openAlbum(item.code));
+          container.appendChild(tile);
+        }});
+      }}
+
+      function renderProfileCommentsList(listEl, headingEl, targetUserId, comments, isOwner, onReplyFn, onRefreshFn) {{
+        const arr = Array.isArray(comments) ? comments : [];
+        if (headingEl) headingEl.innerHTML = `${{iconSvg("comment")}} Комментарии профиля (${{arr.length}})`;
+        listEl.innerHTML = "";
+        if (!arr.length) {{
+          listEl.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">Пока нет комментариев.</div>`;
+          return;
+        }}
+        arr.forEach((c) => {{
+          const row = document.createElement("div");
+          row.className = "comment-item";
+          const avWrap = document.createElement("div");
+          avWrap.className = "fp-av-wrap";
+          const av = document.createElement("div");
+          av.className = "avatar";
+          avWrap.appendChild(av);
+          applyAvatarAndFrame(avWrap, av, {{
+            display_name: c.author_name,
+            photo_url: c.author_photo_url,
+            frame_id: c.author_frame_id,
+            custom_frame_url: c.author_custom_frame_url,
+          }});
+
+          const body = document.createElement("div");
+          body.className = "comment-body";
+          body.innerHTML = `
+            <div class="comment-meta">
+              <span class="comment-author">${{escapeHtml(c.author_name)}}${{renderCustomEmojiHtml(c.author_name_emoji || "")}}</span>
+              <span style="color:var(--muted);font-size:11px;">${{(c.created_at || "").slice(0, 16).replace("T", " ")}}</span>
+            </div>
+            ${{c.reply_to_author ? `<div class="comment-reply-quote">Ответ для ${{escapeHtml(c.reply_to_author)}}</div>` : ""}}
+            <div class="comment-text"></div>
+            <div class="comment-actions"></div>
+          `;
+          setRichText(body.querySelector(".comment-text"), c.text);
+          const actions = body.querySelector(".comment-actions");
+
+          const replyBtn = document.createElement("button");
+          replyBtn.type = "button";
+          replyBtn.className = "link-btn";
+          replyBtn.textContent = "Ответить";
+          replyBtn.addEventListener("click", () => onReplyFn(c));
+          actions.appendChild(replyBtn);
+
+          if (state.user && (c.user_id === state.user.id || isOwner)) {{
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "link-btn";
+            delBtn.style.color = "var(--danger)";
+            delBtn.innerHTML = `${{iconSvg("trash", "ic ic-sm")}} Удалить`;
+            delBtn.addEventListener("click", async () => {{
+              try {{
+                await apiFetch(`/api/profile/${{targetUserId}}/comments/${{encodeURIComponent(c.id)}}`, {{ method: "DELETE" }});
+                showToast("Комментарий удалён");
+                state.profileCache.delete(targetUserId);
+                onRefreshFn();
+              }} catch (err) {{ showToast(err.message); }}
+            }});
+            actions.appendChild(delBtn);
+          }}
+
+          const rxBar = document.createElement("div");
+          rxBar.className = "comment-reactions";
+          const counts = c.reaction_counts || {{}};
+          REACTION_MAP.forEach((r) => {{
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.className = `comment-react-pill ${{c.my_reaction === r.key ? "active" : ""}}`;
+            pill.innerHTML = `${{iconSvg(r.icon, "ic ic-sm")}}<span>${{counts[r.key] || 0}}</span>`;
+            pill.addEventListener("click", async () => {{
+              try {{
+                await apiFetch(`/api/profile/${{targetUserId}}/comments/${{encodeURIComponent(c.id)}}/react`, {{
+                  method: "POST",
+                  headers: {{ "Content-Type": "application/json" }},
+                  body: JSON.stringify({{ emoji: r.key }}),
+                }});
+                state.profileCache.delete(targetUserId);
+                onRefreshFn();
+              }} catch (err) {{ showToast(err.message); }}
+            }});
+            rxBar.appendChild(pill);
+          }});
+          body.appendChild(rxBar);
+          row.appendChild(avWrap);
+          row.appendChild(body);
+          listEl.appendChild(row);
+        }});
+      }}
+
+      async function loadMyRichProfile(append = false, forceRefresh = false) {{
+        if (!state.user) {{
+          $("openProfileEditorBtn").style.display = "none";
+          $("myProfileStatsBar").style.display = "none";
+          return;
+        }}
+        $("openProfileEditorBtn").style.display = "inline-flex";
+        const uid = state.user.id;
+        const offset = append ? state.myPostsOffset : 0;
+        let data = (!append && !forceRefresh) ? state.profileCache.get(uid) : null;
+        if (!data) {{
+          const res = await apiFetch(`/api/authors/${{uid}}?offset=${{offset}}&limit=18`);
+          data = res.author;
+          if (!append) state.profileCache.set(uid, data);
+        }}
+        state.myProfileData = data;
+        state.myPostsOffset = data.next_offset || (offset + (data.posts || []).length);
+        state.myHasMore = Boolean(data.has_more);
+        applyProfileVisuals(
+          $("myProfileShell"), $("myProfileBgLayer"), $("myProfileBanner"), $("myProfileDecoRow"),
+          $("profileAvWrap"), $("profileAvatar"), $("profileName"), $("profileUsername"),
+          $("profileBio"), $("profileLinks"), data
+        );
+        $("userName").textContent = data.display_name || state.user.display_name;
+        setAvatar($("userAvatar"), data.display_name, data.photo_url);
+        $("myProfileStatsBar").style.display = "grid";
+        $("myProfileStatsBar").innerHTML = `
+          <div class="prof-stat-pill"><div class="prof-stat-num">${{data.posts_count || 0}}</div><div class="prof-stat-lbl">Публикации</div></div>
+          <div class="prof-stat-pill"><div class="prof-stat-num">${{data.followers_count || 0}}</div><div class="prof-stat-lbl">Подписчики</div></div>
+          <div class="prof-stat-pill"><div class="prof-stat-num">${{data.total_views || 0}}</div><div class="prof-stat-lbl">Просмотры</div></div>
+        `;
+        renderTikTokGrid($("myProfileGrid"), $("myProfilePostsEmpty"), data.posts || [], append);
+        $("myProfLoadMoreBtn").style.display = state.myHasMore ? "inline-flex" : "none";
+        if (!append) {{
+          renderProfileCommentsList(
+            $("myProfCommentsList"), $("myProfCommentsHeading"), uid, data.profile_comments || [], true,
+            (c) => {{
+              state.profileReplyToId = c.id;
+              $("myProfReplyText").textContent = `Ответ для ${{c.author_name}}`;
+              $("myProfReplyBanner").classList.add("open");
+              $("myProfCommentInput").focus();
+            }},
+            () => loadMyRichProfile(false, true)
+          );
+        }}
+      }}
+
+      // Вкладки своего профиля
+      [["myProfTabPosts", "myProfPostsPane"], ["myProfTabComments", "myProfCommentsPane"], ["myProfTabSettings", "myProfSettingsPane"]].forEach(([btnId, paneId]) => {{
+        $(btnId).addEventListener("click", () => {{
+          ["myProfTabPosts", "myProfTabComments", "myProfTabSettings"].forEach((id) => $(id).classList.toggle("active", id === btnId));
+          ["myProfPostsPane", "myProfCommentsPane", "myProfSettingsPane"].forEach((id) => {{ $(id).style.display = id === paneId ? (id === "myProfSettingsPane" ? "flex" : "block") : "none"; }});
+        }});
+      }});
+      $("myProfLoadMoreBtn").addEventListener("click", () => loadMyRichProfile(true, true));
+      $("myProfCancelReplyBtn").addEventListener("click", () => {{ state.profileReplyToId = ""; $("myProfReplyBanner").classList.remove("open"); }});
+      $("myProfCommentForm").addEventListener("submit", async (e) => {{
+        e.preventDefault();
+        if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
+        const text = $("myProfCommentInput").value.trim();
+        if (!text) return;
+        try {{
+          await apiFetch(`/api/profile/${{state.user.id}}/comments`, {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ text, reply_to_id: state.profileReplyToId }}),
+          }});
+          $("myProfCommentInput").value = "";
+          state.profileReplyToId = "";
+          $("myProfReplyBanner").classList.remove("open");
+          state.profileCache.delete(state.user.id);
+          await loadMyRichProfile(false, true);
+        }} catch (err) {{ showToast(err.message); }}
+      }});
+
+      // Вкладки чужого профиля + комментарии
+      $("authorTabPosts").addEventListener("click", () => {{
+        $("authorTabPosts").classList.add("active"); $("authorTabComments").classList.remove("active");
+        $("authorPostsPane").style.display = "block"; $("authorCommentsPane").style.display = "none";
+      }});
+      $("authorTabComments").addEventListener("click", () => {{
+        $("authorTabComments").classList.add("active"); $("authorTabPosts").classList.remove("active");
+        $("authorPostsPane").style.display = "none"; $("authorCommentsPane").style.display = "block";
+      }});
+      $("authorLoadMoreBtn").addEventListener("click", () => loadAuthorProfilePage(state.currentAuthorId, true, true));
+      $("authorCancelReplyBtn").addEventListener("click", () => {{ state.authorReplyToId = ""; $("authorReplyBanner").classList.remove("open"); }});
+      $("authorCommentForm").addEventListener("submit", async (e) => {{
+        e.preventDefault();
+        if (!state.user) {{ showToast("Войдите через Telegram, чтобы комментировать"); return; }}
+        if (!state.currentAuthorId) return;
+        const text = $("authorCommentInput").value.trim();
+        if (!text) return;
+        try {{
+          await apiFetch(`/api/profile/${{state.currentAuthorId}}/comments`, {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ text, reply_to_id: state.authorReplyToId }}),
+          }});
+          $("authorCommentInput").value = "";
+          state.authorReplyToId = "";
+          $("authorReplyBanner").classList.remove("open");
+          state.profileCache.delete(state.currentAuthorId);
+          await loadAuthorProfilePage(state.currentAuthorId, false, true);
+        }} catch (err) {{ showToast(err.message); }}
+      }});
+
+      async function loadAuthorProfilePage(authorId, append = false, forceRefresh = false) {{
+        const offset = append ? state.authorPostsOffset : 0;
+        let a = (!append && !forceRefresh) ? state.profileCache.get(authorId) : null;
+        if (!a) {{
+          const res = await apiFetch(`/api/authors/${{encodeURIComponent(authorId)}}?offset=${{offset}}&limit=18`);
+          a = res.author;
+          if (!append) state.profileCache.set(authorId, a);
+        }}
+        state.authorProfileData = a;
+        state.authorPostsOffset = a.next_offset || (offset + (a.posts || []).length);
+        state.authorHasMore = Boolean(a.has_more);
+        $("headerTitle").textContent = a.display_name || "Автор";
+        applyProfileVisuals(
+          $("authorShell"), $("authorBgLayer"), $("authorBanner"), $("authorDecoRow"),
+          $("authorAvWrap"), $("authorViewAvatar"), $("authorViewName"), $("authorViewHandle"),
+          $("authorViewBio"), $("authorViewLinks"), a
+        );
+        $("authorViewStats").innerHTML = `
+          <div class="prof-stat-pill"><div class="prof-stat-num">${{a.posts_count || 0}}</div><div class="prof-stat-lbl">Публикации</div></div>
+          <div class="prof-stat-pill"><div class="prof-stat-num">${{a.followers_count || 0}}</div><div class="prof-stat-lbl">Подписчики</div></div>
+          <div class="prof-stat-pill"><div class="prof-stat-num">${{a.total_views || 0}}</div><div class="prof-stat-lbl">Просмотры</div></div>
+        `;
+        const fBtn = $("authorFollowBtn");
+        const isSelf = Boolean(state.user && state.user.id === a.id);
+        if (isSelf) {{
+          fBtn.style.display = "none";
+        }} else {{
+          fBtn.style.display = "inline-flex";
+          fBtn.classList.toggle("primary", !a.is_following);
+          fBtn.innerHTML = a.is_following ? `${{iconSvg("check", "ic ic-sm")}} Вы подписаны` : `${{iconSvg("user-plus", "ic ic-sm")}} Подписаться`;
+        }}
+        renderTikTokGrid($("authorPostsGrid"), $("authorPostsEmpty"), a.posts || [], append);
+        $("authorLoadMoreBtn").style.display = state.authorHasMore ? "inline-flex" : "none";
+        if (!append) {{
+          const canComment = a.profile_comments_enabled !== false || isSelf;
+          $("authorCommentForm").style.display = canComment ? "flex" : "none";
+          $("authorCommentsDisabledNote").style.display = canComment ? "none" : "block";
+          renderProfileCommentsList(
+            $("authorCommentsList"), $("authorCommentsHeading"), authorId, a.profile_comments || [], isSelf,
+            (c) => {{
+              state.authorReplyToId = c.id;
+              $("authorReplyText").textContent = `Ответ для ${{c.author_name}}`;
+              $("authorReplyBanner").classList.add("open");
+              $("authorCommentInput").focus();
+            }},
+            () => loadAuthorProfilePage(authorId, false, true)
+          );
+        }}
+      }}
+
+      // ===== Редактор профиля =====
+      const peDraft = {{
+        display_name: "", custom_username: "", bio: "", photo_url: "",
+        avatar_pos_x: 50, avatar_pos_y: 50, avatar_zoom: 1.0,
+        frame_id: "", custom_frame_url: "",
+        banner_url: "", banner_preset: "", banner_pos_y: 50,
+        bg_url: "", bg_preset: "", theme_accent: "",
+        name_emoji: "", deco_emojis: [], links: [], profile_comments_enabled: true,
+        reset_avatar: false, clear_banner: false, clear_banner_image: false, clear_bg: false, clear_bg_image: false,
+      }};
+
+      function renderPePreview() {{
+        applyProfileVisuals(
+          $("pePreviewShell"), $("pePrevBg"), $("pePrevBanner"), $("pePrevDeco"),
+          $("pePrevAvWrap"), $("pePrevAvatar"), $("pePrevName"), $("pePrevHandle"),
+          $("pePrevBio"), $("pePrevLinks"),
+          {{ ...peDraft, username: peDraft.custom_username || (state.user && state.user.username) || "" }}
+        );
+      }}
+
+      function renderPeControls() {{
+        // Рамки
+        const fRow = $("peFramesRow");
+        fRow.innerHTML = "";
+        const frames = peDraft.custom_frame_url ? PROFILE_FRAMES.concat([{{ id: "custom", label: "Своя рамка" }}]) : PROFILE_FRAMES;
+        frames.forEach((fr) => {{
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `mini-btn ${{peDraft.frame_id === fr.id ? "active" : ""}}`;
+          b.textContent = fr.label;
+          b.addEventListener("click", () => {{ peDraft.frame_id = fr.id; renderPeControls(); renderPePreview(); }});
+          fRow.appendChild(b);
+        }});
+        // Пресеты обложки
+        const bRow = $("peBannerPresets");
+        bRow.innerHTML = "";
+        BANNER_PRESETS.forEach((pr) => {{
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `mini-btn ${{(!peDraft.banner_url && peDraft.banner_preset === pr.id) ? "active" : ""}}`;
+          b.textContent = pr.label;
+          b.addEventListener("click", () => {{
+            peDraft.banner_preset = pr.id; peDraft.banner_url = ""; peDraft.clear_banner_image = true; peDraft.clear_banner = false;
+            renderPeControls(); renderPePreview();
+          }});
+          bRow.appendChild(b);
+        }});
+        // Пресеты фона
+        const bgRow = $("peBgPresets");
+        bgRow.innerHTML = "";
+        BG_PRESETS.forEach((pr) => {{
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `mini-btn ${{(!peDraft.bg_url && peDraft.bg_preset === pr.id) ? "active" : ""}}`;
+          b.textContent = pr.label;
+          b.addEventListener("click", () => {{
+            peDraft.bg_preset = pr.id; peDraft.bg_url = ""; peDraft.clear_bg_image = true; peDraft.clear_bg = false;
+            renderPeControls(); renderPePreview();
+          }});
+          bgRow.appendChild(b);
+        }});
+        // Акцентные цвета
+        const swRow = $("peThemeSwatches");
+        swRow.innerHTML = "";
+        PROFILE_THEMES.forEach((hex) => {{
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `pe-swatch ${{peDraft.theme_accent === hex ? "active" : ""}}`;
+          b.style.background = hex || "var(--surface-2)";
+          b.title = hex || "По умолчанию";
+          b.addEventListener("click", () => {{ peDraft.theme_accent = hex; renderPeControls(); renderPePreview(); }});
+          swRow.appendChild(b);
+        }});
+        // Эмодзи у имени
+        const neRow = $("peNameEmojiRow");
+        neRow.innerHTML = "";
+        const noneB = document.createElement("button");
+        noneB.type = "button";
+        noneB.className = `mini-btn ${{!peDraft.name_emoji ? "active" : ""}}`;
+        noneB.textContent = "Нет";
+        noneB.addEventListener("click", () => {{ peDraft.name_emoji = ""; renderPeControls(); renderPePreview(); }});
+        neRow.appendChild(noneB);
+        CUSTOM_EMOJIS.forEach((em) => {{
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `mini-btn ${{peDraft.name_emoji === em.token ? "active" : ""}}`;
+          b.innerHTML = renderCustomEmojiHtml(em.token);
+          b.addEventListener("click", () => {{ peDraft.name_emoji = em.token; renderPeControls(); renderPePreview(); }});
+          neRow.appendChild(b);
+        }});
+        // Декоративные эмодзи
+        const deRow = $("peDecoEmojiRow");
+        deRow.innerHTML = "";
+        CUSTOM_EMOJIS.forEach((em) => {{
+          const active = peDraft.deco_emojis.includes(em.token);
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `mini-btn ${{active ? "active" : ""}}`;
+          b.innerHTML = renderCustomEmojiHtml(em.token);
+          b.addEventListener("click", () => {{
+            if (active) peDraft.deco_emojis = peDraft.deco_emojis.filter((x) => x !== em.token);
+            else if (peDraft.deco_emojis.length < 6) peDraft.deco_emojis.push(em.token);
+            else showToast("Максимум 6 декоративных эмодзи");
+            renderPeControls(); renderPePreview();
+          }});
+          deRow.appendChild(b);
+        }});
+        // Ссылки
+        const lList = $("peLinksList");
+        lList.innerHTML = "";
+        peDraft.links.forEach((lk, i) => {{
+          const item = document.createElement("div");
+          item.className = "pe-link-item";
+          item.innerHTML = `<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${{escapeHtml(lk.title)}}</b> · <span style="color:var(--muted);">${{escapeHtml(lk.url)}}</span></div>`;
+          const btns = document.createElement("div");
+          btns.style.display = "flex"; btns.style.gap = "4px";
+          if (i > 0) {{
+            const up = document.createElement("button"); up.type = "button"; up.className = "mini-btn"; up.textContent = "↑";
+            up.addEventListener("click", () => {{ [peDraft.links[i - 1], peDraft.links[i]] = [peDraft.links[i], peDraft.links[i - 1]]; renderPeControls(); renderPePreview(); }});
+            btns.appendChild(up);
+          }}
+          if (i < peDraft.links.length - 1) {{
+            const dn = document.createElement("button"); dn.type = "button"; dn.className = "mini-btn"; dn.textContent = "↓";
+            dn.addEventListener("click", () => {{ [peDraft.links[i + 1], peDraft.links[i]] = [peDraft.links[i], peDraft.links[i + 1]]; renderPeControls(); renderPePreview(); }});
+            btns.appendChild(dn);
+          }}
+          const del = document.createElement("button"); del.type = "button"; del.className = "mini-btn"; del.style.color = "var(--danger)"; del.textContent = "×";
+          del.addEventListener("click", () => {{ peDraft.links.splice(i, 1); renderPeControls(); renderPePreview(); }});
+          btns.appendChild(del);
+          item.appendChild(btns);
+          lList.appendChild(item);
+        }});
+      }}
+
+      function openProfileEditor() {{
+        const src = state.myProfileData || state.user;
+        if (!src) {{ showToast("Сначала войдите через Telegram"); return; }}
+        Object.assign(peDraft, {{
+          display_name: src.display_name || "",
+          custom_username: src.custom_username || "",
+          bio: src.bio || "",
+          photo_url: src.photo_url || "",
+          avatar_pos_x: Number(src.avatar_pos_x ?? 50),
+          avatar_pos_y: Number(src.avatar_pos_y ?? 50),
+          avatar_zoom: Number(src.avatar_zoom ?? 1.0),
+          frame_id: src.frame_id || "",
+          custom_frame_url: src.custom_frame_url || "",
+          banner_url: src.banner_url || "",
+          banner_preset: src.banner_preset || "",
+          banner_pos_y: Number(src.banner_pos_y ?? 50),
+          bg_url: src.bg_url || "",
+          bg_preset: src.bg_preset || "",
+          theme_accent: src.theme_accent || "",
+          name_emoji: src.name_emoji || "",
+          deco_emojis: Array.isArray(src.deco_emojis) ? [...src.deco_emojis] : [],
+          links: Array.isArray(src.links) ? src.links.map((x) => ({{ ...x }})) : [],
+          profile_comments_enabled: src.profile_comments_enabled !== false,
+          reset_avatar: false, clear_banner: false, clear_banner_image: false, clear_bg: false, clear_bg_image: false,
+        }});
+        $("peDisplayName").value = peDraft.display_name;
+        $("peUsername").value = peDraft.custom_username;
+        $("peBio").value = peDraft.bio;
+        $("peCommentsEnabled").checked = peDraft.profile_comments_enabled;
+        $("peAvPosX").value = String(peDraft.avatar_pos_x);
+        $("peAvPosY").value = String(peDraft.avatar_pos_y);
+        $("peAvZoom").value = String(Math.round(peDraft.avatar_zoom * 100));
+        $("peBannerPosY").value = String(peDraft.banner_pos_y);
+        renderPeControls();
+        renderPePreview();
+        $("profileEditorModal").classList.add("open");
+      }}
+
+      $("openProfileEditorBtn").addEventListener("click", openProfileEditor);
+      $("peCloseBtn").addEventListener("click", () => $("profileEditorModal").classList.remove("open"));
+      $("peCancelBtn").addEventListener("click", () => $("profileEditorModal").classList.remove("open"));
+
+      $("peDisplayName").addEventListener("input", (e) => {{ peDraft.display_name = e.target.value; renderPePreview(); }});
+      $("peUsername").addEventListener("input", (e) => {{ peDraft.custom_username = e.target.value.replace(/^@/, ""); renderPePreview(); }});
+      $("peBio").addEventListener("input", (e) => {{ peDraft.bio = e.target.value; renderPePreview(); }});
+      $("peCommentsEnabled").addEventListener("change", (e) => {{ peDraft.profile_comments_enabled = e.target.checked; }});
+      $("peAvPosX").addEventListener("input", (e) => {{ peDraft.avatar_pos_x = Number(e.target.value); renderPePreview(); }});
+      $("peAvPosY").addEventListener("input", (e) => {{ peDraft.avatar_pos_y = Number(e.target.value); renderPePreview(); }});
+      $("peAvZoom").addEventListener("input", (e) => {{ peDraft.avatar_zoom = Number(e.target.value) / 100; renderPePreview(); }});
+      $("peBannerPosY").addEventListener("input", (e) => {{ peDraft.banner_pos_y = Number(e.target.value); renderPePreview(); }});
+
+      async function uploadProfileSlot(slot, file) {{
+        if (!file) return;
+        const fd = new FormData();
+        fd.append("slot", slot);
+        fd.append("file", file, file.name);
+        showToast("Загрузка изображения…");
+        const res = await apiFetch("/api/profile/media", {{ method: "POST", body: fd }});
+        if (res && res.user) {{
+          state.user = {{ ...state.user, ...res.user }};
+          state.profileCache.delete(state.user.id);
+          if (slot === "avatar") {{ peDraft.photo_url = res.user.photo_url; peDraft.reset_avatar = false; }}
+          if (slot === "banner") {{ peDraft.banner_url = res.user.banner_url; peDraft.clear_banner = false; peDraft.clear_banner_image = false; }}
+          if (slot === "bg") {{ peDraft.bg_url = res.user.bg_url; peDraft.clear_bg = false; peDraft.clear_bg_image = false; }}
+          if (slot === "custom_frame") {{ peDraft.custom_frame_url = res.user.custom_frame_url; peDraft.frame_id = "custom"; }}
+          renderPeControls();
+          renderPePreview();
+          showToast("Изображение обновлено");
+        }}
+      }}
+      $("peUploadAvatarBtn").addEventListener("click", () => $("peAvatarFile").click());
+      $("peAvatarFile").addEventListener("change", (e) => {{ uploadProfileSlot("avatar", e.target.files[0]).catch((err) => showToast(err.message)); e.target.value = ""; }});
+      $("peResetAvatarBtn").addEventListener("click", () => {{ peDraft.reset_avatar = true; peDraft.photo_url = (state.user && state.user.telegram_photo_url) || ""; peDraft.avatar_pos_x = 50; peDraft.avatar_pos_y = 50; peDraft.avatar_zoom = 1.0; renderPePreview(); }});
+      $("peUploadFrameBtn").addEventListener("click", () => $("peCustomFrameFile").click());
+      $("peCustomFrameFile").addEventListener("change", (e) => {{ uploadProfileSlot("custom_frame", e.target.files[0]).catch((err) => showToast(err.message)); e.target.value = ""; }});
+      $("peUploadBannerBtn").addEventListener("click", () => $("peBannerFile").click());
+      $("peBannerFile").addEventListener("change", (e) => {{ uploadProfileSlot("banner", e.target.files[0]).catch((err) => showToast(err.message)); e.target.value = ""; }});
+      $("peClearBannerBtn").addEventListener("click", () => {{ peDraft.clear_banner = true; peDraft.banner_url = ""; peDraft.banner_preset = ""; renderPeControls(); renderPePreview(); }});
+      $("peUploadBgBtn").addEventListener("click", () => $("peBgFile").click());
+      $("peBgFile").addEventListener("change", (e) => {{ uploadProfileSlot("bg", e.target.files[0]).catch((err) => showToast(err.message)); e.target.value = ""; }});
+      $("peClearBgBtn").addEventListener("click", () => {{ peDraft.clear_bg = true; peDraft.bg_url = ""; peDraft.bg_preset = ""; renderPeControls(); renderPePreview(); }});
+
+      $("peAddLinkBtn").addEventListener("click", () => {{
+        if (peDraft.links.length >= 8) {{ showToast("Максимум 8 ссылок"); return; }}
+        const rawUrl = ($("peNewLinkUrl").value || "").trim();
+        if (!rawUrl) {{ showToast("Введите адрес ссылки"); return; }}
+        if (/^(javascript|data|vbscript):/i.test(rawUrl)) {{ showToast("Небезопасная ссылка отклонена"); return; }}
+        const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl.replace(/^http:\/\//i, "https://") : `https://${{rawUrl}}`;
+        const icon = $("peNewLinkIcon").value || "globe";
+        const title = ($("peNewLinkTitle").value || "").trim() || LINK_LABELS[icon] || "Ссылка";
+        peDraft.links.push({{ id: "lk_" + Date.now().toString(36), title, url: safeUrl, icon }});
+        $("peNewLinkTitle").value = "";
+        $("peNewLinkUrl").value = "";
+        renderPeControls();
+        renderPePreview();
+      }});
+
+      $("peSaveBtn").addEventListener("click", async () => {{
+        const btn = $("peSaveBtn");
+        btn.disabled = true;
+        btn.textContent = "Сохранение…";
+        try {{
+          const res = await apiFetch("/api/profile", {{
+            method: "PATCH",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{
+              display_name: peDraft.display_name,
+              custom_username: peDraft.custom_username,
+              bio: peDraft.bio,
+              avatar_pos_x: peDraft.avatar_pos_x,
+              avatar_pos_y: peDraft.avatar_pos_y,
+              avatar_zoom: peDraft.avatar_zoom,
+              reset_avatar: peDraft.reset_avatar,
+              frame_id: peDraft.frame_id,
+              banner_preset: peDraft.banner_preset,
+              banner_pos_y: peDraft.banner_pos_y,
+              clear_banner: peDraft.clear_banner,
+              clear_banner_image: peDraft.clear_banner_image,
+              bg_preset: peDraft.bg_preset,
+              clear_bg: peDraft.clear_bg,
+              clear_bg_image: peDraft.clear_bg_image,
+              theme_accent: peDraft.theme_accent,
+              name_emoji: peDraft.name_emoji,
+              deco_emojis: peDraft.deco_emojis,
+              links: peDraft.links,
+              profile_comments_enabled: peDraft.profile_comments_enabled,
+            }}),
+          }});
+          if (res && res.user) {{
+            state.user = {{ ...state.user, ...res.user }};
+            state.profileCache.delete(state.user.id);
+          }}
+          $("profileEditorModal").classList.remove("open");
+          await loadMyRichProfile(false, true);
+          showToast("Профиль сохранён!");
+        }} catch (err) {{
+          showToast(err.message);
+        }} finally {{
+          btn.disabled = false;
+          btn.textContent = "Сохранить профиль";
+        }}
+      }});
 
       async function boot() {{
         PlatformBridge.initApp();

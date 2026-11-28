@@ -6,7 +6,9 @@ import asyncio
 import io
 import json
 import logging
+import re
 import secrets
+from urllib.parse import urlparse
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -68,18 +70,135 @@ class UserProfile:
     username: str = ""
     photo_url: str = ""
     notifications_enabled: bool = True
+    # v50: расширенная персонализация профиля (обратно совместимые дефолты)
+    custom_display_name: str = ""
+    custom_username: str = ""
+    bio: str = ""
+    avatar_file_id: str = ""
+    avatar_mime_type: str = "image/jpeg"
+    avatar_pos_x: int = 50
+    avatar_pos_y: int = 50
+    avatar_zoom: float = 1.0
+    frame_id: str = ""
+    custom_frame_file_id: str = ""
+    custom_frame_mime_type: str = "image/png"
+    banner_file_id: str = ""
+    banner_mime_type: str = "image/jpeg"
+    banner_preset: str = ""
+    banner_pos_y: int = 50
+    bg_file_id: str = ""
+    bg_mime_type: str = "image/jpeg"
+    bg_preset: str = ""
+    theme_accent: str = ""
+    name_emoji: str = ""
+    deco_emojis: list[str] = field(default_factory=list)
+    links: list[dict[str, str]] = field(default_factory=list)
+    profile_comments_enabled: bool = True
+    profile_comments: list[dict[str, Any]] = field(default_factory=list)
+
+    def effective_display_name(self) -> str:
+        return (self.custom_display_name or self.display_name or "Пользователь").strip()
+
+    def effective_username(self) -> str:
+        return (self.custom_username or self.username or "").strip()
+
+    def effective_avatar_url(self) -> str:
+        if self.avatar_file_id:
+            return f"/media/profile/{self.id}/avatar?v={self.avatar_file_id[-8:]}"
+        return self.photo_url or ""
+
+    def effective_banner_url(self) -> str:
+        if self.banner_file_id:
+            return f"/media/profile/{self.id}/banner?v={self.banner_file_id[-8:]}"
+        return ""
+
+    def effective_bg_url(self) -> str:
+        if self.bg_file_id:
+            return f"/media/profile/{self.id}/bg?v={self.bg_file_id[-8:]}"
+        return ""
+
+    def effective_custom_frame_url(self) -> str:
+        if self.custom_frame_file_id:
+            return f"/media/profile/{self.id}/custom_frame?v={self.custom_frame_file_id[-8:]}"
+        return ""
+
+    def to_public_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "display_name": self.effective_display_name(),
+            "telegram_name": self.display_name,
+            "username": self.effective_username(),
+            "custom_username": self.custom_username,
+            "photo_url": self.effective_avatar_url(),
+            "telegram_photo_url": self.photo_url,
+            "has_custom_avatar": bool(self.avatar_file_id),
+            "avatar_pos_x": int(self.avatar_pos_x),
+            "avatar_pos_y": int(self.avatar_pos_y),
+            "avatar_zoom": round(float(self.avatar_zoom), 2),
+            "frame_id": self.frame_id,
+            "custom_frame_url": self.effective_custom_frame_url(),
+            "banner_url": self.effective_banner_url(),
+            "banner_preset": self.banner_preset,
+            "banner_pos_y": int(self.banner_pos_y),
+            "bg_url": self.effective_bg_url(),
+            "bg_preset": self.bg_preset,
+            "theme_accent": self.theme_accent,
+            "name_emoji": self.name_emoji,
+            "deco_emojis": list(self.deco_emojis[:6]),
+            "bio": self.bio,
+            "links": list(self.links[:8]),
+            "profile_comments_enabled": bool(self.profile_comments_enabled),
+            "notifications_enabled": bool(self.notifications_enabled),
+        }
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> UserProfile:
+        raw_links = data.get("links") if isinstance(data.get("links"), list) else []
+        clean_links = [
+            {
+                "id": str(lk.get("id", ""))[:24],
+                "title": str(lk.get("title", ""))[:40],
+                "url": str(lk.get("url", ""))[:300],
+                "icon": str(lk.get("icon", "globe"))[:24],
+            }
+            for lk in raw_links[:8]
+            if isinstance(lk, dict) and lk.get("url")
+        ]
+        raw_decos = data.get("deco_emojis") if isinstance(data.get("deco_emojis"), list) else []
+        raw_pcomments = data.get("profile_comments") if isinstance(data.get("profile_comments"), list) else []
         return cls(
             id=int(data["id"]),
             display_name=str(data.get("display_name", "Пользователь")),
             username=str(data.get("username", "")),
             photo_url=str(data.get("photo_url", "")),
             notifications_enabled=bool(data.get("notifications_enabled", True)),
+            custom_display_name=str(data.get("custom_display_name", "")),
+            custom_username=str(data.get("custom_username", "")),
+            bio=str(data.get("bio", "")),
+            avatar_file_id=str(data.get("avatar_file_id", "")),
+            avatar_mime_type=str(data.get("avatar_mime_type", "image/jpeg")),
+            avatar_pos_x=max(0, min(100, int(data.get("avatar_pos_x", 50) or 50))),
+            avatar_pos_y=max(0, min(100, int(data.get("avatar_pos_y", 50) or 50))),
+            avatar_zoom=max(1.0, min(2.5, float(data.get("avatar_zoom", 1.0) or 1.0))),
+            frame_id=str(data.get("frame_id", "")),
+            custom_frame_file_id=str(data.get("custom_frame_file_id", "")),
+            custom_frame_mime_type=str(data.get("custom_frame_mime_type", "image/png")),
+            banner_file_id=str(data.get("banner_file_id", "")),
+            banner_mime_type=str(data.get("banner_mime_type", "image/jpeg")),
+            banner_preset=str(data.get("banner_preset", "")),
+            banner_pos_y=max(0, min(100, int(data.get("banner_pos_y", 50) or 50))),
+            bg_file_id=str(data.get("bg_file_id", "")),
+            bg_mime_type=str(data.get("bg_mime_type", "image/jpeg")),
+            bg_preset=str(data.get("bg_preset", "")),
+            theme_accent=str(data.get("theme_accent", "")),
+            name_emoji=str(data.get("name_emoji", "")),
+            deco_emojis=[str(e)[:32] for e in raw_decos[:6] if str(e).strip()],
+            links=clean_links,
+            profile_comments_enabled=bool(data.get("profile_comments_enabled", True)),
+            profile_comments=[c for c in raw_pcomments if isinstance(c, dict)],
         )
 
 
@@ -745,16 +864,324 @@ class TelegramChannelStorage:
         async with self._lock:
             existing = self._profiles.get(str(profile.id))
             if existing is not None:
-                profile.notifications_enabled = existing.notifications_enabled
-                if (
-                    existing.display_name == profile.display_name
-                    and existing.username == profile.username
-                    and existing.photo_url == profile.photo_url
-                ):
+                changed = (
+                    existing.display_name != profile.display_name
+                    or existing.username != profile.username
+                    or existing.photo_url != profile.photo_url
+                )
+                if not changed:
                     return existing
+                existing.display_name = profile.display_name
+                existing.username = profile.username
+                existing.photo_url = profile.photo_url
+                await self._persist_index_unlocked(bot)
+                return existing
             self._profiles[str(profile.id)] = profile
             await self._persist_index_unlocked(bot)
             return profile
+
+    def get_cached_profile(self, user_id: int) -> UserProfile | None:
+        return self._profiles.get(str(user_id))
+
+    @staticmethod
+    def _sanitize_profile_url(raw_url: str) -> str:
+        u = str(raw_url or "").strip()
+        if not u:
+            return ""
+        if not re.match(r"^https?://", u, flags=re.IGNORECASE):
+            if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", u):
+                raise ValidationError("Разрешены только безопасные ссылки (https://).")
+            u = "https://" + u
+        parsed = urlparse(u)
+        if parsed.scheme.lower() not in ("https", "http") or not parsed.netloc or "." not in parsed.netloc:
+            raise ValidationError(f"Некорректный URL ссылки: {raw_url}")
+        if parsed.scheme.lower() == "http":
+            u = "https://" + u[len("http://"):]
+        return u[:300]
+
+    async def update_user_profile(self, bot: Bot, user_id: int, updates: dict[str, Any]) -> UserProfile:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name="Пользователь")
+                self._profiles[str(user_id)] = prof
+
+            if "display_name" in updates:
+                dn = str(updates.get("display_name") or "").strip()[:60]
+                if not dn:
+                    raise ValidationError("Имя профиля не может быть пустым.")
+                prof.custom_display_name = dn
+                for pub in self._users.get(str(user_id), []):
+                    pub.author_name = dn
+
+            if "custom_username" in updates:
+                raw_u = str(updates.get("custom_username") or "").strip().lstrip("@")
+                if raw_u:
+                    if not re.fullmatch(r"[A-Za-z0-9_]{3,24}", raw_u):
+                        raise ValidationError("Username должен содержать 3–24 символа: латиница, цифры или _.")
+                    low = raw_u.lower()
+                    for oid, op in self._profiles.items():
+                        if str(oid) == str(user_id):
+                            continue
+                        if op.effective_username().lower() == low:
+                            raise ValidationError(f"Username @{raw_u} уже занят другим пользователем.")
+                    prof.custom_username = raw_u
+                else:
+                    prof.custom_username = ""
+
+            if "bio" in updates:
+                prof.bio = str(updates.get("bio") or "").replace("\r\n", "\n").strip()[:400]
+
+            if "avatar_pos_x" in updates:
+                prof.avatar_pos_x = max(0, min(100, int(updates.get("avatar_pos_x") or 50)))
+            if "avatar_pos_y" in updates:
+                prof.avatar_pos_y = max(0, min(100, int(updates.get("avatar_pos_y") or 50)))
+            if "avatar_zoom" in updates:
+                prof.avatar_zoom = round(max(1.0, min(2.5, float(updates.get("avatar_zoom") or 1.0))), 2)
+            if updates.get("reset_avatar"):
+                prof.avatar_file_id = ""
+                prof.avatar_pos_x = 50
+                prof.avatar_pos_y = 50
+                prof.avatar_zoom = 1.0
+
+            if "frame_id" in updates:
+                fid = str(updates.get("frame_id") or "").strip()[:32]
+                if fid == "none":
+                    fid = ""
+                if fid != "custom" and updates.get("clear_custom_frame"):
+                    prof.custom_frame_file_id = ""
+                prof.frame_id = fid
+
+            if "banner_preset" in updates:
+                prof.banner_preset = str(updates.get("banner_preset") or "").strip()[:32]
+                if updates.get("clear_banner_image"):
+                    prof.banner_file_id = ""
+            if "banner_pos_y" in updates:
+                prof.banner_pos_y = max(0, min(100, int(updates.get("banner_pos_y") or 50)))
+            if updates.get("clear_banner"):
+                prof.banner_file_id = ""
+                prof.banner_preset = ""
+
+            if "bg_preset" in updates:
+                prof.bg_preset = str(updates.get("bg_preset") or "").strip()[:32]
+                if updates.get("clear_bg_image"):
+                    prof.bg_file_id = ""
+            if updates.get("clear_bg"):
+                prof.bg_file_id = ""
+                prof.bg_preset = ""
+
+            if "theme_accent" in updates:
+                acc = str(updates.get("theme_accent") or "").strip()
+                if acc and not re.fullmatch(r"#[0-9A-Fa-f]{6}", acc):
+                    raise ValidationError("Некорректный цвет темы профиля.")
+                prof.theme_accent = acc
+
+            if "name_emoji" in updates:
+                prof.name_emoji = str(updates.get("name_emoji") or "").strip()[:32]
+
+            if "deco_emojis" in updates:
+                raw_d = updates.get("deco_emojis")
+                if isinstance(raw_d, list):
+                    prof.deco_emojis = [str(x).strip()[:32] for x in raw_d if str(x).strip()][:6]
+
+            if "links" in updates:
+                raw_l = updates.get("links")
+                if not isinstance(raw_l, list):
+                    raise ValidationError("Некорректный список ссылок.")
+                clean_links: list[dict[str, str]] = []
+                for idx_l, item in enumerate(raw_l[:8]):
+                    if not isinstance(item, dict):
+                        continue
+                    safe_u = self._sanitize_profile_url(str(item.get("url") or ""))
+                    if not safe_u:
+                        continue
+                    title = str(item.get("title") or "").strip()[:40] or urlparse(safe_u).netloc
+                    icon = re.sub(r"[^a-z0-9_-]", "", str(item.get("icon") or "globe").lower())[:24] or "globe"
+                    lid = re.sub(r"[^a-zA-Z0-9_-]", "", str(item.get("id") or f"lnk_{idx_l}_{secrets.token_hex(3)}"))[:24]
+                    clean_links.append({"id": lid, "title": title, "url": safe_u, "icon": icon})
+                prof.links = clean_links
+
+            if "profile_comments_enabled" in updates:
+                prof.profile_comments_enabled = bool(updates.get("profile_comments_enabled"))
+
+            await self._persist_index_unlocked(bot)
+            return prof
+
+    async def upload_profile_media(
+        self, bot: Bot, user_id: int, slot: str, filename: str, data: bytes, mime_type: str
+    ) -> UserProfile:
+        if slot not in {"avatar", "banner", "bg", "custom_frame"}:
+            raise ValidationError("Неизвестный тип изображения профиля.")
+        if not data or len(data) > 10 * 1024 * 1024:
+            raise ValidationError("Размер изображения профиля должен быть до 10 МБ.")
+        safe_mime = (mime_type or "image/jpeg").lower()
+        if not safe_mime.startswith("image/"):
+            raise ValidationError("Для оформления профиля поддерживаются только изображения.")
+        await self.ensure_loaded(bot)
+        sent = await self._send_doc_with_retry(bot, data, filename or f"{slot}.png", None)
+        fid, _ = _extract_sent_file_ids(sent)
+        if not fid:
+            raise StorageError("Не удалось сохранить изображение профиля.")
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name="Пользователь")
+                self._profiles[str(user_id)] = prof
+            if slot == "avatar":
+                prof.avatar_file_id = fid
+                prof.avatar_mime_type = safe_mime
+            elif slot == "banner":
+                prof.banner_file_id = fid
+                prof.banner_mime_type = safe_mime
+            elif slot == "bg":
+                prof.bg_file_id = fid
+                prof.bg_mime_type = safe_mime
+            elif slot == "custom_frame":
+                prof.custom_frame_file_id = fid
+                prof.custom_frame_mime_type = safe_mime
+                prof.frame_id = "custom"
+            await self._persist_index_unlocked(bot)
+            return prof
+
+    async def get_profile_media_ref(self, bot: Bot, user_id: int, slot: str) -> tuple[str, str] | None:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                return None
+            if slot == "avatar" and prof.avatar_file_id:
+                return prof.avatar_file_id, prof.avatar_mime_type or "image/jpeg"
+            if slot == "banner" and prof.banner_file_id:
+                return prof.banner_file_id, prof.banner_mime_type or "image/jpeg"
+            if slot == "bg" and prof.bg_file_id:
+                return prof.bg_file_id, prof.bg_mime_type or "image/jpeg"
+            if slot == "custom_frame" and prof.custom_frame_file_id:
+                return prof.custom_frame_file_id, prof.custom_frame_mime_type or "image/png"
+            return None
+
+    def _hydrate_profile_comment(self, raw: dict[str, Any], viewer_id: int | None = None) -> dict[str, Any]:
+        uid = int(raw.get("user_id", 0) or 0)
+        p = self._profiles.get(str(uid))
+        reactions = raw.get("reactions") if isinstance(raw.get("reactions"), dict) else {}
+        counts = {e: 0 for e in ALLOWED_REACTIONS}
+        for e in reactions.values():
+            if e in counts:
+                counts[e] += 1
+        return {
+            "id": str(raw.get("id", "")),
+            "user_id": uid,
+            "author_name": p.effective_display_name() if p else str(raw.get("author_name", "Пользователь")),
+            "author_photo_url": p.effective_avatar_url() if p else str(raw.get("author_photo_url", "")),
+            "author_frame_id": p.frame_id if p else "",
+            "author_custom_frame_url": p.effective_custom_frame_url() if p else "",
+            "author_name_emoji": p.name_emoji if p else "",
+            "text": str(raw.get("text", "")),
+            "created_at": str(raw.get("created_at", "")),
+            "reply_to_id": str(raw.get("reply_to_id", "")),
+            "reply_to_author": str(raw.get("reply_to_author", "")),
+            "reaction_counts": counts,
+            "my_reaction": str(reactions.get(str(viewer_id), "")) if viewer_id else "",
+        }
+
+    async def add_profile_comment(
+        self, bot: Bot, target_user_id: int, author: UserProfile, text: str, reply_to_id: str = ""
+    ) -> dict[str, Any]:
+        clean_text = str(text or "").strip()
+        if not clean_text:
+            raise ValidationError("Комментарий не может быть пустым.")
+        if len(clean_text) > 500:
+            raise ValidationError("Комментарий слишком длинный (максимум 500 символов).")
+        await self.ensure_loaded(bot)
+        now = time.monotonic()
+        if not hasattr(self, '_profile_comment_cooldowns'): self._profile_comment_cooldowns = {}
+        last_ts = self._profile_comment_cooldowns.get(author.id, 0.0)
+        if now - last_ts < COMMENT_COOLDOWN_SECONDS:
+            raise ValidationError("Подождите пару секунд перед следующим комментарием.")
+        async with self._lock:
+            target = self._profiles.get(str(target_user_id))
+            if target is None:
+                target = UserProfile(id=target_user_id, display_name=f"Пользователь #{target_user_id}")
+                self._profiles[str(target_user_id)] = target
+            if not target.profile_comments_enabled and author.id != target_user_id:
+                raise PermissionDeniedError("Владелец профиля отключил комментарии.")
+            if target.profile_comments:
+                last_c = target.profile_comments[-1]
+                if int(last_c.get("user_id", 0) or 0) == author.id and str(last_c.get("text", "")) == clean_text:
+                    raise ValidationError("Такой комментарий уже отправлен.")
+            reply_author = ""
+            if reply_to_id:
+                for c in target.profile_comments:
+                    if c.get("id") == reply_to_id:
+                        reply_author = str(c.get("author_name", ""))
+                        break
+            real_author = self._profiles.get(str(author.id)) or author
+            rec = {
+                "id": secrets.token_hex(6),
+                "user_id": real_author.id,
+                "author_name": real_author.effective_display_name(),
+                "author_photo_url": real_author.effective_avatar_url(),
+                "text": clean_text,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "reply_to_id": reply_to_id,
+                "reply_to_author": reply_author,
+                "reactions": {},
+            }
+            target.profile_comments.append(rec)
+            if len(target.profile_comments) > 200:
+                target.profile_comments = target.profile_comments[-200:]
+            self._profile_comment_cooldowns[author.id] = now
+            if target_user_id != real_author.id:
+                self._push_notification_unlocked(
+                    recipient_id=target_user_id,
+                    actor_id=real_author.id,
+                    kind="reply" if reply_to_id else "comment",
+                    actor_name=real_author.effective_display_name(),
+                    album_code="",
+                    album_title="ваш профиль",
+                    text=f"{real_author.effective_display_name()} оставил комментарий в вашем профиле: {clean_text[:60]}",
+                )
+            await self._persist_index_unlocked(bot)
+            return self._hydrate_profile_comment(rec, viewer_id=real_author.id)
+
+    async def delete_profile_comment(
+        self, bot: Bot, target_user_id: int, comment_id: str, requester_id: int
+    ) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            target = self._profiles.get(str(target_user_id))
+            if target is None:
+                raise ValidationError("Профиль не найден.")
+            for idx, c in enumerate(target.profile_comments):
+                if c.get("id") == comment_id:
+                    if int(c.get("user_id", 0) or 0) != requester_id and target_user_id != requester_id:
+                        raise PermissionDeniedError("Вы не можете удалить этот комментарий.")
+                    target.profile_comments.pop(idx)
+                    await self._persist_index_unlocked(bot)
+                    return True
+            raise ValidationError("Комментарий не найден.")
+
+    async def toggle_profile_comment_reaction(
+        self, bot: Bot, target_user_id: int, comment_id: str, user_id: int, emoji: str
+    ) -> dict[str, Any]:
+        if emoji not in ALLOWED_REACTIONS:
+            raise ValidationError("Неподдерживаемая реакция.")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            target = self._profiles.get(str(target_user_id))
+            if target is None:
+                raise ValidationError("Профиль не найден.")
+            for c in target.profile_comments:
+                if c.get("id") == comment_id:
+                    rx = c.setdefault("reactions", {})
+                    key = str(user_id)
+                    if rx.get(key) == emoji:
+                        rx.pop(key, None)
+                    else:
+                        rx[key] = emoji
+                    await self._persist_index_unlocked(bot)
+                    return self._hydrate_profile_comment(c, viewer_id=user_id)
+            raise ValidationError("Комментарий не найден.")
 
     async def set_notifications_enabled(self, bot: Bot, user_id: int, enabled: bool) -> bool:
         await self.ensure_loaded(bot)
@@ -1921,11 +2348,23 @@ class TelegramChannelStorage:
             await self._persist_index_unlocked(bot)
             return is_following, followers_count
 
-    async def get_author_profile(self, bot: Bot, author_id: int, *, viewer_id: int | None = None) -> dict[str, Any]:
+    async def get_author_profile(
+        self,
+        bot: Bot,
+        author_id: int,
+        *,
+        viewer_id: int | None = None,
+        offset: int = 0,
+        limit: int = 18,
+    ) -> dict[str, Any]:
         await self.ensure_loaded(bot)
         async with self._lock:
             prof = self._profiles.get(str(author_id))
-            pubs = [r for r in self._users.get(str(author_id), []) if r.visibility == "public" and not r.moderated_hidden and r.items]
+            is_self = bool(viewer_id and viewer_id == author_id)
+            pubs = [
+                r for r in self._users.get(str(author_id), [])
+                if (is_self or r.visibility == "public") and not r.moderated_hidden and r.items
+            ]
             pubs.sort(key=lambda r: r.created_at, reverse=True)
             followers_count = sum(1 for lst in self._following.values() if author_id in lst)
             following_count = len(self._following.get(str(author_id), []))
@@ -1935,19 +2374,29 @@ class TelegramChannelStorage:
             if viewer_id and viewer_id != author_id:
                 ip = self._interests.setdefault(str(viewer_id), UserInterestProfile())
                 ip.record_signal("profile_open", author_id=author_id)
-        display_name = prof.display_name if prof else (pubs[0].author_name if pubs else f"Автор #{author_id}")
+            hydrated_comments = [
+                self._hydrate_profile_comment(c, viewer_id=viewer_id)
+                for c in (prof.profile_comments if prof else [])
+            ]
+        pub_data = prof.to_public_dict() if prof else UserProfile(
+            id=author_id,
+            display_name=(pubs[0].author_name if pubs else f"Автор #{author_id}"),
+        ).to_public_dict()
+        safe_off = max(0, int(offset))
+        safe_lim = max(1, min(60, int(limit)))
+        page_pubs = pubs[safe_off : safe_off + safe_lim]
         return {
-            "id": author_id,
-            "display_name": display_name,
-            "username": prof.username if prof else "",
-            "photo_url": prof.photo_url if prof else "",
+            **pub_data,
             "followers_count": followers_count,
             "following_count": following_count,
             "is_following": is_following,
             "posts_count": len(pubs),
             "total_views": total_views,
             "total_likes": total_likes,
-            "posts": pubs,
+            "posts": page_pubs,
+            "next_offset": safe_off + len(page_pubs),
+            "has_more": (safe_off + len(page_pubs)) < len(pubs),
+            "profile_comments": hydrated_comments,
         }
 
     async def record_signal(
