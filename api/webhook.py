@@ -900,7 +900,7 @@ class handler(BaseHTTPRequestHandler):
             if path == "/api/upload":
                 content_type = self.headers.get("Content-Type", "")
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 50 * 1024 * 1024:
+                if length <= 0 or length > 100 * 1024 * 1024:
                     raise ValidationError("Слишком большой размер загрузки.")
                 raw_body = self.rfile.read(length)
                 fields, files = _parse_multipart(content_type, raw_body)
@@ -953,7 +953,7 @@ class handler(BaseHTTPRequestHandler):
                 code = path.removeprefix("/api/albums/").removesuffix("/photos").strip("/")
                 content_type = self.headers.get("Content-Type", "")
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 50 * 1024 * 1024:
+                if length <= 0 or length > 100 * 1024 * 1024:
                     raise ValidationError("Слишком большой размер порции загрузки.")
                 raw_body = self.rfile.read(length)
                 _, files = _parse_multipart(content_type, raw_body)

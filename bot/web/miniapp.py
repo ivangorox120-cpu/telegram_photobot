@@ -31,6 +31,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     ic_arrow_right = icon_tag("arrow-right")
     ic_share = icon_tag("share")
     ic_download = icon_tag("download")
+    ic_fullscreen = icon_tag("fullscreen")
     ic_upload = icon_tag("upload", "ic ic-lg")
     ic_empty = icon_tag("gallery", "ic ic-xl")
     ic_sun = icon_tag("sun")
@@ -356,40 +357,45 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       border: 1px solid var(--border);
       border-radius: var(--radius);
       overflow: hidden;
-      min-height: 280px;
-      max-height: 62dvh;
+      height: 62dvh;
+      min-height: 300px;
     }}
     .carousel-track {{
       display: flex;
+      flex-direction: column;
       width: 100%;
       height: 100%;
-      overflow: visible;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: auto;
+      overscroll-behavior-y: contain;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
       touch-action: pan-y;
-      will-change: transform;
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }}
     .carousel-track::-webkit-scrollbar {{ display: none; }}
     .carousel-slide {{
       position: relative;
       flex: 0 0 100%;
       width: 100%;
-      min-height: 280px;
-      max-height: 62dvh;
-      scroll-snap-align: center;
+      height: 100%;
+      min-height: 100%;
+      scroll-snap-align: start;
       scroll-snap-stop: always;
       display: flex;
       align-items: center;
       justify-content: center;
       background: #050506;
+      overflow: hidden;
     }}
     .carousel-slide img {{
       max-width: 100%;
-      max-height: 62dvh;
-      width: auto;
-      height: auto;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
       object-fit: contain;
       display: block;
-      cursor: zoom-in;
     }}
     .carousel-slide video {{
       max-width: 100%;
@@ -523,13 +529,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .fp-video-btn.no-audio {{
       opacity: 0.42;
     }}
-    .album-stage {{
-      touch-action: none;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-      will-change: transform, opacity;
+    .fs-toggle-btn {{
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 15;
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      background: rgba(14, 14, 18, 0.78);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      padding: 0;
     }}
-    .album-stage.swiping {{
-      transition: none;
+    .fs-toggle-btn:active {{ transform: scale(0.92); }}
+    .lightbox .fs-toggle-btn {{
+      position: fixed;
+      top: calc(14px + env(safe-area-inset-top) + var(--tg-content-safe-area-inset-top, 0px));
+      right: 16px;
+      left: auto;
+      z-index: 230;
+    }}
+    .lightbox-counter {{
+      top: calc(16px + env(safe-area-inset-top) + var(--tg-content-safe-area-inset-top, 0px)) !important;
+    }}
+    .fp-video-bar {{
+      touch-action: pan-x;
     }}
     .swipe-hint-pill {{
       position: absolute;
@@ -1586,40 +1616,45 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       border: 1px solid var(--border);
       border-radius: var(--radius);
       overflow: hidden;
-      min-height: 280px;
-      max-height: 62dvh;
+      height: 62dvh;
+      min-height: 300px;
     }}
     .carousel-track {{
       display: flex;
+      flex-direction: column;
       width: 100%;
       height: 100%;
-      overflow: visible;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scroll-snap-type: y mandatory;
+      scroll-behavior: auto;
+      overscroll-behavior-y: contain;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
       touch-action: pan-y;
-      will-change: transform;
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }}
     .carousel-track::-webkit-scrollbar {{ display: none; }}
     .carousel-slide {{
       position: relative;
       flex: 0 0 100%;
       width: 100%;
-      min-height: 280px;
-      max-height: 62dvh;
-      scroll-snap-align: center;
+      height: 100%;
+      min-height: 100%;
+      scroll-snap-align: start;
       scroll-snap-stop: always;
       display: flex;
       align-items: center;
       justify-content: center;
       background: #050506;
+      overflow: hidden;
     }}
     .carousel-slide img {{
       max-width: 100%;
-      max-height: 62dvh;
-      width: auto;
-      height: auto;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
       object-fit: contain;
       display: block;
-      cursor: zoom-in;
     }}
     .carousel-slide video {{
       max-width: 100%;
@@ -2827,8 +2862,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
       <div id="albumContentWrap">
       <div id="albumStage" class="album-stage">
+        <button id="stageFsToggleBtn" class="fs-toggle-btn" type="button" aria-label="Во весь экран">{ic_fullscreen}</button>
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
-        <span id="swipeHintPill" class="swipe-hint-pill"></span>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
         <button id="stageNext" class="stage-nav stage-next" style="z-index:10;display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
@@ -2925,7 +2960,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v33</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v34</div>
       </div>
     </section>
 
@@ -3030,7 +3065,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   <!-- Полноэкранный просмотр в стиле TikTok (плавный свайп) -->
   <div id="lightbox" class="lightbox">
     <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
-    <button id="lightboxClose" class="card-delete-x" style="top:16px;right:16px;width:38px;height:38px;z-index:130;" aria-label="Закрыть">{ic_close}</button>
+    <button id="lightboxClose" class="fs-toggle-btn" type="button" aria-label="Выйти из полноэкранного режима">{ic_fullscreen}</button>
     <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
     <div id="lightboxTrack" class="carousel-track"></div>
     <button id="lightboxNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
@@ -4089,6 +4124,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         scheduleViewCount(code);
         sendSignal("open_album", {{ album_code: code }});
         loadSimilarPosts(code);
+        // Автоматически открываем фото/видео/альбом сразу в полноэкранном режиме
+        const hasVisuals = (data.photos || []).some((m) => m.media_type !== "audio");
+        if (hasVisuals) {{
+          openLightbox();
+        }}
       }}
 
       function renderAlbumPage() {{
@@ -4149,12 +4189,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 im.alt = `Фото ${{idx + 1}}`;
                 im.draggable = canDownload;
                 if (!canDownload) im.classList.add("protected-img");
-                else im.addEventListener("click", openLightbox);
+                
                 slide.appendChild(im);
                 if (!canDownload) {{
                   const sh = document.createElement("div");
                   sh.className = "stage-shield active";
-                  sh.addEventListener("click", openLightbox);
+                  
                   sh.addEventListener("contextmenu", (e) => {{ e.preventDefault(); showToast("Автор запретил скачивание фото"); }});
                   slide.appendChild(sh);
                 }}
@@ -4202,9 +4242,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("lightboxNext").style.display = "none";
 
           updateActiveSlideUI(state.currentPhotoIdx);
-          stageTrack.style.transition = "none";
-          stageTrack.style.transform = `translate3d(-${{state.currentPhotoIdx * 100}}%, 0, 0)`;
-          requestAnimationFrame(() => {{ stageTrack.style.transition = ""; }});
+          requestAnimationFrame(() => {{
+            if (stageTrack.clientHeight) stageTrack.scrollTop = state.currentPhotoIdx * stageTrack.clientHeight;
+            if (lbTrack.clientHeight) lbTrack.scrollTop = state.currentPhotoIdx * lbTrack.clientHeight;
+          }});
         }} else {{
           stageEl.style.display = "none";
           dotsBar.style.display = "none";
@@ -4422,16 +4463,20 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }}
 
-      function scrollToSlide(idx) {{
-        const vis = state.currentAlbum ? state.currentAlbum.photos.filter((m) => m.media_type !== "audio") : [];
+      function getCurrentAlbumVisuals() {{
+        if (!state.currentAlbum || !Array.isArray(state.currentAlbum.photos)) return [];
+        return state.currentAlbum.photos.filter((m) => m.media_type !== "audio");
+      }}
+
+      function syncSlideState(idx, autoPlayVideo = false) {{
+        const vis = getCurrentAlbumVisuals();
         const visLen = vis.length;
         if (idx < 0 || idx >= visLen) return;
         state.currentPhotoIdx = idx;
-        const st = $("stageTrack");
-        st.style.transform = `translate3d(-${{idx * 100}}%, 0, 0)`;
-        const lt = $("lightboxTrack");
-        if (lt) lt.style.transform = `translate3d(-${{idx * 100}}%, 0, 0)`;
-        if (state.currentAlbum) sendSignal("flip_photo", {{ album_code: state.currentAlbum.code }});
+        if (state.currentAlbum) {{
+          sendSignal("flip_photo", {{ album_code: state.currentAlbum.code }});
+          syncUrlForAlbum(state.currentAlbum.code, idx);
+        }}
         const cur = vis[idx];
         const canDownload = state.currentAlbum && state.currentAlbum.allow_download !== false;
         if (cur) $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
@@ -4440,15 +4485,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("lightboxCounter").textContent = counterText;
         $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
-        if (state.currentAlbum) syncUrlForAlbum(state.currentAlbum.code, idx);
+
+        const inLb = $("lightbox").classList.contains("open");
+        const st = $("stageTrack");
+        const lt = $("lightboxTrack");
         st.querySelectorAll("video").forEach((v) => {{
-          if (Number(v.dataset.slideIdx) !== idx) v.pause();
+          if (inLb || Number(v.dataset.slideIdx) !== idx) v.pause();
         }});
-        if (lt) {{
-          lt.querySelectorAll("video").forEach((v) => {{
-            if (Number(v.dataset.slideIdx) !== idx) v.pause();
-          }});
+        lt.querySelectorAll("video").forEach((v) => {{
+          if (!inLb || Number(v.dataset.slideIdx) !== idx) v.pause();
+        }});
+        if (autoPlayVideo) {{
+          const activeTrack = inLb ? lt : st;
+          const activeVid = activeTrack.querySelector(`video[data-slide-idx="${{idx}}"]`);
+          if (activeVid && typeof activeVid._fpAutoStart === "function") {{
+            activeVid._fpAutoStart();
+          }}
         }}
+      }}
+
+      function scrollToSlide(idx, instant = false) {{
+        const vis = getCurrentAlbumVisuals();
+        if (idx < 0 || idx >= vis.length) return;
+        syncSlideState(idx, true);
+        const behavior = instant ? "auto" : "smooth";
+        ["stageTrack", "lightboxTrack"].forEach((id) => {{
+          const tr = $(id);
+          if (tr && tr.clientHeight) {{
+            try {{ tr.scrollTo({{ top: idx * tr.clientHeight, behavior }}); }}
+            catch (_) {{ tr.scrollTop = idx * tr.clientHeight; }}
+          }}
+        }});
       }}
 
       function prevPhoto() {{ scrollToSlide(state.currentPhotoIdx - 1); }}
@@ -4459,36 +4526,38 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto(); }});
       $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto(); }});
 
-      function bindCarouselScroll(trackEl) {{
+      function bindVerticalTrackScroll(trackEl) {{
+        if (!trackEl) return;
         let rafId = 0;
+        let settleTimer = null;
         trackEl.addEventListener("scroll", () => {{
           if (rafId) return;
           rafId = requestAnimationFrame(() => {{
             rafId = 0;
-            const w = trackEl.clientWidth;
-            if (!w || !state.currentAlbum) return;
-            const vis = state.currentAlbum.photos.filter((m) => m.media_type !== "audio");
+            const h = trackEl.clientHeight;
+            if (!h || !state.currentAlbum) return;
+            const vis = getCurrentAlbumVisuals();
             if (!vis.length) return;
-            const idx = Math.max(0, Math.min(Math.round(trackEl.scrollLeft / w), vis.length - 1));
+            const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
             if (idx !== state.currentPhotoIdx) {{
-              state.currentPhotoIdx = idx;
-              const counterText = `${{idx + 1}} / ${{vis.length}}`;
-              $("stageCounter").textContent = counterText;
-              $("lightboxCounter").textContent = counterText;
-              $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
-              $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
-              trackEl.querySelectorAll("video").forEach((v, vi) => {{
-                if (Number(v.dataset.slideIdx) !== idx) v.pause();
-              }});
+              syncSlideState(idx, false);
+              if (settleTimer) clearTimeout(settleTimer);
+              settleTimer = setTimeout(() => {{
+                const activeVid = trackEl.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+                if (activeVid && typeof activeVid._fpAutoStart === "function") {{
+                  activeVid._fpAutoStart();
+                }}
+              }}, 140);
             }}
           }});
         }}, {{ passive: true }});
       }}
 
+      bindVerticalTrackScroll($("stageTrack"));
+      bindVerticalTrackScroll($("lightboxTrack"));
 
       function openLightbox() {{
-        if (!state.currentAlbum || !state.currentAlbum.photos.length) return;
-        const visuals = (state.currentAlbum.photos || []).filter((p) => p.media_type !== "audio");
+        const visuals = getCurrentAlbumVisuals();
         if (!visuals.length) return;
         pauseAllVideos();
         const st = $("stageTrack");
@@ -4500,12 +4569,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         $("lightbox").classList.add("open");
         document.body.classList.add("lightbox-open");
-        const navDisp = visuals.length > 1 ? "inline-flex" : "none";
-        $("lightboxPrev").style.display = navDisp;
-        $("lightboxNext").style.display = navDisp;
-        lt.style.transition = "none";
-        lt.style.transform = `translate3d(-${{state.currentPhotoIdx * 100}}%, 0, 0)`;
-        requestAnimationFrame(() => {{ lt.style.transition = ""; }});
+        $("lightboxPrev").style.display = "none";
+        $("lightboxNext").style.display = "none";
+        requestAnimationFrame(() => {{
+          if (lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
+          const activeVid = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+          if (activeVid && typeof activeVid._fpAutoStart === "function") {{
+            activeVid._fpAutoStart();
+          }}
+        }});
         syncTelegramBackButton();
       }}
 
@@ -4515,12 +4587,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const lv = lt.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
         const sv = st.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
         if (lv && sv) {{
-          try {{ sv.currentTime = lv.currentTime || 0; }} catch (_) {{}}
+          try {{ sv.currentTime = lv.currentTime || 0; sv.muted = getVideoMutedPref(); }} catch (_) {{}}
         }}
         lt.querySelectorAll("video").forEach((v) => v.pause());
         $("lightbox").classList.remove("open");
-        syncTelegramBackButton();
         document.body.classList.remove("lightbox-open");
+        requestAnimationFrame(() => {{
+          if (st.clientHeight) st.scrollTop = state.currentPhotoIdx * st.clientHeight;
+        }});
+        syncTelegramBackButton();
         const tgApp = getTelegramWebApp();
         if (tgApp) {{
           try {{
@@ -4531,175 +4606,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }}
 
-      function handleOrientationChange() {{
-        const isLandscape = window.innerWidth > window.innerHeight;
-        const inAlbum = $("viewAlbum").classList.contains("active");
-        const tgApp = getTelegramWebApp();
-        if (isLandscape && inAlbum && state.currentAlbum && state.currentAlbum.photos.length) {{
-          openLightbox();
-        }} else if (tgApp && $("lightbox").classList.contains("open")) {{
-          try {{ tgApp.expand(); }} catch (_) {{}}
-        }}
+      function toggleFullscreenMode() {{
+        if ($("lightbox").classList.contains("open")) closeLightbox();
+        else openLightbox();
       }}
 
-      window.addEventListener("orientationchange", () => setTimeout(handleOrientationChange, 120));
+      $("stageFsToggleBtn").addEventListener("click", (e) => {{
+        e.stopPropagation();
+        toggleFullscreenMode();
+      }});
+      $("lightboxClose").addEventListener("click", (e) => {{
+        e.stopPropagation();
+        toggleFullscreenMode();
+      }});
+
       window.addEventListener("resize", () => {{
         if ($("lightbox").classList.contains("open")) {{
+          const lt = $("lightboxTrack");
+          if (lt && lt.clientHeight) lt.scrollTop = state.currentPhotoIdx * lt.clientHeight;
           const tgApp = getTelegramWebApp();
           if (tgApp) {{ try {{ tgApp.expand(); }} catch (_) {{}} }}
         }}
       }});
 
-      $("lightboxClose").addEventListener("click", closeLightbox);
-      $("lightbox").addEventListener("click", (e) => {{
-        if (e.target === $("lightbox")) closeLightbox();
-      }});
-
-      function getCurrentAlbumVisuals() {{
-        if (!state.currentAlbum || !Array.isArray(state.currentAlbum.photos)) return [];
-        return state.currentAlbum.photos.filter((m) => m.media_type !== "audio");
-      }}
-
-      async function swipeInsideCurrentAlbum(direction) {{
-        const album = state.currentAlbum;
-        if (!album || !album.code) return false;
-        const visuals = getCurrentAlbumVisuals();
-        if (visuals.length <= 1) return false;
-        const nextIdx = state.currentPhotoIdx + direction;
-        // Строго в пределах открытого альбома: никогда не переходим к другому альбому
-        if (nextIdx < 0 || nextIdx >= visuals.length) {{
-          return false;
-        }}
-        const inLightbox = $("lightbox").classList.contains("open");
-        const stage = inLightbox ? $("lightbox") : $("albumStage");
-        stage.classList.remove("swiping");
-        if (!inLightbox) {{
-          stage.style.transform = `translate3d(0, ${{direction > 0 ? "-32px" : "32px"}}, 0)`;
-          stage.style.opacity = "0.35";
-          await new Promise((r) => setTimeout(r, 100));
-        }}
-        // Гарантируем, что за время анимации альбом не сменился
-        if (!state.currentAlbum || state.currentAlbum.code !== album.code) return false;
-        scrollToSlide(nextIdx);
-        if (!inLightbox) {{
-          stage.classList.add("swiping");
-          stage.style.transform = `translate3d(0, ${{direction > 0 ? "24px" : "-24px"}}, 0)`;
-          stage.style.opacity = "0.45";
-          requestAnimationFrame(() => {{
-            stage.classList.remove("swiping");
-            stage.style.transform = "";
-            stage.style.opacity = "";
-          }});
-        }}
-        // Если следующий элемент внутри альбома — видео, запускаем с учётом настроек звука
-        const trackId = inLightbox ? "lightboxTrack" : "stageTrack";
-        requestAnimationFrame(() => {{
-          const activeVid = $(trackId).querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-          if (activeVid && typeof activeVid._fpAutoStart === "function") {{
-            activeVid._fpAutoStart();
-          }}
-        }});
-        return true;
-      }}
-
-      function bindVerticalAlbumSwipe(targetEl) {{
-        if (!targetEl) return;
-        let startX = 0;
-        let startY = 0;
-        let startTime = 0;
-        let lastDy = 0;
-        let tracking = false;
-        let lockedVertical = false;
-        const interactiveSel = ".fp-video-bar, input, button, a, .stage-nav, .dots-bar";
-
-        targetEl.addEventListener("touchstart", (e) => {{
-          if (e.touches.length !== 1) return;
-          if (e.target && e.target.closest && e.target.closest(interactiveSel)) return;
-          if (getCurrentAlbumVisuals().length <= 1) return;
-          tracking = true;
-          lockedVertical = false;
-          lastDy = 0;
-          startX = e.touches[0].clientX;
-          startY = e.touches[0].clientY;
-          startTime = Date.now();
-        }}, {{ passive: true }});
-
-        targetEl.addEventListener("touchmove", (e) => {{
-          if (!tracking || e.touches.length !== 1) return;
-          const dx = e.touches[0].clientX - startX;
-          const dy = e.touches[0].clientY - startY;
-          if (!lockedVertical) {{
-            if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.35) {{
-              lockedVertical = true;
-              state.isSwipingPost = true;
-              if (targetEl === $("albumStage")) targetEl.classList.add("swiping");
-            }} else if (Math.abs(dx) > 18) {{
-              tracking = false;
-              return;
-            }}
-          }}
-          if (lockedVertical) {{
-            const visuals = getCurrentAlbumVisuals();
-            const dir = dy < 0 ? 1 : -1;
-            const nextIdx = state.currentPhotoIdx + dir;
-            const atEdge = nextIdx < 0 || nextIdx >= visuals.length;
-            lastDy = dy;
-            if (e.cancelable) e.preventDefault();
-            if (targetEl === $("albumStage")) {{
-              const factor = atEdge ? 0.14 : 0.42;
-              const clamped = Math.max(-120, Math.min(120, dy * factor));
-              targetEl.style.transform = `translate3d(0, ${{clamped}}px, 0)`;
-              targetEl.style.opacity = atEdge ? "1" : String(Math.max(0.55, 1 - Math.abs(clamped) / 260));
-            }}
-            const hint = $("swipeHintPill");
-            if (hint && Math.abs(dy) > 26 && !atEdge) {{
-              hint.textContent = `${{nextIdx + 1}} / ${{visuals.length}}`;
-              hint.classList.add("show");
-            }} else if (hint) {{
-              hint.classList.remove("show");
-            }}
-          }}
-        }}, {{ passive: false }});
-
-        const finishSwipe = () => {{
-          if (!tracking) return;
-          tracking = false;
-          const hint = $("swipeHintPill");
-          if (hint) hint.classList.remove("show");
-          if (!lockedVertical) return;
-          lockedVertical = false;
-          const elapsed = Math.max(1, Date.now() - startTime);
-          const velocity = Math.abs(lastDy) / elapsed;
-          const triggered = Math.abs(lastDy) > 52 || (Math.abs(lastDy) > 26 && velocity > 0.35);
-          const visuals = getCurrentAlbumVisuals();
-          const dir = lastDy < 0 ? 1 : -1;
-          const canMove = triggered && (state.currentPhotoIdx + dir >= 0) && (state.currentPhotoIdx + dir < visuals.length);
-          if (canMove) {{
-            swipeInsideCurrentAlbum(dir).finally(() => {{
-              setTimeout(() => {{ state.isSwipingPost = false; }}, 120);
-            }});
-          }} else {{
-            if (targetEl === $("albumStage")) {{
-              targetEl.classList.remove("swiping");
-              targetEl.style.transform = "";
-              targetEl.style.opacity = "";
-            }}
-            setTimeout(() => {{ state.isSwipingPost = false; }}, 60);
-          }}
-        }};
-
-        targetEl.addEventListener("touchend", finishSwipe, {{ passive: true }});
-        targetEl.addEventListener("touchcancel", finishSwipe, {{ passive: true }});
-      }}
-
-      bindVerticalAlbumSwipe($("albumStage"));
-      bindVerticalAlbumSwipe($("lightbox"));
-
       document.addEventListener("keydown", (e) => {{
         if (!$("viewAlbum").classList.contains("active")) return;
-        if (e.key === "ArrowLeft" || e.key === "ArrowUp") {{ e.preventDefault(); swipeInsideCurrentAlbum(-1); }}
-        else if (e.key === "ArrowRight" || e.key === "ArrowDown") {{ e.preventDefault(); swipeInsideCurrentAlbum(1); }}
-        else if (e.key === "Escape") closeLightbox();
+        if (e.key === "ArrowUp") {{ e.preventDefault(); prevPhoto(); }}
+        else if (e.key === "ArrowDown") {{ e.preventDefault(); nextPhoto(); }}
+        else if (e.key === "Escape" && $("lightbox").classList.contains("open")) closeLightbox();
       }});
 
       $("openOriginalBtn").addEventListener("click", () => {{
@@ -4854,7 +4788,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (!files.length || !state.currentAlbum) return;
         const addBtn = $("editAddPhotosBtn");
         addBtn.disabled = true;
-        const CHUNK_SIZE = 2;
+        const CHUNK_SIZE = 1;
         try {{
           for (let offset = 0; offset < files.length; offset += CHUNK_SIZE) {{
             const chunk = files.slice(offset, offset + CHUNK_SIZE);
@@ -5019,9 +4953,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}, 7000);
           video.addEventListener("error", () => fail("Формат видео не поддерживается для превью"));
           video.addEventListener("loadedmetadata", () => {{
-            const target = Number.isFinite(video.duration) && video.duration > 0.2
-              ? Math.min(0.4, video.duration * 0.15)
-              : 0.05;
+            const target = Number.isFinite(video.duration) && video.duration > 0.4
+              ? Math.min(1.2, Math.max(0.35, video.duration * 0.25))
+              : 0.12;
             try {{ video.currentTime = target; }} catch (_) {{}}
           }}, {{ once: true }});
           video.addEventListener("seeked", () => capture(), {{ once: true }});
@@ -5236,10 +5170,35 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const btn = $("publishBtn");
         btn.disabled = true;
         const total = state.uploadFiles.length;
-        const CHUNK_SIZE = 2;
+        // Проверяем лимит Telegram Bot API на один файл (20 МБ), но количество файлов и публикаций не ограничено
+        const oversized = state.uploadFiles.find((e) => e.file && e.file.size > 20 * 1024 * 1024);
+        if (oversized) {{
+          btn.disabled = false;
+          btn.textContent = "Опубликовать альбом";
+          showToast(`Файл «${{oversized.file.name}}» больше 20 МБ (ограничение Telegram Bot API)`);
+          return;
+        }}
+        // Умная нарезка порций по размеру (до 15 МБ на запрос — никогда не превышает лимит порции)
+        const batches = [];
+        let curBatch = [];
+        let curBytes = 0;
+        const MAX_BATCH_BYTES = 15 * 1024 * 1024;
+        const MAX_BATCH_FILES = 3;
+        for (const entry of state.uploadFiles) {{
+          const sz = (entry.file ? entry.file.size : 0) + (entry.thumbBlob ? entry.thumbBlob.size : 0);
+          if (curBatch.length && (curBytes + sz > MAX_BATCH_BYTES || curBatch.length >= MAX_BATCH_FILES)) {{
+            batches.push(curBatch);
+            curBatch = [];
+            curBytes = 0;
+          }}
+          curBatch.push(entry);
+          curBytes += sz;
+        }}
+        if (curBatch.length) batches.push(curBatch);
+
         try {{
-          const firstBatch = state.uploadFiles.slice(0, CHUNK_SIZE);
-          btn.textContent = total > CHUNK_SIZE ? `Загрузка 1–${{firstBatch.length}} из ${{total}}…` : "Публикация…";
+          const firstBatch = batches[0];
+          btn.textContent = batches.length > 1 ? `Загрузка 1–${{firstBatch.length}} из ${{total}}…` : "Публикация…";
 
           const fd = new FormData();
           fd.append("title", $("uploadTitle").value.trim());
@@ -5276,12 +5235,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             xhr.send(formData);
           }});
 
-          const res = await uploadWithProgress("/api/upload", fd, total > CHUNK_SIZE ? `Часть 1:` : "Загрузка:");
+          const res = await uploadWithProgress("/api/upload", fd, batches.length > 1 ? `Часть 1/${{batches.length}}:` : "Загрузка:");
           const albumCode = res.album.code;
 
-          for (let offset = CHUNK_SIZE; offset < total; offset += CHUNK_SIZE) {{
-            const chunk = state.uploadFiles.slice(offset, offset + CHUNK_SIZE);
-            btn.textContent = `Загрузка ${{offset + chunk.length}} из ${{total}}…`;
+          let uploadedSoFar = firstBatch.length;
+          for (let b = 1; b < batches.length; b++) {{
+            const chunk = batches[b];
+            const fromN = uploadedSoFar + 1;
+            const toN = uploadedSoFar + chunk.length;
+            btn.textContent = `Загрузка ${{toN}} из ${{total}}…`;
             const chunkFd = new FormData();
             chunk.forEach((entry, cIdx) => {{
               chunkFd.append("photos", entry.file, entry.file.name);
@@ -5290,8 +5252,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             await uploadWithProgress(
               `/api/albums/${{encodeURIComponent(albumCode)}}/photos`,
               chunkFd,
-              `Файлы ${{offset + 1}}–${{offset + chunk.length}}/${{total}}:`
+              `Файлы ${{fromN}}–${{toN}}/${{total}}:`
             );
+            uploadedSoFar = toN;
           }}
 
           resetUploadForm();

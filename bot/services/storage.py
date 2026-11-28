@@ -674,15 +674,13 @@ class TelegramChannelStorage:
         allow_download: bool = True,
         visibility: Literal["public", "link_only"] = "public",
     ) -> PublicationRecord:
-        unique_items = _deduplicate_items(items)[:10]
+        unique_items = _deduplicate_items(items)
         if not unique_items:
             raise ValueError("Нет фотографий для публикации")
 
         await self.ensure_loaded(bot)
         async with self._lock:
-            existing = self._users.get(str(user_id), [])
-            if self.max_publications_per_user > 0 and len(existing) >= self.max_publications_per_user:
-                raise PublicationLimitError(f"Достигнут лимит публикаций ({self.max_publications_per_user}).")
+            _ = self._users.get(str(user_id), [])
 
         clean_caption = (title or caption).strip() or None
         saved_items: list[MediaItem] = []
@@ -816,9 +814,7 @@ class TelegramChannelStorage:
         await self.ensure_loaded(bot)
         async with self._lock:
             self._profiles[str(profile.id)] = profile
-            existing = self._users.get(str(profile.id), [])
-            if self.max_publications_per_user > 0 and len(existing) >= self.max_publications_per_user:
-                raise PublicationLimitError(f"Достигнут лимит публикаций ({self.max_publications_per_user}).")
+            _ = self._users.get(str(profile.id), [])
 
         saved_items: list[MediaItem] = []
         msg_ids: list[int] = []
