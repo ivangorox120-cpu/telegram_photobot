@@ -97,6 +97,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "title": rec.effective_title(),
         "description": rec.description,
         "game": rec.game,
+        "hashtags": list(rec.hashtags),
         "author_name": rec.author_name or "Автор",
         "count": len(rec.items) or rec.count,
         "cover_url": cover_url,
@@ -122,6 +123,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "title": rec.effective_title(),
         "description": rec.description,
         "game": rec.game,
+        "hashtags": list(rec.hashtags),
         "author_name": rec.author_name or "Автор",
         "count": len(rec.items),
         "cover_index": rec.cover_index,
@@ -427,14 +429,94 @@ class handler(BaseHTTPRequestHandler):
                             "user": profile.to_dict(),
                             "session_token": session_token,
                             "unread_notifications": unread,
+                            "is_admin": user.id in settings.admin_ids,
                         },
                     )
                     return
 
                 if path_lower == "/api/feed":
-                    sort_by = query.get("sort", ["popular"])[0]
-                    records = _RUNTIME.run(storage.list_public_publications(bot, sort=sort_by))
-                    self._send_json(200, {"ok": True, "items": [_album_to_card(r) for r in records]})
+                    tab = query.get("tab", [""])[0].strip().lower()
+                    sort_by = query.get("sort", ["popular"])[0].strip().lower()
+                    if not tab:
+                        tab = {"newest": "fresh", "popular": "for_you"}.get(sort_by, "for_you")
+                    window = query.get("window", ["24h"])[0].strip().lower()
+                    tag = query.get("tag", [""])[0].strip()
+                    q_text = query.get("q", [""])[0].strip()
+                    offset = int(query.get("offset", ["0"])[0] or "0")
+                    limit = int(query.get("limit", ["20"])[0] or "20")
+                    viewer = self._auth_user(required=False)
+                    records, total, has_more = _RUNTIME.run(
+                        storage.list_recommended_feed(
+                            bot,
+                            tab=tab,
+                            window=window,
+                            tag=tag,
+                            query=q_text,
+                            viewer_id=viewer.id if viewer else None,
+                            offset=offset,
+                            limit=limit,
+                        )
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "tab": tab,
+                            "total": total,
+                            "has_more": has_more,
+                            "next_offset": offset + len(records),
+                            "items": [_album_to_card(r) for r in records],
+                        },
+                    )
+                    return
+
+                if path_lower == "/api/hashtags":
+                    tag = query.get("tag", [""])[0].strip()
+                    prefix = query.get("prefix", [""])[0].strip()
+                    info = _RUNTIME.run(storage.get_hashtags_info(bot, tag=tag, prefix=prefix))
+                    self._send_json(200, {"ok": True, **info})
+                    return
+
+                if raw_path.startswith("/api/albums/") and raw_path.endswith("/similar"):
+                    code = raw_path.removeprefix("/api/albums/").removesuffix("/similar").strip("/")
+                    viewer = self._auth_user(required=False)
+                    sim = _RUNTIME.run(storage.get_similar_publications(bot, code, viewer_id=viewer.id if viewer else None))
+                    self._send_json(200, {"ok": True, "items": [_album_to_card(r) for r in sim]})
+                    return
+
+                if raw_path.startswith("/api/authors/"):
+                    aid_str = raw_path.removeprefix("/api/authors/").strip("/")
+                    if not aid_str.isdigit():
+                        self._send_json(400, {"ok": False, "error": "bad_author_id"})
+                        return
+                    viewer = self._auth_user(required=False)
+                    prof = _RUNTIME.run(storage.get_author_profile(bot, int(aid_str), viewer_id=viewer.id if viewer else None))
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "author": {
+                                **{k: v for k, v in prof.items() if k != "posts"},
+                                "posts": [_album_to_card(r) for r in prof["posts"]],
+                            },
+                        },
+                    )
+                    return
+
+                if path_lower == "/api/admin/overview":
+                    user = self._auth_user(required=True)
+                    assert user is not None
+                    if user.id not in settings.admin_ids:
+                        raise PermissionDeniedError("Доступ только для администратора.")
+                    data = _RUNTIME.run(storage.get_admin_overview(bot))
+                    self._send_json(200, {"ok": True, **data})
+                    return
+
+                if path_lower == "/api/my-analytics":
+                    user = self._auth_user(required=True)
+                    assert user is not None
+                    analytics = _RUNTIME.run(storage.get_author_analytics(bot, user.id))
+                    self._send_json(200, {"ok": True, "analytics": analytics})
                     return
 
                 if path_lower == "/api/photos":
@@ -603,7 +685,11 @@ class handler(BaseHTTPRequestHandler):
                     hdr_key = (self.headers.get("X-Viewer-Key") or "").strip()[:64]
                     ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
                     viewer_key = f"g:{hdr_key or ip or 'anon'}"
-                views_count, counted = _RUNTIME.run(storage.record_view(bot, code, viewer_key))
+                body = self._read_json_body() if int(self.headers.get("Content-Length", "0") or "0") > 0 else {}
+                src = str(body.get("source", "feed") or "feed")
+                views_count, counted = _RUNTIME.run(
+                    storage.record_view(bot, code, viewer_key, source=src, viewer_id=viewer.id if viewer else None)
+                )
                 self._send_json(200, {"ok": True, "views_count": views_count, "counted": counted})
                 return
 
@@ -618,6 +704,93 @@ class handler(BaseHTTPRequestHandler):
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
 
+            if path == "/api/signals":
+                body = self._read_json_body()
+                sig = str(body.get("signal", "")).strip()
+                if sig:
+                    _RUNTIME.run(
+                        storage.record_signal(
+                            bot,
+                            user.id,
+                            sig,
+                            album_code=str(body.get("album_code", "")).strip(),
+                            tag=str(body.get("tag", "")).strip(),
+                            author_id=int(body["author_id"]) if body.get("author_id") else None,
+                            dwell_seconds=float(body.get("dwell_seconds", 0.0) or 0.0),
+                        )
+                    )
+                self._send_json(200, {"ok": True})
+                return
+
+            if path.startswith("/api/authors/") and path.endswith("/follow"):
+                aid_str = path.removeprefix("/api/authors/").removesuffix("/follow").strip("/")
+                if not aid_str.isdigit():
+                    raise ValidationError("Некорректный ID автора.")
+                is_f, cnt = _RUNTIME.run(storage.toggle_follow(bot, user.id, int(aid_str)))
+                self._send_json(200, {"ok": True, "is_following": is_f, "followers_count": cnt})
+                return
+
+            if path.startswith("/api/albums/") and path.endswith("/hide"):
+                code = path.removeprefix("/api/albums/").removesuffix("/hide").strip("/")
+                _RUNTIME.run(storage.hide_publication(bot, user.id, code))
+                self._send_json(200, {"ok": True})
+                return
+
+            if path.startswith("/api/albums/") and path.endswith("/report"):
+                code = path.removeprefix("/api/albums/").removesuffix("/report").strip("/")
+                body = self._read_json_body()
+                rep = _RUNTIME.run(
+                    storage.report_publication(
+                        bot, user.id, code, str(body.get("reason", "")), reporter_name=profile.display_name
+                    )
+                )
+                # Отправляем уведомление о жалобе каждому админу в Telegram
+                for admin_id in settings.admin_ids:
+                    _RUNTIME.notify_telegram_async(
+                        admin_id,
+                        (
+                            f"🚩 Новая жалоба на пост «{rep['album_title']}»\n"
+                            f"Автор: {rep['author_name']} (ID: {rep['author_id']})\n"
+                            f"Отправил: {rep['reporter_name']} (ID: {rep['reporter_id']})\n"
+                            f"Причина: {rep['reason']}"
+                        ),
+                        code,
+                    )
+                self._send_json(200, {"ok": True})
+                return
+
+            if path.startswith("/api/admin/"):
+                if user.id not in settings.admin_ids:
+                    raise PermissionDeniedError("Доступ только для администратора.")
+                if path.startswith("/api/admin/reports/") and path.endswith("/dismiss"):
+                    rid = path.removeprefix("/api/admin/reports/").removesuffix("/dismiss").strip("/")
+                    _RUNTIME.run(storage.dismiss_report(bot, rid))
+                    self._send_json(200, {"ok": True})
+                    return
+                if path.startswith("/api/admin/users/") and path.endswith("/block"):
+                    uid_s = path.removeprefix("/api/admin/users/").removesuffix("/block").strip("/")
+                    if not uid_s.isdigit():
+                        raise ValidationError("Некорректный ID пользователя.")
+                    if int(uid_s) in settings.admin_ids:
+                        raise ValidationError("Нельзя заблокировать администратора.")
+                    _RUNTIME.run(storage.admin_block_user(bot, int(uid_s)))
+                    self._send_json(200, {"ok": True})
+                    return
+                if path.startswith("/api/admin/users/") and path.endswith("/unblock"):
+                    uid_s = path.removeprefix("/api/admin/users/").removesuffix("/unblock").strip("/")
+                    if not uid_s.isdigit():
+                        raise ValidationError("Некорректный ID пользователя.")
+                    _RUNTIME.run(storage.admin_unblock_user(bot, int(uid_s)))
+                    self._send_json(200, {"ok": True})
+                    return
+                if path.startswith("/api/admin/albums/") and path.endswith("/delete"):
+                    acode = path.removeprefix("/api/admin/albums/").removesuffix("/delete").strip("/")
+                    _RUNTIME.run(storage.admin_delete_publication(bot, acode))
+                    self._send_json(200, {"ok": True})
+                    return
+                self._send_json(404, {"ok": False, "error": "admin_route_not_found"})
+                return
+
             if path == "/api/notifications/read":
                 _RUNTIME.run(storage.mark_notifications_read(bot, user.id))
                 self._send_json(200, {"ok": True})
@@ -629,6 +802,10 @@ class handler(BaseHTTPRequestHandler):
                 saved_enabled = _RUNTIME.run(storage.set_notifications_enabled(bot, user.id, enabled))
                 self._send_json(200, {"ok": True, "notifications_enabled": saved_enabled})
                 return
+
+            if path == "/api/upload" or (path.startswith("/api/albums/") and (path.endswith("/photos") or path.endswith("/comments") or path.endswith("/react"))):
+                if _RUNTIME.run(storage.is_user_blocked(bot, user.id)):
+                    raise PermissionDeniedError("Ваш аккаунт заблокирован администратором.")
 
             if path == "/api/upload":
                 content_type = self.headers.get("Content-Type", "")
@@ -664,6 +841,7 @@ class handler(BaseHTTPRequestHandler):
                         title=fields.get("title", ""),
                         description=fields.get("description", ""),
                         game=fields.get("game", ""),
+                        hashtags=fields.get("hashtags", ""),
                         cover_index=cover_idx,
                         custom_cover=custom_cover,
                         allow_download=allow_dl,
@@ -818,6 +996,7 @@ class handler(BaseHTTPRequestHandler):
                         title=body.get("title"),
                         description=body.get("description"),
                         game=body.get("game"),
+                        hashtags=body.get("hashtags"),
                         cover_index=body.get("cover_index"),
                         allow_download=body.get("allow_download"),
                         visibility=body.get("visibility"),
@@ -830,6 +1009,7 @@ class handler(BaseHTTPRequestHandler):
                         "title": rec.title,
                         "description": rec.description,
                         "game": rec.game,
+                        "hashtags": list(rec.hashtags),
                         "allow_download": rec.allow_download,
                         "visibility": rec.visibility,
                     },

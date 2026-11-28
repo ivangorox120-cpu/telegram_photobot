@@ -757,7 +757,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v27",
+            "Версия: v29",
         ]:
             self.assertIn(token, html_doc)
 
@@ -796,7 +796,7 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
         self.assertIn("scroll-snap-type: y mandatory", html_doc)
         self.assertIn("openVerticalFeedBtn", html_doc)
-        self.assertIn("Версия: v27", html_doc)
+        self.assertIn("Версия: v29", html_doc)
 
 
 class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
@@ -848,6 +848,137 @@ class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
             "overscroll-behavior-y: contain;",
             "translate3d(-${idx * 100}%, 0, 0)",
             "animationend",
-            "Версия: v27",
+            "Версия: v29",
         ]:
             self.assertIn(marker, html_doc)
+
+
+class TestV28RecommendationEngine(unittest.IsolatedAsyncioTestCase):
+    async def test_hashtags_signals_personalization_trending_diversity_moderation_and_analytics(self) -> None:
+        from bot.services.recommender import normalize_tag, parse_hashtags
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        # 1. Hashtag normalization, alias mapping, deduplication & spam limit (max 10)
+        self.assertEqual(normalize_tag("#GTAV"), "gta5")
+        self.assertEqual(normalize_tag("  Киберпанк "), "cyberpunk2077")
+        tags = parse_hashtags("#GTA5 #gtav #Cars #машины #Mods #t1 #t2 #t3 #t4 #t5 #t6 #t7 #t8 #t9 #t10 #t11")
+        self.assertEqual(len(tags), 10)
+        self.assertEqual(tags[:3], ["gta5", "cars", "mods"])
+
+        bot = _FakeBot(-10012345)
+        storage = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec_v28")
+        author_a = UserProfile(id=10, display_name="Racer", username="racer")
+        author_b = UserProfile(id=20, display_name="Builder", username="builder")
+        viewer = UserProfile(id=30, display_name="Viewer", username="viewer")
+
+        p_gta = await storage.publish_uploaded_files(
+            bot=bot, profile=author_a,
+            files=[("car.jpg", b"\xff\xd8\xff" + b"a" * 30, "image/jpeg")],
+            title="Ночной дрифт", game="GTA V", hashtags="#GTAV #Cars #Photomode",
+        )
+        p_mc = await storage.publish_uploaded_files(
+            bot=bot, profile=author_b,
+            files=[("house.jpg", b"\xff\xd8\xff" + b"b" * 30, "image/jpeg")],
+            title="Замок", game="Minecraft", hashtags="#Minecraft #Nature",
+        )
+        p_gta2 = await storage.publish_uploaded_files(
+            bot=bot, profile=author_a,
+            files=[("car2.jpg", b"\xff\xd8\xff" + b"c" * 30, "image/jpeg")],
+            title="Спорткар", game="GTA V", hashtags="#gta5 #cars",
+        )
+
+        # 2. Viewer engages positively with GTA/Cars & follows author_a
+        await storage.record_signal(bot, viewer.id, "dwell", album_code=p_gta.code, dwell_seconds=18.0)
+        await storage.record_signal(bot, viewer.id, "open_album", album_code=p_gta.code)
+        await storage.toggle_reaction(bot, viewer.id, p_gta.code, "👍", actor_name="Viewer")
+        is_f, f_cnt = await storage.toggle_follow(bot, viewer.id, author_a.id)
+        self.assertTrue(is_f)
+        self.assertEqual(f_cnt, 1)
+
+        # Following tab shows only author_a's posts
+        fol_items, fol_total, _ = await storage.list_recommended_feed(bot, tab="following", viewer_id=viewer.id)
+        self.assertEqual(fol_total, 2)
+        self.assertTrue(all(r.owner_id == author_a.id for r in fol_items))
+
+        # Hashtag filter + related tags
+        tag_items, tag_total, _ = await storage.list_recommended_feed(bot, tab="for_you", tag="gtav", viewer_id=viewer.id)
+        self.assertEqual(tag_total, 2)
+        hinfo = await storage.get_hashtags_info(bot, tag="gta5", prefix="car")
+        self.assertTrue(any(x["tag"] == "cars" for x in hinfo["related"]))
+        self.assertIn("cars", hinfo["suggestions"])
+
+        # Similar posts for p_gta returns p_gta2 first
+        sim = await storage.get_similar_publications(bot, p_gta.code, viewer_id=viewer.id)
+        self.assertTrue(len(sim) >= 1 and sim[0].code == p_gta2.code)
+
+        # Diversity: For You does not place two posts by author_a consecutively when author_b is available
+        fy_items, _, _ = await storage.list_recommended_feed(bot, tab="for_you", viewer_id=viewer.id)
+        self.assertEqual(len(fy_items), 3)
+        self.assertNotEqual(fy_items[0].owner_id, fy_items[1].owner_id)
+
+        # View source tracking & exact Author Analytics
+        await storage.record_view(bot, p_gta.code, f"u:{viewer.id}", source="recommendations", viewer_id=viewer.id)
+        analytics = await storage.get_author_analytics(bot, author_a.id)
+        self.assertEqual(analytics["total_views"], 1)
+        self.assertEqual(analytics["view_sources"]["recommendations"], 1)
+        self.assertEqual(analytics["total_clicks"], 1)
+        self.assertEqual(analytics["followers_count"], 1)
+
+        # Hide & Report moderation excludes post from viewer's feed
+        await storage.hide_publication(bot, viewer.id, p_mc.code)
+        after_hide, _, _ = await storage.list_recommended_feed(bot, tab="fresh", viewer_id=viewer.id)
+        self.assertNotIn(p_mc.code, [r.code for r in after_hide])
+
+        # Verify v28 HTML markers & JS syntax
+        html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
+        for marker in ["feedTabBar", "popularTagsBar", "viewAuthor", "authorAnalyticsCard", "similarSection", "uploadHashtags", "AbortController", "Версия: v29"]:
+            self.assertIn(marker, html_doc)
+
+
+class TestV29AdminModerationAndNoAutoBan(unittest.IsolatedAsyncioTestCase):
+    async def test_mass_reports_do_not_autoban_and_admin_panel_controls_blocking(self) -> None:
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = _FakeBot(-10012345)
+        storage = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec_v29")
+        author = UserProfile(id=101, display_name="InnocentAuthor", username="innocent")
+
+        rec = await storage.publish_uploaded_files(
+            bot=bot, profile=author,
+            files=[("pic.jpg", b"\xff\xd8\xff" + b"a" * 30, "image/jpeg")],
+            title="Обычный скрин",
+        )
+
+        # 5 different users mass-report the post -> MUST NOT auto-ban author or auto-hide post globally!
+        for uid in (201, 202, 203, 204, 205):
+            await storage.report_publication(bot, uid, rec.code, "спам", reporter_name=f"User{uid}")
+
+        self.assertFalse(await storage.is_user_blocked(bot, author.id))
+        # Post is hidden for reporter 201, but STILL visible for neutral viewer 999!
+        for_rep, _, _ = await storage.list_recommended_feed(bot, tab="fresh", viewer_id=201)
+        for_neutral, _, _ = await storage.list_recommended_feed(bot, tab="fresh", viewer_id=999)
+        self.assertNotIn(rec.code, [r.code for r in for_rep])
+        self.assertIn(rec.code, [r.code for r in for_neutral])
+
+        # Admin sees all 5 reports in overview
+        overview = await storage.get_admin_overview(bot)
+        self.assertEqual(len(overview["reports"]), 5)
+
+        # Admin blocks author -> now author is blocked and posts hidden globally
+        await storage.admin_block_user(bot, author.id)
+        self.assertTrue(await storage.is_user_blocked(bot, author.id))
+        after_ban, _, _ = await storage.list_recommended_feed(bot, tab="fresh", viewer_id=999)
+        self.assertNotIn(rec.code, [r.code for r in after_ban])
+
+        # Admin unblocks author -> restored!
+        await storage.admin_unblock_user(bot, author.id)
+        self.assertFalse(await storage.is_user_blocked(bot, author.id))
+        after_unban, _, _ = await storage.list_recommended_feed(bot, tab="fresh", viewer_id=999)
+        self.assertIn(rec.code, [r.code for r in after_unban])
+
+        html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
+        self.assertIn("viewAdmin", html_doc)
+        self.assertIn("openAdminBtn", html_doc)
+        self.assertIn("Версия: v29", html_doc)

@@ -17,6 +17,19 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import BufferedInputFile, InputMediaDocument, InputMediaPhoto
 
 from bot.links import encode_publication_code
+from bot.services.recommender import (
+    UserInterestProfile,
+    compute_popular_hashtags,
+    compute_related_hashtags,
+    diversify_feed,
+    normalize_game,
+    normalize_tag,
+    parse_hashtags,
+    score_for_you,
+    score_similar,
+    score_trending,
+    suggest_hashtags,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -238,6 +251,13 @@ class PublicationRecord:
     reactions: dict[str, str] = field(default_factory=dict)  # user_id(str) -> "👍" | "👎"
     saves: list[int] = field(default_factory=list)  # user_ids who saved/bookmarked
     views: int = 0
+    hashtags: list[str] = field(default_factory=list)
+    view_sources: dict[str, int] = field(default_factory=dict)
+    view_events: list[int] = field(default_factory=list)
+    clicks: int = 0
+    shares: int = 0
+    reports: list[dict[str, Any]] = field(default_factory=list)
+    moderated_hidden: bool = False
     comments: list[CommentRecord] = field(default_factory=list)
 
     def effective_title(self) -> str:
@@ -278,6 +298,13 @@ class PublicationRecord:
             "reactions": dict(self.reactions),
             "saves": list(self.saves),
             "views": int(self.views),
+            "hashtags": list(self.hashtags),
+            "view_sources": dict(self.view_sources),
+            "view_events": list(self.view_events[-200:]),
+            "clicks": int(self.clicks),
+            "shares": int(self.shares),
+            "reports": list(self.reports[-30:]),
+            "moderated_hidden": bool(self.moderated_hidden),
             "comments": [c.to_dict() for c in self.comments],
         }
 
@@ -318,6 +345,13 @@ class PublicationRecord:
             reactions=reactions,
             saves=saves,
             views=max(0, int(data.get("views", 0) or 0)),
+            hashtags=parse_hashtags(data.get("hashtags", []), extra_text=str(data.get("description", "")) if not data.get("hashtags") else ""),
+            view_sources={str(k): int(v) for k, v in (data.get("view_sources") or {}).items() if isinstance(v, (int, float))},
+            view_events=[int(x) for x in (data.get("view_events") or []) if isinstance(x, (int, float))][-200:],
+            clicks=max(0, int(data.get("clicks", 0) or 0)),
+            shares=max(0, int(data.get("shares", 0) or 0)),
+            reports=[r for r in (data.get("reports") or []) if isinstance(r, dict)][-30:],
+            moderated_hidden=bool(data.get("moderated_hidden", False)),
             comments=comments,
         )
 
@@ -356,6 +390,14 @@ class TelegramChannelStorage:
         self._notifications: dict[str, list[NotificationRecord]] = {}
         self._last_comment_at: dict[int, float] = {}
         self._view_cooldown: dict[tuple[str, str], float] = {}
+        self._following: dict[str, list[int]] = {}
+        self._interests: dict[str, UserInterestProfile] = {}
+        self._hidden_posts: dict[str, list[str]] = {}
+        self._blocked_authors: set[int] = set()
+        self._admin_reports: list[dict[str, Any]] = []
+        self._tag_index: dict[str, set[str]] = {}
+        self._game_index: dict[str, set[str]] = {}
+        self._signal_dirty_count: int = 0
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
         async with self._lock:
@@ -391,6 +433,13 @@ class TelegramChannelStorage:
         self._by_code = {}
         self._profiles = {}
         self._notifications = {}
+        self._following = {}
+        self._interests = {}
+        self._hidden_posts = {}
+        self._blocked_authors = set()
+        self._admin_reports = []
+        self._tag_index = {}
+        self._game_index = {}
         if not raw_bytes:
             return
         try:
@@ -417,11 +466,49 @@ class TelegramChannelStorage:
                     NotificationRecord.from_dict(n) for n in notifs if isinstance(n, dict) and "id" in n
                 ][:MAX_NOTIFICATIONS_PER_USER]
 
+        for uid, flist in payload.get("following", {}).items():
+            if isinstance(flist, list):
+                self._following[str(uid)] = [int(x) for x in flist if isinstance(x, (int, float))]
+
+        for uid, prof_data in payload.get("interests", {}).items():
+            if isinstance(prof_data, dict):
+                self._interests[str(uid)] = UserInterestProfile.from_dict(prof_data)
+
+        for uid, hlist in payload.get("hidden_posts", {}).items():
+            if isinstance(hlist, list):
+                self._hidden_posts[str(uid)] = [str(x) for x in hlist if isinstance(x, str)][-300:]
+
+        raw_blocked = payload.get("blocked_authors", [])
+        if isinstance(raw_blocked, list):
+            self._blocked_authors = {int(x) for x in raw_blocked if isinstance(x, (int, float))}
+        raw_reports = payload.get("admin_reports", [])
+        if isinstance(raw_reports, list):
+            self._admin_reports = [r for r in raw_reports if isinstance(r, dict) and r.get("id")][-200:]
+
+        self._rebuild_indexes_unlocked()
+
+    def _rebuild_indexes_unlocked(self) -> None:
+        tag_idx: dict[str, set[str]] = {}
+        game_idx: dict[str, set[str]] = {}
+        for code, rec in self._by_code.items():
+            for t in rec.hashtags:
+                tag_idx.setdefault(t, set()).add(code)
+            ng = normalize_game(rec.game)
+            if ng:
+                game_idx.setdefault(ng, set()).add(code)
+        self._tag_index = tag_idx
+        self._game_index = game_idx
+
     def _serialize_index(self) -> bytes:
         payload = {
-            "version": 4,
+            "version": 5,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "profiles": {uid: p.to_dict() for uid, p in self._profiles.items()},
+            "following": {uid: list(fl) for uid, fl in self._following.items() if fl},
+            "interests": {uid: ip.to_dict() for uid, ip in self._interests.items() if ip.tags or ip.games or ip.authors or ip.seen_at},
+            "hidden_posts": {uid: list(hl[-300:]) for uid, hl in self._hidden_posts.items() if hl},
+            "blocked_authors": sorted(self._blocked_authors),
+            "admin_reports": list(self._admin_reports[-200:]),
             "notifications": {
                 uid: [n.to_dict() for n in items[:MAX_NOTIFICATIONS_PER_USER]]
                 for uid, items in self._notifications.items()
@@ -436,6 +523,7 @@ class TelegramChannelStorage:
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
     async def _persist_index_unlocked(self, bot: Bot) -> None:
+        self._rebuild_indexes_unlocked()
         data = self._serialize_index()
         input_file = BufferedInputFile(data, filename=INDEX_FILENAME)
 
@@ -672,6 +760,7 @@ class TelegramChannelStorage:
         async with self._lock:
             self._users.setdefault(str(user_id), []).insert(0, record)
             self._by_code[record.code] = record
+            self._rebuild_indexes_unlocked()
             await self._persist_index_unlocked(bot)
 
         return record
@@ -685,6 +774,7 @@ class TelegramChannelStorage:
         title: str = "",
         description: str = "",
         game: str = "",
+        hashtags: str | list[str] | None = None,
         cover_index: int = 0,
         custom_cover: tuple[str, bytes, str] | None = None,
         allow_download: bool = True,
@@ -791,6 +881,7 @@ class TelegramChannelStorage:
             title=clean_title,
             description=description.strip()[:900],
             game=game.strip()[:80],
+            hashtags=parse_hashtags(hashtags, extra_text=f"{clean_title} {description}"),
             author_name=profile.display_name,
             cover_index=max(0, min(cover_index, len(saved_items) - 1)),
             cover_item=cover_item,
@@ -967,6 +1058,7 @@ class TelegramChannelStorage:
         title: str | None = None,
         description: str | None = None,
         game: str | None = None,
+        hashtags: str | list[str] | None = None,
         cover_index: int | None = None,
         allow_download: bool | None = None,
         visibility: str | None = None,
@@ -986,6 +1078,9 @@ class TelegramChannelStorage:
                 rec.description = description.strip()[:900]
             if game is not None:
                 rec.game = game.strip()[:80]
+            if hashtags is not None:
+                rec.hashtags = parse_hashtags(hashtags, extra_text=f"{rec.title} {rec.description}")
+            self._rebuild_indexes_unlocked()
             if cover_index is not None and rec.items:
                 rec.cover_index = max(0, min(cover_index, len(rec.items) - 1))
                 rec.cover_item = None
@@ -1148,14 +1243,24 @@ class TelegramChannelStorage:
                 if notif:
                     notify_owner = rec.owner_id
 
+            ip = self._interests.setdefault(str(user_id), UserInterestProfile())
+            if my_reaction == '👍':
+                ip.record_signal('like', tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
+            elif my_reaction == '👎':
+                ip.record_signal('dislike', tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
             await self._persist_index_unlocked(bot)
             return rec.reaction_counts(), my_reaction, notify_owner, rec.effective_title()
 
-    async def record_view(self, bot: Bot, code: str, viewer_key: str) -> tuple[int, bool]:
-        """Учитывает просмотр публикации (1 раз за окно анти-накрутки, сохраняется в индексе)."""
+    async def record_view(
+        self, bot: Bot, code: str, viewer_key: str, *, source: str = "feed", viewer_id: int | None = None
+    ) -> tuple[int, bool]:
+        """Учитывает просмотр публикации (1 раз за окно анти-накрутки) + источник и временную метку тренда."""
         await self.ensure_loaded(bot)
         clean_key = (viewer_key or "anon").strip()[:80] or "anon"
+        valid_sources = {"recommendations", "search", "profile", "direct", "feed"}
+        clean_src = source if source in valid_sources else "feed"
         now = time.monotonic()
+        unix_now = int(time.time())
         async with self._lock:
             rec = self._by_code.get(code)
             if rec is None:
@@ -1169,6 +1274,13 @@ class TelegramChannelStorage:
                 cutoff = now - VIEW_COOLDOWN_SECONDS
                 self._view_cooldown = {k: v for k, v in self._view_cooldown.items() if v >= cutoff}
             rec.views = int(rec.views) + 1
+            rec.view_sources[clean_src] = int(rec.view_sources.get(clean_src, 0)) + 1
+            rec.view_events.append(unix_now)
+            if len(rec.view_events) > 200:
+                rec.view_events = rec.view_events[-200:]
+            if viewer_id is not None and viewer_id > 0:
+                prof = self._interests.setdefault(str(viewer_id), UserInterestProfile())
+                prof.seen_at[code] = float(unix_now)
             await self._persist_index_unlocked(bot)
             return int(rec.views), True
 
@@ -1201,6 +1313,9 @@ class TelegramChannelStorage:
                 if notif:
                     notify_owner = rec.owner_id
 
+            if is_saved:
+                ip = self._interests.setdefault(str(user_id), UserInterestProfile())
+                ip.record_signal('save', tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
             await self._persist_index_unlocked(bot)
             return len(rec.saves), is_saved, notify_owner, rec.effective_title()
 
@@ -1353,3 +1468,312 @@ class TelegramChannelStorage:
             return True
         except TelegramBadRequest:
             return False
+
+    def _eligible_public_records_unlocked(self, viewer_id: int | None = None) -> list[PublicationRecord]:
+        hidden_set = set(self._hidden_posts.get(str(viewer_id), [])) if viewer_id else set()
+        out: list[PublicationRecord] = []
+        for r in self._by_code.values():
+            if r.visibility != "public" or r.moderated_hidden or r.owner_id in self._blocked_authors or r.code in hidden_set or not r.items:
+                continue
+            out.append(r)
+        return out
+
+    async def list_recommended_feed(
+        self,
+        bot: Bot,
+        *,
+        tab: str = "for_you",
+        window: str = "24h",
+        tag: str = "",
+        game: str = "",
+        author_id: int | None = None,
+        query: str = "",
+        viewer_id: int | None = None,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> tuple[list[PublicationRecord], int, bool]:
+        await self.ensure_loaded(bot)
+        safe_offset = max(0, int(offset))
+        safe_limit = max(1, min(int(limit), 60))
+        norm_tag = normalize_tag(tag) if tag else ""
+        norm_game = normalize_game(game) if game else ""
+        q = (query or "").strip().lower()
+
+        async with self._lock:
+            records = self._eligible_public_records_unlocked(viewer_id)
+            if norm_tag:
+                allowed_codes = self._tag_index.get(norm_tag, set())
+                records = [r for r in records if r.code in allowed_codes]
+            if norm_game:
+                allowed_game_codes = self._game_index.get(norm_game, set())
+                records = [r for r in records if r.code in allowed_game_codes]
+            if author_id is not None and author_id > 0:
+                records = [r for r in records if r.owner_id == author_id]
+            if q:
+                q_tag = normalize_tag(q)
+                records = [
+                    r for r in records
+                    if q in (r.title or "").lower()
+                    or q in (r.description or "").lower()
+                    or q in (r.game or "").lower()
+                    or q in (r.author_name or "").lower()
+                    or (q_tag and q_tag in r.hashtags)
+                ]
+            followed = set(self._following.get(str(viewer_id), [])) if viewer_id else set()
+            interest_prof = self._interests.get(str(viewer_id)) if viewer_id else None
+
+        if tab == "following":
+            records = [r for r in records if r.owner_id in followed]
+            records.sort(key=lambda r: r.created_at, reverse=True)
+            ordered = records
+        elif tab == "fresh":
+            records.sort(key=lambda r: r.created_at, reverse=True)
+            ordered = records
+        elif tab == "trending":
+            scored = [(r, score_trending(r, window=window)) for r in records]
+            scored.sort(key=lambda pair: (pair[1], pair[0].created_at), reverse=True)
+            ordered = diversify_feed(scored)
+        else:
+            scored = [(r, score_for_you(r, interest_prof, followed_authors=followed, viewer_id=viewer_id)) for r in records]
+            scored.sort(key=lambda pair: (pair[1], pair[0].created_at), reverse=True)
+            ordered = diversify_feed(scored)
+
+        total = len(ordered)
+        page = ordered[safe_offset : safe_offset + safe_limit]
+        return page, total, (safe_offset + safe_limit) < total
+
+    async def get_similar_publications(self, bot: Bot, code: str, *, viewer_id: int | None = None, limit: int = 8) -> list[PublicationRecord]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            src = self._by_code.get(code)
+            if src is None:
+                return []
+            candidates = self._eligible_public_records_unlocked(viewer_id)
+        scored = [(c, score_similar(src, c)) for c in candidates if c.code != code]
+        scored = [pair for pair in scored if pair[1] > 0.2]
+        scored.sort(key=lambda pair: pair[1], reverse=True)
+        return [r for r, _ in scored[:limit]]
+
+    async def get_hashtags_info(self, bot: Bot, *, tag: str = "", prefix: str = "", limit: int = 16) -> dict[str, Any]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            records = self._eligible_public_records_unlocked(None)
+        return {
+            "popular": compute_popular_hashtags(records, limit=limit),
+            "related": compute_related_hashtags(records, tag, limit=10) if tag else [],
+            "suggestions": suggest_hashtags(records, prefix, limit=8),
+        }
+
+    async def toggle_follow(self, bot: Bot, user_id: int, author_id: int) -> tuple[bool, int]:
+        if user_id == author_id:
+            raise ValidationError("Нельзя подписаться на самого себя.")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            flist = self._following.setdefault(str(user_id), [])
+            if author_id in flist:
+                flist.remove(author_id)
+                is_following = False
+            else:
+                flist.append(author_id)
+                is_following = True
+                ip = self._interests.setdefault(str(user_id), UserInterestProfile())
+                ip.record_signal("follow", author_id=author_id)
+            followers_count = sum(1 for lst in self._following.values() if author_id in lst)
+            await self._persist_index_unlocked(bot)
+            return is_following, followers_count
+
+    async def get_author_profile(self, bot: Bot, author_id: int, *, viewer_id: int | None = None) -> dict[str, Any]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(author_id))
+            pubs = [r for r in self._users.get(str(author_id), []) if r.visibility == "public" and not r.moderated_hidden and r.items]
+            pubs.sort(key=lambda r: r.created_at, reverse=True)
+            followers_count = sum(1 for lst in self._following.values() if author_id in lst)
+            following_count = len(self._following.get(str(author_id), []))
+            is_following = bool(viewer_id and author_id in self._following.get(str(viewer_id), []))
+            total_views = sum(int(r.views) for r in pubs)
+            total_likes = sum(r.reaction_counts().get("👍", 0) for r in pubs)
+            if viewer_id and viewer_id != author_id:
+                ip = self._interests.setdefault(str(viewer_id), UserInterestProfile())
+                ip.record_signal("profile_open", author_id=author_id)
+        display_name = prof.display_name if prof else (pubs[0].author_name if pubs else f"Автор #{author_id}")
+        return {
+            "id": author_id,
+            "display_name": display_name,
+            "username": prof.username if prof else "",
+            "photo_url": prof.photo_url if prof else "",
+            "followers_count": followers_count,
+            "following_count": following_count,
+            "is_following": is_following,
+            "posts_count": len(pubs),
+            "total_views": total_views,
+            "total_likes": total_likes,
+            "posts": pubs,
+        }
+
+    async def record_signal(
+        self, bot: Bot, user_id: int, signal: str, *, album_code: str = "", tag: str = "", author_id: int | None = None, dwell_seconds: float = 0.0
+    ) -> None:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(album_code) if album_code else None
+            tags = list(rec.hashtags) if rec else ([tag] if tag else [])
+            game = rec.game if rec else ""
+            target_author = rec.owner_id if rec else author_id
+            if rec is not None:
+                if signal == "open_album":
+                    rec.clicks = int(rec.clicks) + 1
+                elif signal == "share":
+                    rec.shares = int(rec.shares) + 1
+            ip = self._interests.setdefault(str(user_id), UserInterestProfile())
+            ip.record_signal(signal, tags=tags, game=game, author_id=target_author, album_code=album_code, dwell_seconds=dwell_seconds)
+            self._signal_dirty_count += 1
+            if signal in {"share", "hide", "report", "follow"} or self._signal_dirty_count >= 5:
+                self._signal_dirty_count = 0
+                await self._persist_index_unlocked(bot)
+
+    async def hide_publication(self, bot: Bot, user_id: int, code: str) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            hlist = self._hidden_posts.setdefault(str(user_id), [])
+            if code not in hlist:
+                hlist.append(code)
+            if rec is not None:
+                ip = self._interests.setdefault(str(user_id), UserInterestProfile())
+                ip.record_signal("hide", tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=code)
+            await self._persist_index_unlocked(bot)
+            return True
+
+    async def report_publication(
+        self, bot: Bot, user_id: int, code: str, reason: str = "", *, reporter_name: str = ""
+    ) -> dict[str, Any]:
+        """Сохраняет жалобу для администратора и скрывает пост только в ленте отправителя (без автобана!)."""
+        await self.ensure_loaded(bot)
+        clean_reason = (reason or "Жалоба пользователя").strip()[:200]
+        now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            rep_entry = {
+                "id": secrets.token_hex(6),
+                "album_code": rec.code,
+                "album_title": rec.effective_title(),
+                "author_id": rec.owner_id,
+                "author_name": rec.author_name or f"ID {rec.owner_id}",
+                "reporter_id": user_id,
+                "reporter_name": reporter_name or f"ID {user_id}",
+                "reason": clean_reason,
+                "created_at": now_iso,
+            }
+            # Не допускаем дублирования жалоб от одного пользователя на один и тот же пост
+            already = any(r.get("album_code") == rec.code and int(r.get("reporter_id", 0)) == user_id for r in self._admin_reports)
+            if not already:
+                self._admin_reports.insert(0, rep_entry)
+                self._admin_reports = self._admin_reports[:200]
+            # Скрываем ТОЛЬКО из личной ленты отправителя — никогда не баним и не скрываем пост у других автоматически!
+            hlist = self._hidden_posts.setdefault(str(user_id), [])
+            if code not in hlist:
+                hlist.append(code)
+            ip = self._interests.setdefault(str(user_id), UserInterestProfile())
+            ip.record_signal("report", tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=code)
+            await self._persist_index_unlocked(bot)
+            return rep_entry
+
+    async def is_user_blocked(self, bot: Bot, user_id: int) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            return int(user_id) in self._blocked_authors
+
+    async def get_admin_overview(self, bot: Bot) -> dict[str, Any]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            reports = list(self._admin_reports)
+            blocked = []
+            for uid in sorted(self._blocked_authors):
+                prof = self._profiles.get(str(uid))
+                blocked.append({
+                    "id": uid,
+                    "display_name": prof.display_name if prof else f"Пользователь #{uid}",
+                    "username": prof.username if prof else "",
+                })
+        return {"reports": reports, "blocked_users": blocked}
+
+    async def dismiss_report(self, bot: Bot, report_id: str) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            before = len(self._admin_reports)
+            self._admin_reports = [r for r in self._admin_reports if r.get("id") != report_id]
+            changed = len(self._admin_reports) != before
+            if changed:
+                await self._persist_index_unlocked(bot)
+            return changed
+
+    async def admin_block_user(self, bot: Bot, target_user_id: int) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            self._blocked_authors.add(int(target_user_id))
+            self._admin_reports = [r for r in self._admin_reports if int(r.get("author_id", 0)) != int(target_user_id)]
+            await self._persist_index_unlocked(bot)
+            return True
+
+    async def admin_unblock_user(self, bot: Bot, target_user_id: int) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            self._blocked_authors.discard(int(target_user_id))
+            await self._persist_index_unlocked(bot)
+            return True
+
+    async def admin_delete_publication(self, bot: Bot, code: str) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.pop(code, None)
+            if rec is None:
+                self._admin_reports = [r for r in self._admin_reports if r.get("album_code") != code]
+                await self._persist_index_unlocked(bot)
+                return False
+            self._users[str(rec.owner_id)] = [r for r in self._users.get(str(rec.owner_id), []) if r.code != code]
+            self._admin_reports = [r for r in self._admin_reports if r.get("album_code") != code]
+            await self._persist_index_unlocked(bot)
+            return True
+
+    async def get_author_analytics(self, bot: Bot, user_id: int) -> dict[str, Any]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            pubs = list(self._users.get(str(user_id), []))
+            followers_count = sum(1 for lst in self._following.values() if user_id in lst)
+        total_views = total_likes = total_saves = total_comments = total_clicks = total_shares = 0
+        sources: dict[str, int] = {"recommendations": 0, "search": 0, "profile": 0, "direct": 0, "feed": 0}
+        tag_counts: dict[str, int] = {}
+        posts_stats: list[dict[str, Any]] = []
+        for r in pubs:
+            likes = r.reaction_counts().get("👍", 0)
+            saves = len(r.saves)
+            comments = len(r.comments)
+            views = int(r.views)
+            clicks = int(r.clicks)
+            shares = int(r.shares)
+            total_views += views; total_likes += likes; total_saves += saves
+            total_comments += comments; total_clicks += clicks; total_shares += shares
+            for sk, sv in r.view_sources.items():
+                if sk in sources:
+                    sources[sk] += int(sv)
+            for t in r.hashtags:
+                tag_counts[t] = tag_counts.get(t, 0) + max(1, views)
+            posts_stats.append({"code": r.code, "title": r.effective_title(), "views": views, "likes": likes, "saves": saves, "clicks": clicks, "shares": shares, "comments": comments, "hashtags": list(r.hashtags), "view_sources": dict(r.view_sources)})
+        top_tags = [{"tag": t, "weight": w} for t, w in sorted(tag_counts.items(), key=lambda kv: kv[1], reverse=True)[:10]]
+        posts_stats.sort(key=lambda p: p["views"], reverse=True)
+        return {
+            "followers_count": followers_count,
+            "posts_count": len(pubs),
+            "total_views": total_views,
+            "total_likes": total_likes,
+            "total_saves": total_saves,
+            "total_comments": total_comments,
+            "total_clicks": total_clicks,
+            "total_shares": total_shares,
+            "view_sources": sources,
+            "top_hashtags": top_tags,
+            "posts": posts_stats[:20],
+        }

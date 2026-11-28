@@ -45,6 +45,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     ic_gallery = icon_tag("gallery")
     ic_gamepad = icon_tag("gamepad", "ic ic-sm")
     ic_move = icon_tag("move", "ic ic-sm")
+    ic_hash = icon_tag("hash", "ic ic-sm")
+    ic_eye_off = icon_tag("eye-off", "ic ic-sm")
+    ic_flag = icon_tag("flag", "ic ic-sm")
+    ic_user_plus = icon_tag("user-plus", "ic ic-sm")
+    ic_chart = icon_tag("bar-chart", "ic ic-sm")
 
     return f"""<!DOCTYPE html>
 <html lang="ru">
@@ -1420,6 +1425,88 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       font-size: 13.5px;
     }}
     .move-album-opt:hover {{ border-color: var(--border-strong); }}
+
+    /* === v28: Рекомендации, хештеги, профиль автора и аналитика === */
+    .tags-bar {{
+      display: flex;
+      gap: 6px;
+      margin: 0 0 10px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }}
+    .tags-bar::-webkit-scrollbar {{ display: none; }}
+    .tag-pill {{
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }}
+    .tag-pill.active {{
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }}
+    .tag-suggest-row {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }}
+    .active-tag-banner {{
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      font-size: 13px;
+    }}
+    .active-tag-banner.open {{ display: flex; }}
+    .analytics-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }}
+    .stat-tile {{
+      padding: 10px 8px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      text-align: center;
+    }}
+    .stat-tile-val {{ font-size: 16px; font-weight: 700; color: var(--text); }}
+    .stat-tile-lbl {{ font-size: 11px; color: var(--muted); margin-top: 2px; }}
+    .author-link-btn {{
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
+    .similar-box {{
+      margin-top: 14px;
+    }}
+    .similar-title {{
+      font-size: 15px;
+      font-weight: 600;
+      margin: 0 0 10px;
+    }}
   </style>
 </head>
 <body>
@@ -1443,22 +1530,57 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   </header>
 
   <main class="container">
-    <!-- 1. Единая лента всех публикаций (фото, альбомы, видео) -->
+    <!-- 1. Персональная рекомендательная лента -->
     <section id="viewFeed" class="view active">
       <div class="search-box">
         <span class="search-ic">{ic_search}</span>
-        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск по играм, названию, описанию или автору…" />
+        <input id="feedSearch" class="search-input" type="search" placeholder="Поиск по #хештегам, играм, названию или автору…" />
       </div>
-      <div class="sort-bar" id="albumsSortBar">
-        <button type="button" class="sort-chip active" data-sort="popular">Популярные</button>
-        <button type="button" class="sort-chip" data-sort="newest">Новые</button>
-        <button type="button" class="sort-chip" data-sort="most_photos">Больше фото</button>
+      <div class="sort-bar" id="feedTabBar">
+        <button type="button" class="sort-chip active" data-feed-tab="for_you">Для тебя</button>
+        <button type="button" class="sort-chip" data-feed-tab="following">Подписки</button>
+        <button type="button" class="sort-chip" data-feed-tab="trending">Популярное</button>
+        <button type="button" class="sort-chip" data-feed-tab="fresh">Свежие</button>
         <button type="button" id="openVerticalFeedBtn" class="sort-chip" style="display:inline-flex;align-items:center;gap:5px;">{ic_feed} Листать</button>
       </div>
+      <div class="sort-bar" id="trendWindowBar" style="display:none;margin-top:-4px;">
+        <button type="button" class="sort-chip" data-window="1h">За час</button>
+        <button type="button" class="sort-chip active" data-window="24h">За сутки</button>
+        <button type="button" class="sort-chip" data-window="7d">За неделю</button>
+      </div>
+      <div id="activeTagBanner" class="active-tag-banner">
+        <span id="activeTagLabel" style="font-weight:600;"></span>
+        <button id="clearTagFilterBtn" class="mini-btn" type="button">{ic_close} Сбросить</button>
+      </div>
+      <div id="popularTagsBar" class="tags-bar"></div>
       <div id="feedGrid" class="grid"></div>
+      <div style="text-align:center;margin-top:14px;">
+        <button id="loadMoreFeedBtn" class="btn" type="button" style="display:none;">Загрузить ещё</button>
+      </div>
       <div id="feedEmpty" class="empty" style="display:none;">
         {ic_empty}
-        <div>Пока нет публикаций. Нажмите «Загрузить», чтобы добавить первую.</div>
+        <div id="feedEmptyText">Пока нет публикаций. Нажмите «Загрузить», чтобы добавить первую.</div>
+      </div>
+    </section>
+
+    <!-- Профиль другого автора -->
+    <section id="viewAuthor" class="view">
+      <div class="panel" style="margin-bottom:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+            <div id="authorViewAvatar" class="avatar" style="width:52px;height:52px;font-size:20px;">?</div>
+            <div style="min-width:0;">
+              <div id="authorViewName" style="font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</div>
+              <div id="authorViewStats" style="font-size:12.5px;color:var(--muted);margin-top:2px;"></div>
+            </div>
+          </div>
+          <button id="authorFollowBtn" class="btn primary" type="button">{ic_user_plus} Подписаться</button>
+        </div>
+      </div>
+      <div id="authorPostsGrid" class="grid"></div>
+      <div id="authorPostsEmpty" class="empty" style="display:none;">
+        {ic_empty}
+        <div>У этого автора пока нет публичных публикаций.</div>
       </div>
     </section>
 
@@ -1512,6 +1634,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <div>
           <label class="field-label" for="uploadGame">Игра или тема (необязательно)</label>
           <input id="uploadGame" class="input" type="text" maxlength="80" placeholder="Например: Fallout, S.T.A.L.K.E.R., GTA…" />
+        </div>
+        <div>
+          <label class="field-label" for="uploadHashtags">Хештеги (до 10 штук, через пробел)</label>
+          <input id="uploadHashtags" class="input" type="text" maxlength="220" placeholder="#GTA5 #Photomode #Cars #Screenshots" />
+          <div id="uploadTagSuggest" class="tag-suggest-row"></div>
         </div>
 
         <div>
@@ -1577,8 +1704,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <h2 id="albumTitle" class="album-name"></h2>
         </div>
         <p id="albumDesc" class="album-desc" style="display:none;"></p>
+        <div id="albumTagsBar" class="tags-bar" style="margin-top:8px;margin-bottom:2px;"></div>
         <div class="album-author-row">
-          <span id="albumAuthor"></span>
+          <button id="albumAuthor" class="author-link-btn" type="button"></button>
           <span style="display:inline-flex;align-items:center;gap:10px;">
             <span id="albumViews" class="stat-pair"></span>
             <span id="albumDate"></span>
@@ -1593,6 +1721,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <span id="noDownloadBadge" class="btn" style="display:none;opacity:0.7;cursor:default;">{ic_lock} Скачивание запрещено</span>
           <button id="shareAlbumBtn" class="btn" type="button">{ic_share} Поделиться</button>
           <button id="editAlbumBtn" class="btn" type="button" style="display:none;">{ic_edit} Редактировать</button>
+          <button id="hideAlbumBtn" class="btn" type="button" style="display:none;">{ic_eye_off} Скрыть</button>
+          <button id="reportAlbumBtn" class="btn" type="button" style="display:none;">{ic_flag} Жалоба</button>
         </div>
       </div>
 
@@ -1609,6 +1739,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </div>
         </form>
         <div id="commentsList"></div>
+      </div>
+      <div id="similarSection" class="similar-box" style="display:none;">
+        <h3 class="similar-title">Похожие публикации</h3>
+        <div id="similarGrid" class="grid"></div>
       </div>
       </div>
     </section>
@@ -1640,7 +1774,35 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </span>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v27</div>
+        <button id="openAdminBtn" class="btn" type="button" style="display:none;justify-content:center;">{ic_lock} Админ-панель (жалобы и блокировки)</button>
+
+        <div id="authorAnalyticsCard" style="display:none;margin-top:6px;padding-top:10px;border-top:1px solid var(--border);">
+          <div style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;margin-bottom:8px;">
+            {ic_chart} Статистика ваших публикаций
+          </div>
+          <div id="analyticsSummaryGrid" class="analytics-grid"></div>
+          <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
+          <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v29</div>
+      </div>
+    </section>
+
+    <!-- Админ-панель (видна только администраторам) -->
+    <section id="viewAdmin" class="view">
+      <div class="seg-row" style="margin-bottom:12px;">
+        <button id="adminTabReports" class="seg-btn active" type="button">{ic_flag} Жалобы</button>
+        <button id="adminTabBlocked" class="seg-btn" type="button">{ic_lock} Заблокированные</button>
+      </div>
+      <div id="adminReportsPane" class="panel">
+        <div id="adminReportsList"></div>
+      </div>
+      <div id="adminBlockedPane" class="panel" style="display:none;">
+        <div class="comment-input-row">
+          <input id="adminBlockIdInput" class="input" type="number" placeholder="Telegram ID пользователя для блокировки…" />
+          <button id="adminBlockManualBtn" class="btn danger" type="button">Заблокировать</button>
+        </div>
+        <div id="adminBlockedList"></div>
       </div>
     </section>
   </main>
@@ -1687,6 +1849,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <input id="editTitleInput" class="input" type="text" maxlength="120" />
         <label class="field-label" for="editGameInput">Игра или тема</label>
         <input id="editGameInput" class="input" type="text" maxlength="80" placeholder="Например: Fallout, GTA…" />
+        <label class="field-label" for="editHashtagsInput">Хештеги (до 10 штук)</label>
+        <input id="editHashtagsInput" class="input" type="text" maxlength="220" placeholder="#GTA5 #Photomode #Cars" />
+        <div id="editTagSuggest" class="tag-suggest-row"></div>
       </div>
       <div>
         <label class="field-label" for="editDescInput">Описание</label>
@@ -1781,11 +1946,23 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         initData: "",
         authToken: "",
         user: null,
+        isAdmin: false,
         feed: [],
         photos: [],
         mine: [],
         saved: [],
         sortBy: "popular",
+        feedTab: "for_you",
+        trendWindow: "24h",
+        activeTag: "",
+        feedOffset: 0,
+        feedHasMore: false,
+        feedAbort: null,
+        feedScrollY: 0,
+        lastViewSource: "recommendations",
+        currentAuthorId: 0,
+        reelSlideEnteredAt: 0,
+        reelLastCode: "",
         mineSubTab: "own",
         uploadVisibility: "public",
         searchQuery: "",
@@ -1955,9 +2132,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           markViewedInSession(code);
           try {{
             const vk = getViewerKey();
+            const hdrs = {{ "Content-Type": "application/json" }};
+            if (vk) hdrs["X-Viewer-Key"] = vk;
             const res = await apiFetch(`/api/albums/${{encodeURIComponent(code)}}/view`, {{
               method: "POST",
-              headers: vk ? {{ "X-Viewer-Key": vk }} : {{}},
+              headers: hdrs,
+              body: JSON.stringify({{ source: state.lastViewSource || "feed" }}),
             }});
             if (res && typeof res.views_count === "number") {{
               applyViewsToUI(code, res.views_count);
@@ -1997,6 +2177,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const needBack = $("lightbox").classList.contains("open")
           || state.currentView === "reel"
           || state.currentView === "album"
+          || state.currentView === "author"
+          || state.currentView === "admin"
           || state.currentView === "profile";
         try {{
           if (needBack) tgApp.BackButton.show();
@@ -2005,6 +2187,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       function switchView(name, title) {{
+        if (state.currentView === "feed" && name !== "feed") {{
+          state.feedScrollY = window.scrollY || 0;
+        }}
         state.currentView = name;
         document.body.classList.toggle("reel-active", name === "reel");
         document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
@@ -2015,11 +2200,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           mine: "viewMine",
           upload: "viewUpload",
           album: "viewAlbum",
+          author: "viewAuthor",
+          admin: "viewAdmin",
           profile: "viewProfile",
         }};
         if ($(map[name])) $(map[name]).classList.add("active");
         $("headerTitle").textContent = title;
-        $("headerBackBtn").style.display = (name === "album" || name === "profile") ? "inline-flex" : "none";
+        $("headerBackBtn").style.display = (name === "album" || name === "profile" || name === "author" || name === "admin") ? "inline-flex" : "none";
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
@@ -2030,6 +2217,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (name === "feed" || name === "saved" || name === "upload" || name === "mine") {{
           syncUrlForAlbum("", 0);
         }}
+        if (name === "feed" && state.feedScrollY > 0) {{
+          requestAnimationFrame(() => window.scrollTo(0, state.feedScrollY));
+        }}
+        if (name === "profile" && state.user) {{ loadAuthorAnalytics(); }}
         syncTelegramBackButton();
       }}
 
@@ -2056,6 +2247,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             </div>
             <div class="card-body">
               ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
+              ${{(item.hashtags && item.hashtags.length) ? `<div style="font-size:11px;color:var(--muted);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${{item.hashtags.slice(0, 3).map((t) => "#" + escapeHtml(t)).join(" ")}}</div>` : ""}}
               <h3 class="card-title"></h3>
               <div class="card-sub">
                 <span class="card-author"></span>
@@ -2113,6 +2305,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         if (!state.initData && !state.authToken) {{
           state.user = null;
+          state.isAdmin = false;
+          $("openAdminBtn").style.display = "none";
           $("userName").textContent = "Гость";
           $("profileName").textContent = "Гость";
           $("profileUsername").textContent = "Нажмите кнопку ниже для входа через Telegram";
@@ -2132,6 +2326,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         try {{
           const me = await apiFetch("/api/me");
           state.user = me.user;
+          state.isAdmin = Boolean(me.is_admin);
+          $("openAdminBtn").style.display = state.isAdmin ? "inline-flex" : "none";
           if (me.session_token) {{
             state.authToken = me.session_token;
             try {{ localStorage.setItem("photobot_auth_token", me.session_token); }} catch (_) {{}}
@@ -2151,6 +2347,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           return true;
         }} catch (err) {{
           state.user = null;
+          state.isAdmin = false;
+          $("openAdminBtn").style.display = "none";
           $("userName").textContent = "Гость";
           $("tgLoginBtn").style.display = "inline-flex";
           showToast(err.message);
@@ -2215,6 +2413,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       async function shareDirectLink(albumCode, photoIdx, title) {{
+        sendSignal("share", {{ album_code: albumCode }});
         const link = buildDirectLink(albumCode, photoIdx);
         const tgApp = getTelegramWebApp();
         if (navigator.share) {{
@@ -2496,6 +2695,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 }}
               }}
               preloadReelNeighbors(items, i);
+              const nowTs = Date.now();
+              if (state.reelLastCode && state.reelSlideEnteredAt && state.reelLastCode !== (items[i] && items[i].album_code)) {{
+                const dwellSec = (nowTs - state.reelSlideEnteredAt) / 1000;
+                sendSignal(dwellSec < 1.5 ? "skip" : "dwell", {{ album_code: state.reelLastCode, dwell_seconds: dwellSec }});
+              }}
+              state.reelLastCode = (items[i] && items[i].album_code) || "";
+              state.reelSlideEnteredAt = nowTs;
               if (items[i] && items[i].album_code) scheduleViewCount(items[i].album_code);
             }} else {{
               if (vid) vid.pause();
@@ -2533,17 +2739,178 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }}
 
-      async function refreshLists() {{
-        const sortParam = encodeURIComponent(state.sortBy || "popular");
-        const [feedData, photosData] = await Promise.all([
-          apiFetch(`/api/feed?sort=${{sortParam}}`),
-          apiFetch(`/api/photos?sort=${{sortParam}}`),
-        ]);
-        state.feed = feedData.items || [];
-        state.photos = photosData.items || [];
-        state.albumCache.clear();
-        renderFilteredFeed();
-        if (state.currentView === "reel") {{
+      function sendSignal(signal, payload = {{}}) {{
+        if (!state.user || !signal) return;
+        apiFetch("/api/signals", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{ signal, ...payload }}),
+        }}).catch(() => {{}});
+      }}
+
+      function renderTagsBar(tags, isRelated) {{
+        const bar = $("popularTagsBar");
+        bar.innerHTML = "";
+        const banner = $("activeTagBanner");
+        if (state.activeTag) {{
+          banner.classList.add("open");
+          $("activeTagLabel").textContent = `#${{state.activeTag}}${{isRelated && tags.length ? " · Похожие:" : ""}}`;
+        }} else {{
+          banner.classList.remove("open");
+        }}
+        (tags || []).forEach((item) => {{
+          const t = typeof item === "string" ? item : item.tag;
+          if (!t) return;
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `tag-pill ${{state.activeTag === t ? "active" : ""}}`;
+          b.textContent = `#${{t}}`;
+          b.addEventListener("click", () => selectHashtag(t));
+          bar.appendChild(b);
+        }});
+      }}
+
+      async function loadHashtagsBar() {{
+        try {{
+          const url = state.activeTag
+            ? `/api/hashtags?tag=${{encodeURIComponent(state.activeTag)}}`
+            : "/api/hashtags";
+          const info = await apiFetch(url);
+          if (state.activeTag && info.related && info.related.length) {{
+            renderTagsBar(info.related, true);
+          }} else {{
+            renderTagsBar(info.popular || [], false);
+          }}
+        }} catch (_) {{}}
+      }}
+
+      async function selectHashtag(tag) {{
+        const clean = String(tag || "").replace(/^#/, "").trim().toLowerCase();
+        state.activeTag = state.activeTag === clean ? "" : clean;
+        if (state.activeTag) {{
+          sendSignal("tag_click", {{ tag: state.activeTag }});
+          state.lastViewSource = "search";
+        }}
+        switchView("feed", "Лента");
+        await refreshLists(false);
+      }}
+
+      async function loadAuthorAnalytics() {{
+        const card = $("authorAnalyticsCard");
+        if (!state.user) {{
+          card.style.display = "none";
+          return;
+        }}
+        try {{
+          const res = await apiFetch("/api/my-analytics");
+          const a = res.analytics;
+          if (!a) return;
+          card.style.display = "block";
+          $("analyticsSummaryGrid").innerHTML = `
+            <div class="stat-tile"><div class="stat-tile-val">${{a.total_views || 0}}</div><div class="stat-tile-lbl">Просмотры</div></div>
+            <div class="stat-tile"><div class="stat-tile-val">${{a.total_likes || 0}}</div><div class="stat-tile-lbl">Лайки</div></div>
+            <div class="stat-tile"><div class="stat-tile-val">${{a.total_saves || 0}}</div><div class="stat-tile-lbl">Сохранения</div></div>
+            <div class="stat-tile"><div class="stat-tile-val">${{a.total_clicks || 0}}</div><div class="stat-tile-lbl">Переходы</div></div>
+            <div class="stat-tile"><div class="stat-tile-val">${{a.total_shares || 0}}</div><div class="stat-tile-lbl">Репосты</div></div>
+            <div class="stat-tile"><div class="stat-tile-val">${{a.followers_count || 0}}</div><div class="stat-tile-lbl">Подписчики</div></div>
+          `;
+          const src = a.view_sources || {{}};
+          $("analyticsSourcesBox").textContent =
+            `Источники просмотров: рекомендации — ${{src.recommendations || 0}}, поиск/теги — ${{src.search || 0}}, профиль — ${{src.profile || 0}}, прямая ссылка — ${{src.direct || 0}}, лента — ${{src.feed || 0}}`;
+          const tBox = $("analyticsTopTags");
+          tBox.innerHTML = "";
+          (a.top_hashtags || []).forEach((it) => {{
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "tag-pill";
+            b.textContent = `#${{it.tag}}`;
+            b.addEventListener("click", () => selectHashtag(it.tag));
+            tBox.appendChild(b);
+          }});
+        }} catch (_) {{}}
+      }}
+
+      async function openAuthorProfile(authorId) {{
+        if (!authorId) return;
+        state.currentAuthorId = authorId;
+        state.lastViewSource = "profile";
+        if (state.currentView !== "author") state.previousTab = state.currentView || "feed";
+        switchView("author", "Автор");
+        try {{
+          const res = await apiFetch(`/api/authors/${{encodeURIComponent(authorId)}}`);
+          const a = res.author;
+          $("headerTitle").textContent = a.display_name || "Автор";
+          $("authorViewName").textContent = a.display_name || "Автор";
+          setAvatar($("authorViewAvatar"), a.display_name, a.photo_url);
+          $("authorViewStats").textContent = `Подписчики: ${{a.followers_count || 0}} · Публикации: ${{a.posts_count || 0}} · Просмотры: ${{a.total_views || 0}}`;
+          const fBtn = $("authorFollowBtn");
+          if (state.user && state.user.id === a.id) {{
+            fBtn.style.display = "none";
+          }} else {{
+            fBtn.style.display = "inline-flex";
+            fBtn.classList.toggle("primary", !a.is_following);
+            fBtn.innerHTML = a.is_following ? `${{iconSvg("check", "ic ic-sm")}} Вы подписаны` : `${{iconSvg("user-plus", "ic ic-sm")}} Подписаться`;
+          }}
+          renderCards($("authorPostsGrid"), $("authorPostsEmpty"), a.posts || [], false);
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }}
+
+      async function loadSimilarPosts(code) {{
+        const sec = $("similarSection");
+        const grid = $("similarGrid");
+        sec.style.display = "none";
+        grid.innerHTML = "";
+        try {{
+          const res = await apiFetch(`/api/albums/${{encodeURIComponent(code)}}/similar`);
+          const items = res.items || [];
+          if (items.length) {{
+            sec.style.display = "block";
+            renderCards(grid, document.createElement("div"), items, false);
+          }}
+        }} catch (_) {{}}
+      }}
+
+      async function refreshLists(append = false) {{
+        if (state.feedAbort) {{
+          try {{ state.feedAbort.abort(); }} catch (_) {{}}
+        }}
+        const ctrl = new AbortController();
+        state.feedAbort = ctrl;
+        const offset = append ? state.feedOffset : 0;
+        const params = new URLSearchParams({{
+          tab: state.feedTab || "for_you",
+          window: state.trendWindow || "24h",
+          offset: String(offset),
+          limit: "20",
+        }});
+        if (state.activeTag) params.set("tag", state.activeTag);
+        if (state.searchQuery.trim()) params.set("q", state.searchQuery.trim());
+
+        let feedData, photosData;
+        try {{
+          [feedData, photosData] = await Promise.all([
+            apiFetch(`/api/feed?${{params.toString()}}`, {{ signal: ctrl.signal }}),
+            append ? Promise.resolve(null) : apiFetch(`/api/photos?sort=${{encodeURIComponent(state.feedTab === "fresh" ? "newest" : "popular")}}`, {{ signal: ctrl.signal }}),
+          ]);
+        }} catch (err) {{
+          if (err && err.name === "AbortError") return;
+          throw err;
+        }}
+        const incoming = feedData.items || [];
+        state.feed = append ? state.feed.concat(incoming) : incoming;
+        state.feedOffset = feedData.next_offset || state.feed.length;
+        state.feedHasMore = Boolean(feedData.has_more);
+        if (photosData) state.photos = photosData.items || [];
+        if (!append) state.albumCache.clear();
+        $("loadMoreFeedBtn").style.display = state.feedHasMore ? "inline-flex" : "none";
+        $("feedEmptyText").textContent = state.feedTab === "following"
+          ? "Вы пока ни на кого не подписаны или у авторов нет публикаций."
+          : (state.activeTag ? `По хештегу #${{state.activeTag}} публикаций не найдено.` : "Пока нет публикаций. Нажмите «Загрузить», чтобы добавить первую.");
+        renderCards($("feedGrid"), $("feedEmpty"), state.feed, false);
+        if (!append) loadHashtagsBar();
+        if (state.currentView === "reel" && !append) {{
           renderReelFeed(getFilteredPhotos(), state.reelIdx);
         }}
         if (state.user) {{
@@ -2606,6 +2973,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         switchView("album", data.title || "Альбом");
         renderAlbumPage();
         scheduleViewCount(code);
+        sendSignal("open_album", {{ album_code: code }});
+        loadSimilarPosts(code);
       }}
 
       function renderAlbumPage() {{
@@ -2791,7 +3160,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }} else {{
           $("albumDesc").style.display = "none";
         }}
+        const tagsBar = $("albumTagsBar");
+        tagsBar.innerHTML = "";
+        (album.hashtags || []).forEach((t) => {{
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = "tag-pill";
+          pill.textContent = `#${{t}}`;
+          pill.addEventListener("click", () => selectHashtag(t));
+          tagsBar.appendChild(pill);
+        }});
         $("albumAuthor").textContent = `Автор: ${{album.author_name || "Пользователь"}}`;
+        $("hideAlbumBtn").style.display = (state.user && !isOwner) ? "inline-flex" : "none";
+        $("reportAlbumBtn").style.display = (state.user && !isOwner) ? "inline-flex" : "none";
         $("albumViews").innerHTML = `${{iconSvg("eye", "ic ic-sm")}}${{album.views_count || 0}}`;
         $("albumDate").textContent = album.created_at ? album.created_at.slice(0, 10) : "";
 
@@ -2954,6 +3335,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.currentPhotoIdx = idx;
         const st = $("stageTrack");
         st.style.transform = `translate3d(-${{idx * 100}}%, 0, 0)`;
+        if (state.currentAlbum) sendSignal("flip_photo", {{ album_code: state.currentAlbum.code }});
         const cur = vis[idx];
         const canDownload = state.currentAlbum && state.currentAlbum.allow_download !== false;
         if (cur) $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
@@ -3206,6 +3588,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (!state.currentAlbum) return;
         $("editTitleInput").value = state.currentAlbum.title || "";
         $("editGameInput").value = state.currentAlbum.game || "";
+        $("editHashtagsInput").value = (state.currentAlbum.hashtags || []).map((t) => "#" + t).join(" ");
         $("editDescInput").value = state.currentAlbum.description || "";
         $("editVisibilitySelect").value = state.currentAlbum.visibility || "public";
         $("editAllowDownload").checked = state.currentAlbum.allow_download !== false;
@@ -3266,6 +3649,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             body: JSON.stringify({{
               title: $("editTitleInput").value,
               game: $("editGameInput").value,
+              hashtags: $("editHashtagsInput").value,
               description: $("editDescInput").value,
               visibility: $("editVisibilitySelect").value,
               allow_download: $("editAllowDownload").checked,
@@ -3273,6 +3657,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }});
           state.currentAlbum.title = updated.title;
           state.currentAlbum.game = updated.game || "";
+          state.currentAlbum.hashtags = updated.hashtags || [];
           state.currentAlbum.description = updated.description;
           state.albumCache.delete(state.currentAlbum.code);
           state.currentAlbum.visibility = updated.visibility;
@@ -3393,6 +3778,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.coverPreviewUrl = "";
         $("uploadTitle").value = "";
         $("uploadGame").value = "";
+        $("uploadHashtags").value = "";
+        $("uploadTagSuggest").innerHTML = "";
         $("uploadDesc").value = "";
         $("coverFileInput").value = "";
         renderCoverPreview();
@@ -3420,6 +3807,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const fd = new FormData();
           fd.append("title", $("uploadTitle").value.trim());
           fd.append("game", $("uploadGame").value.trim());
+          fd.append("hashtags", $("uploadHashtags").value.trim());
           fd.append("description", $("uploadDesc").value.trim());
           fd.append("cover_index", "0");
           fd.append("visibility", state.uploadVisibility);
@@ -3559,14 +3947,238 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         openReelAt(0, items);
       }});
 
-      document.querySelectorAll(".sort-chip").forEach((chip) => {{
+      document.querySelectorAll("[data-feed-tab]").forEach((chip) => {{
         chip.addEventListener("click", async () => {{
-          const s = chip.dataset.sort || "popular";
-          state.sortBy = s;
-          document.querySelectorAll(".sort-chip").forEach((c) => c.classList.toggle("active", c.dataset.sort === s));
-          await refreshLists();
+          const t = chip.dataset.feedTab || "for_you";
+          state.feedTab = t;
+          state.lastViewSource = t === "for_you" ? "recommendations" : "feed";
+          document.querySelectorAll("[data-feed-tab]").forEach((c) => c.classList.toggle("active", c.dataset.feedTab === t));
+          $("trendWindowBar").style.display = t === "trending" ? "flex" : "none";
+          await refreshLists(false);
         }});
       }});
+
+      document.querySelectorAll("[data-window]").forEach((chip) => {{
+        chip.addEventListener("click", async () => {{
+          const w = chip.dataset.window || "24h";
+          state.trendWindow = w;
+          document.querySelectorAll("[data-window]").forEach((c) => c.classList.toggle("active", c.dataset.window === w));
+          await refreshLists(false);
+        }});
+      }});
+
+      $("clearTagFilterBtn").addEventListener("click", async () => {{
+        state.activeTag = "";
+        await refreshLists(false);
+      }});
+
+      $("loadMoreFeedBtn").addEventListener("click", () => refreshLists(true));
+
+      let _searchDebTimer = null;
+      $("feedSearch").addEventListener("input", (e) => {{
+        state.searchQuery = e.target.value || "";
+        state.lastViewSource = state.searchQuery.trim() ? "search" : (state.feedTab === "for_you" ? "recommendations" : "feed");
+        if (_searchDebTimer) clearTimeout(_searchDebTimer);
+        _searchDebTimer = setTimeout(() => refreshLists(false), 220);
+      }});
+
+      $("albumAuthor").addEventListener("click", () => {{
+        if (state.currentAlbum && state.currentAlbum.owner_id) {{
+          openAuthorProfile(state.currentAlbum.owner_id);
+        }}
+      }});
+
+      $("authorFollowBtn").addEventListener("click", async () => {{
+        if (!state.user) {{
+          showToast("Войдите через Telegram, чтобы подписываться");
+          return;
+        }}
+        if (!state.currentAuthorId) return;
+        try {{
+          const res = await apiFetch(`/api/authors/${{state.currentAuthorId}}/follow`, {{ method: "POST" }});
+          const fBtn = $("authorFollowBtn");
+          fBtn.classList.toggle("primary", !res.is_following);
+          fBtn.innerHTML = res.is_following ? `${{iconSvg("check", "ic ic-sm")}} Вы подписаны` : `${{iconSvg("user-plus", "ic ic-sm")}} Подписаться`;
+          showToast(res.is_following ? "Вы подписались на автора" : "Подписка отменена");
+          openAuthorProfile(state.currentAuthorId);
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }});
+
+      $("hideAlbumBtn").addEventListener("click", async () => {{
+        if (!state.currentAlbum || !state.user) return;
+        try {{
+          await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/hide`, {{ method: "POST" }});
+          showToast("Публикация скрыта из рекомендаций");
+          switchView("feed", "Лента");
+          await refreshLists(false);
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }});
+
+      $("reportAlbumBtn").addEventListener("click", () => {{
+        if (!state.currentAlbum || !state.user) return;
+        askConfirm("Пожаловаться на публикацию?", "Жалоба будет отправлена администратору, а пост скроется из вашей ленты рекомендаций.", async () => {{
+          await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/report`, {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ reason: "Жалоба пользователя" }}),
+          }});
+          showToast("Жалоба отправлена");
+          switchView("feed", "Лента");
+          await refreshLists(false);
+        }});
+      }});
+
+      async function loadAdminPanel() {{
+        if (!state.isAdmin) return;
+        try {{
+          const data = await apiFetch("/api/admin/overview");
+          const rList = $("adminReportsList");
+          const reports = data.reports || [];
+          rList.innerHTML = "";
+          if (!reports.length) {{
+            rList.innerHTML = `<div style="font-size:13.5px;color:var(--muted);padding:8px 0;">Новых жалоб нет.</div>`;
+          }} else {{
+            reports.forEach((r) => {{
+              const card = document.createElement("div");
+              card.className = "notif-item";
+              card.style.cursor = "default";
+              card.innerHTML = `
+                <div style="font-size:14px;font-weight:600;">${{escapeHtml(r.album_title || "Публикация")}}</div>
+                <div style="font-size:12.5px;color:var(--muted);margin-top:3px;">
+                  Автор: <b>${{escapeHtml(r.author_name)}}</b> (ID: ${{r.author_id}}) · Жалоба от: ${{escapeHtml(r.reporter_name)}}
+                </div>
+                <div style="font-size:12.5px;margin-top:4px;">Причина: ${{escapeHtml(r.reason)}}</div>
+                <div class="actions-row" style="margin-top:8px;">
+                  <button type="button" class="mini-btn js-adm-open">Открыть</button>
+                  <button type="button" class="mini-btn js-adm-dismiss">Отклонить</button>
+                  <button type="button" class="mini-btn js-adm-del" style="color:var(--danger);">Удалить пост</button>
+                  <button type="button" class="mini-btn js-adm-ban" style="color:var(--danger);">Заблокировать автора</button>
+                </div>
+              `;
+              card.querySelector(".js-adm-open").addEventListener("click", () => openAlbum(r.album_code));
+              card.querySelector(".js-adm-dismiss").addEventListener("click", async () => {{
+                await apiFetch(`/api/admin/reports/${{encodeURIComponent(r.id)}}/dismiss`, {{ method: "POST" }});
+                showToast("Жалоба отклонена");
+                loadAdminPanel();
+              }});
+              card.querySelector(".js-adm-del").addEventListener("click", async () => {{
+                await apiFetch(`/api/admin/albums/${{encodeURIComponent(r.album_code)}}/delete`, {{ method: "POST" }});
+                showToast("Пост удалён администратором");
+                loadAdminPanel();
+                refreshLists(false);
+              }});
+              card.querySelector(".js-adm-ban").addEventListener("click", async () => {{
+                await apiFetch(`/api/admin/users/${{r.author_id}}/block`, {{ method: "POST" }});
+                showToast(`Пользователь ${{r.author_id}} заблокирован`);
+                loadAdminPanel();
+                refreshLists(false);
+              }});
+              rList.appendChild(card);
+            }});
+          }}
+
+          const bList = $("adminBlockedList");
+          const blocked = data.blocked_users || [];
+          bList.innerHTML = "";
+          if (!blocked.length) {{
+            bList.innerHTML = `<div style="font-size:13.5px;color:var(--muted);padding:8px 0;">Заблокированных пользователей нет.</div>`;
+          }} else {{
+            blocked.forEach((u) => {{
+              const row = document.createElement("div");
+              row.className = "setting-row";
+              row.innerHTML = `
+                <div>
+                  <div style="font-size:14px;font-weight:600;">${{escapeHtml(u.display_name)}}</div>
+                  <div style="font-size:12px;color:var(--muted);">ID: ${{u.id}}${{u.username ? " · @" + escapeHtml(u.username) : ""}}</div>
+                </div>
+                <button type="button" class="btn">Разблокировать</button>
+              `;
+              row.querySelector("button").addEventListener("click", async () => {{
+                await apiFetch(`/api/admin/users/${{u.id}}/unblock`, {{ method: "POST" }});
+                showToast("Пользователь разблокирован");
+                loadAdminPanel();
+                refreshLists(false);
+              }});
+              bList.appendChild(row);
+            }});
+          }}
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }}
+
+      $("openAdminBtn").addEventListener("click", () => {{
+        state.previousTab = "profile";
+        switchView("admin", "Админ-панель");
+        loadAdminPanel();
+      }});
+      $("adminTabReports").addEventListener("click", () => {{
+        $("adminTabReports").classList.add("active");
+        $("adminTabBlocked").classList.remove("active");
+        $("adminReportsPane").style.display = "flex";
+        $("adminBlockedPane").style.display = "none";
+      }});
+      $("adminTabBlocked").addEventListener("click", () => {{
+        $("adminTabBlocked").classList.add("active");
+        $("adminTabReports").classList.remove("active");
+        $("adminBlockedPane").style.display = "flex";
+        $("adminReportsPane").style.display = "none";
+      }});
+      $("adminBlockManualBtn").addEventListener("click", async () => {{
+        const rawId = ($("adminBlockIdInput").value || "").trim();
+        if (!/^\d+$/.test(rawId)) {{
+          showToast("Введите числовой Telegram ID");
+          return;
+        }}
+        try {{
+          await apiFetch(`/api/admin/users/${{rawId}}/block`, {{ method: "POST" }});
+          $("adminBlockIdInput").value = "";
+          showToast(`Пользователь ${{rawId}} заблокирован`);
+          loadAdminPanel();
+          refreshLists(false);
+        }} catch (err) {{
+          showToast(err.message);
+        }}
+      }});
+
+      function bindTagAutocomplete(inputEl, boxEl) {{
+        let deb = null;
+        const refresh = async () => {{
+          const raw = inputEl.value || "";
+          const parts = raw.split(/[\s,;]+/);
+          const cur = (parts[parts.length - 1] || "").replace(/^#/, "").trim();
+          try {{
+            const info = await apiFetch(`/api/hashtags?prefix=${{encodeURIComponent(cur)}}`);
+            const existing = new Set(parts.map((x) => x.replace(/^#/, "").toLowerCase()));
+            boxEl.innerHTML = "";
+            (info.suggestions || []).filter((t) => !existing.has(t)).slice(0, 6).forEach((t) => {{
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "tag-pill";
+              b.textContent = `#${{t}}`;
+              b.addEventListener("click", () => {{
+                const kept = parts.slice(0, -1).filter(Boolean);
+                kept.push(`#${{t}}`);
+                inputEl.value = kept.join(" ") + " ";
+                inputEl.focus();
+                refresh();
+              }});
+              boxEl.appendChild(b);
+            }});
+          }} catch (_) {{}}
+        }};
+        inputEl.addEventListener("focus", refresh);
+        inputEl.addEventListener("input", () => {{
+          if (deb) clearTimeout(deb);
+          deb = setTimeout(refresh, 160);
+        }});
+      }}
+      bindTagAutocomplete($("uploadHashtags"), $("uploadTagSuggest"));
+      bindTagAutocomplete($("editHashtagsInput"), $("editTagSuggest"));
 
       function handleBackNavigation() {{
         if ($("lightbox").classList.contains("open")) {{
@@ -3660,6 +4272,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             targetPhoto = parseInt(pMatch[2], 10);
           }}
           // Сразу открываем нужный пост без показа главной страницы; авторизация и фоновая лента грузятся параллельно
+          state.lastViewSource = "direct";
           await authenticateTelegram(false);
           await openAlbum(targetCode, Math.max(0, Number.isFinite(targetPhoto) ? targetPhoto : 0));
           refreshLists().catch(() => {{}});

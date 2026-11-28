@@ -49,6 +49,7 @@ class Settings:
     max_album_photos: int = 10
     rate_limit_seconds: float = 1.0
     webhook_secret: str = ""
+    admin_ids: tuple[int, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -111,4 +112,8 @@ class Settings:
             max_caption_length=max_caption,
             rate_limit_seconds=rate_limit,
             webhook_secret=webhook_secret,
+            admin_ids=tuple(
+                int(x) for x in os.getenv("ADMIN_IDS", "").replace(";", ",").replace(" ", ",").split(",")
+                if x.strip().lstrip("-").isdigit()
+            ),
         )
