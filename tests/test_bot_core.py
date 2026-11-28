@@ -757,7 +757,7 @@ class TestV17GlobalUpgrade(unittest.IsolatedAsyncioTestCase):
             "movePhotoModal",
             "preloadReelNeighbors",
             "syncTelegramBackButton",
-            "Версия: v26",
+            "Версия: v27",
         ]:
             self.assertIn(token, html_doc)
 
@@ -796,4 +796,58 @@ class TestV26UnifiedFeedAndNoHorizontalSwipe(unittest.TestCase):
         self.assertNotIn("scroll-snap-type: x mandatory", html_doc)
         self.assertIn("scroll-snap-type: y mandatory", html_doc)
         self.assertIn("openVerticalFeedBtn", html_doc)
-        self.assertIn("Версия: v26", html_doc)
+        self.assertIn("Версия: v27", html_doc)
+
+
+class TestV27ViewsAndAnimations(unittest.IsolatedAsyncioTestCase):
+    async def test_persistent_views_anti_inflation_and_smooth_animations(self) -> None:
+        from bot.services.storage import TelegramChannelStorage, UserProfile
+        from bot.web.miniapp import render_miniapp_html
+
+        bot = _FakeBot(-10012345)
+        storage = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec_v27")
+        user = UserProfile(id=777, display_name="Player", username="player")
+
+        rec = await storage.publish_uploaded_files(
+            bot=bot,
+            profile=user,
+            files=[
+                ("s1.jpg", b"\xff\xd8\xff" + b"a" * 30, "image/jpeg"),
+                ("s2.jpg", b"\xff\xd8\xff" + b"b" * 30, "image/jpeg"),
+                ("s3.jpg", b"\xff\xd8\xff" + b"c" * 30, "image/jpeg"),
+            ],
+            title="Мульти-альбом",
+        )
+        self.assertEqual(rec.views, 0)
+
+        # First real view from user 1 -> increments once (even though album has 3 photos)
+        cnt1, ok1 = await storage.record_view(bot, rec.code, "u:1001")
+        self.assertEqual((cnt1, ok1), (1, True))
+
+        # Immediate repeat from same viewer -> blocked by cooldown (anti-inflation)
+        cnt2, ok2 = await storage.record_view(bot, rec.code, "u:1001")
+        self.assertEqual((cnt2, ok2), (1, False))
+
+        # Distinct viewer -> increments to 2
+        cnt3, ok3 = await storage.record_view(bot, rec.code, "u:1002")
+        self.assertEqual((cnt3, ok3), (2, True))
+
+        # Reload storage from Telegram channel index -> views persist across restart!
+        storage2 = TelegramChannelStorage(channel_id=-10012345, link_secret=b"sec_v27")
+        loaded = await storage2.get_publication_by_code(bot, rec.code)
+        assert loaded is not None
+        self.assertEqual(loaded.views, 2)
+
+        # Verify eye icon, views UI, and animation fixes in rendered HTML
+        html_doc = render_miniapp_html("", bot_username="FrankPhoto_bot")
+        for marker in [
+            'id="ic-eye"',
+            "scheduleViewCount",
+            "albumViews",
+            "scroll-behavior: auto;",
+            "overscroll-behavior-y: contain;",
+            "translate3d(-${idx * 100}%, 0, 0)",
+            "animationend",
+            "Версия: v27",
+        ]:
+            self.assertIn(marker, html_doc)

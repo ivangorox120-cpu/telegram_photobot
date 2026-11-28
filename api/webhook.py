@@ -107,6 +107,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "likes_count": counts.get("👍", 0),
         "dislikes_count": counts.get("👎", 0),
         "saves_count": len(rec.saves),
+        "views_count": int(rec.views),
         "comments_count": len(rec.comments),
         "score": rec.popularity_score(),
     }
@@ -130,6 +131,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "reaction_counts": rec.reaction_counts(),
         "my_reaction": my_reaction,
         "saves_count": len(rec.saves),
+        "views_count": int(rec.views),
         "is_saved": is_saved,
         "comments": [c.to_public_dict(viewer_id) for c in rec.comments],
         "photos": [
@@ -590,6 +592,21 @@ class handler(BaseHTTPRequestHandler):
             return
 
         try:
+            if path.startswith("/api/albums/") and path.endswith("/view"):
+                code = path.removeprefix("/api/albums/").removesuffix("/view").strip("/")
+                _, _, bot, dp = _RUNTIME.ensure_started()
+                storage: TelegramChannelStorage = dp["storage"]
+                viewer = self._auth_user(required=False)
+                if viewer is not None:
+                    viewer_key = f"u:{viewer.id}"
+                else:
+                    hdr_key = (self.headers.get("X-Viewer-Key") or "").strip()[:64]
+                    ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
+                    viewer_key = f"g:{hdr_key or ip or 'anon'}"
+                views_count, counted = _RUNTIME.run(storage.record_view(bot, code, viewer_key))
+                self._send_json(200, {"ok": True, "views_count": views_count, "counted": counted})
+                return
+
             user = self._auth_user(required=True)
             assert user is not None
             profile = UserProfile(

@@ -27,6 +27,7 @@ INDEX_CAPTION = (
 )
 ALLOWED_REACTIONS = ("👍", "👎")
 COMMENT_COOLDOWN_SECONDS = 3.0
+VIEW_COOLDOWN_SECONDS = 300.0
 MAX_NOTIFICATIONS_PER_USER = 30
 
 
@@ -236,6 +237,7 @@ class PublicationRecord:
     visibility: Literal["public", "link_only"] = "public"
     reactions: dict[str, str] = field(default_factory=dict)  # user_id(str) -> "👍" | "👎"
     saves: list[int] = field(default_factory=list)  # user_ids who saved/bookmarked
+    views: int = 0
     comments: list[CommentRecord] = field(default_factory=list)
 
     def effective_title(self) -> str:
@@ -275,6 +277,7 @@ class PublicationRecord:
             "items": [item.to_dict() for item in self.items],
             "reactions": dict(self.reactions),
             "saves": list(self.saves),
+            "views": int(self.views),
             "comments": [c.to_dict() for c in self.comments],
         }
 
@@ -314,6 +317,7 @@ class PublicationRecord:
             items=items,
             reactions=reactions,
             saves=saves,
+            views=max(0, int(data.get("views", 0) or 0)),
             comments=comments,
         )
 
@@ -351,6 +355,7 @@ class TelegramChannelStorage:
         self._profiles: dict[str, UserProfile] = {}
         self._notifications: dict[str, list[NotificationRecord]] = {}
         self._last_comment_at: dict[int, float] = {}
+        self._view_cooldown: dict[tuple[str, str], float] = {}
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
         async with self._lock:
@@ -911,6 +916,7 @@ class TelegramChannelStorage:
                         "likes_count": counts.get("👍", 0),
                         "dislikes_count": counts.get("👎", 0),
                         "saves_count": len(rec.saves),
+                        "views_count": int(rec.views),
                         "comments_count": len(rec.comments),
                         "my_reaction": my_reaction,
                         "is_saved": is_saved,
@@ -1144,6 +1150,27 @@ class TelegramChannelStorage:
 
             await self._persist_index_unlocked(bot)
             return rec.reaction_counts(), my_reaction, notify_owner, rec.effective_title()
+
+    async def record_view(self, bot: Bot, code: str, viewer_key: str) -> tuple[int, bool]:
+        """Учитывает просмотр публикации (1 раз за окно анти-накрутки, сохраняется в индексе)."""
+        await self.ensure_loaded(bot)
+        clean_key = (viewer_key or "anon").strip()[:80] or "anon"
+        now = time.monotonic()
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            cd_key = (clean_key, code)
+            last_ts = self._view_cooldown.get(cd_key, 0.0)
+            if last_ts and (now - last_ts) < VIEW_COOLDOWN_SECONDS:
+                return int(rec.views), False
+            self._view_cooldown[cd_key] = now
+            if len(self._view_cooldown) > 4000:
+                cutoff = now - VIEW_COOLDOWN_SECONDS
+                self._view_cooldown = {k: v for k, v in self._view_cooldown.items() if v >= cutoff}
+            rec.views = int(rec.views) + 1
+            await self._persist_index_unlocked(bot)
+            return int(rec.views), True
 
     async def toggle_save(
         self, bot: Bot, user_id: int, code: str, *, actor_name: str = "Пользователь"
