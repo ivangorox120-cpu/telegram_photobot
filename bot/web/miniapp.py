@@ -4108,6 +4108,57 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       border: 3px solid var(--surface);
       pointer-events: none;
     }}
+
+    /* ===== v60: Полноценный зум фото (pinch + double-tap + pan), 18+ настройки и Сохранённые в профиле ===== */
+    #lightboxTrack.is-photo-zoomed {{
+      overflow-y: hidden !important;
+      touch-action: none !important;
+    }}
+    .carousel-slide img.fp-zoomable {{
+      touch-action: pan-y;
+      will-change: transform;
+      transform-origin: center center;
+    }}
+    .carousel-slide img.fp-zoomable.is-zoomed {{
+      touch-action: none !important;
+      cursor: grab;
+    }}
+    .carousel-slide img.fp-zoomable.is-zoomed:active {{
+      cursor: grabbing;
+    }}
+    .carousel-slide img.fp-zoomable.is-zoom-anim {{
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    .tiktok-tile-unsave {{
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      z-index: 4;
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(11, 11, 14, 0.78);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      backdrop-filter: blur(4px);
+    }}
+    .tiktok-tile-unsave:active {{ transform: scale(0.9); }}
+    .nsfw-badge {{
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.18);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      font-size: 11px;
+      font-weight: 700;
+    }}
   </style>
 </head>
 <body>
@@ -4392,7 +4443,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       <div class="seg-row" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px;">
         <button id="myProfTabPosts" class="seg-btn active" type="button">Публикации</button>
-        <button id="myProfTabComments" class="seg-btn" type="button">Комментарии</button>
+        <button id="myProfTabSaved" class="seg-btn" type="button">Сохранённые</button>
         <button id="myProfTabSettings" class="seg-btn" type="button">Настройки</button>
       </div>
 
@@ -4407,19 +4458,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         </div>
       </div>
 
-      <div id="myProfCommentsPane" class="comments-box" style="display:none;margin-top:0;">
-        <h3 id="myProfCommentsHeading" class="comments-title">Комментарии профиля</h3>
-        <form id="myProfCommentForm" class="comment-form">
-          <div id="myProfReplyBanner" class="reply-banner">
-            <span id="myProfReplyText"></span>
-            <button id="myProfCancelReplyBtn" type="button" class="link-btn">Отмена</button>
-          </div>
-          <div class="comment-input-row">
-            <input id="myProfCommentInput" class="input" type="text" maxlength="500" placeholder="Написать комментарий в свой профиль…" />
-            <button class="btn primary" type="submit">Отправить</button>
-          </div>
-        </form>
-        <div id="myProfCommentsList"></div>
+      <div id="myProfSavedPane" style="display:none;">
+        <div id="myProfileSavedGrid" class="tiktok-grid"></div>
+        <div id="myProfileSavedEmpty" class="empty" style="display:none;">
+          {ic_empty}
+          <div>У вас пока нет сохранённых материалов. Нажмите «Сохранить» под любым фото или видео.</div>
+        </div>
       </div>
 
       <div id="myProfSettingsPane" class="panel" style="display:none;">
@@ -4443,6 +4487,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         </div>
         <div class="setting-row">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
+            {ic_lock} Контент 18+
+          </span>
+          <button id="nsfwSettingBtn" class="btn" type="button">Выкл.</button>
+        </div>
+        <div class="setting-row">
+          <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
             {ic_settings} Упрощённые анимации
           </span>
           <button id="reducedMotionBtn" class="btn" type="button">Выкл.</button>
@@ -4456,7 +4506,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v59</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v60</div>
       </div>
     </section>
   </main>
@@ -4751,6 +4801,28 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <button id="bnCropCancelBtn" class="btn" type="button">Отмена</button>
           <button id="bnCropSaveBtn" class="btn primary" type="button">Сохранить</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Окно настроек контента 18+ (регистрация и настройки профиля) -->
+  <div id="contentSettingsModal" class="modal-backdrop" style="z-index:280;">
+    <div class="modal-card" style="max-width:400px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin:0;font-size:17px;">Настройки контента</h3>
+        <button id="csCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
+      </div>
+      <div style="font-size:13.5px;line-height:1.45;color:var(--text);">
+        В боте могут встречаться материалы для взрослых. Вы можете отключить их отображение в любое время в настройках профиля.
+      </div>
+      <div>
+        <label class="field-label" for="csBirthYearInput">Год рождения (для проверки возрастных ограничений 18+)</label>
+        <input id="csBirthYearInput" class="input" type="number" min="1900" max="2026" inputmode="numeric" placeholder="Например: 2002 (необязательно для безопасного режима)" />
+        <div id="csAgeHint" style="font-size:12px;color:var(--muted);margin-top:4px;">По умолчанию включён безопасный режим (контент 18+ скрыт).</div>
+      </div>
+      <div class="actions-row" style="justify-content:space-between;margin-top:6px;">
+        <button id="csDisableNsfwBtn" class="btn primary" type="button" style="flex:1;justify-content:center;">Не показывать 18+</button>
+        <button id="csAllowNsfwBtn" class="btn" type="button" style="flex:1;justify-content:center;">Разрешить 18+</button>
       </div>
     </div>
   </div>
@@ -5092,6 +5164,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         suppressTrackScrollUntil: 0,
         isProgrammaticScroll: false,
         isSwipingPost: false,
+        isPhotoZoomed: false,
         previousTab: "feed",
         currentView: "feed",
         albumCache: new Map(),
@@ -5655,6 +5728,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
           updateNotifBadge(me.unread_notifications || 0);
           renderNotifToggle(state.user.notifications_enabled !== false);
+          renderNsfwSettingBtn();
+          if (state.user && !state.user.content_onboarding_done) {{
+            openContentSettingsModal(true);
+          }}
           $("userName").textContent = state.user.display_name;
           setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
           $("profileName").textContent = state.user.display_name;
@@ -5695,6 +5772,48 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }}
 
+      function renderProfileSavedGrid() {{
+        const grid = $("myProfileSavedGrid");
+        const emptyEl = $("myProfileSavedEmpty");
+        if (!grid) return;
+        grid.innerHTML = "";
+        const arr = Array.isArray(state.saved) ? state.saved : [];
+        if (!arr.length) {{
+          if (emptyEl) emptyEl.style.display = "flex";
+          return;
+        }}
+        if (emptyEl) emptyEl.style.display = "none";
+        arr.forEach((item) => {{
+          const tile = document.createElement("div");
+          tile.className = "tiktok-tile";
+          const mediaHtml = item.cover_type === "audio"
+            ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-lg")}}<span>Музыка</span></div>`
+            : `<img src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
+          const topBadge = item.count > 1
+            ? `<span class="tiktok-tile-top">${{iconSvg("album", "ic ic-sm")}}${{item.count}}</span>`
+            : (item.cover_type === "video" || item.has_video ? `<span class="tiktok-tile-top">${{iconSvg("play", "ic ic-sm")}}</span>` : "");
+          tile.innerHTML = `
+            ${{mediaHtml}}
+            ${{topBadge}}
+            <button type="button" class="tiktok-tile-unsave" title="Убрать из сохранённых" aria-label="Убрать из сохранённых">${{iconSvg("close", "ic ic-xs")}}</button>
+            <span class="tiktok-tile-views">${{iconSvg("eye", "ic ic-sm")}}${{item.views_count || 0}}</span>
+          `;
+          tile.querySelector(".tiktok-tile-unsave").addEventListener("click", async (ev) => {{
+            ev.stopPropagation();
+            try {{
+              await apiFetch(`/api/albums/${{encodeURIComponent(item.code)}}/save`, {{ method: "POST" }});
+              state.saved = state.saved.filter((x) => x.code !== item.code);
+              renderMineView();
+              showToast("Удалено из сохранённых");
+            }} catch (err) {{
+              showToast((err && err.message) || "Не удалось удалить из сохранённых");
+            }}
+          }});
+          tile.addEventListener("click", () => openAlbum(item.code));
+          grid.appendChild(tile);
+        }});
+      }}
+
       function renderMineView() {{
         $("mineEmptyText").textContent = state.user
           ? "У вас пока нет публикаций. Нажмите «Загрузить» внизу."
@@ -5704,6 +5823,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           ? "У вас пока нет сохранённых публикаций."
           : "Войдите через Telegram, чтобы сохранять публикации.";
         renderCards($("savedGrid"), $("savedEmpty"), state.saved, false);
+        renderProfileSavedGrid();
       }}
 
       const VIDEO_MUTE_KEY = "frankphoto_video_muted";
@@ -8236,6 +8356,193 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
       }}
 
+
+      function resetAllPhotoZooms() {{
+        state.isPhotoZoomed = false;
+        const lt = $("lightboxTrack");
+        if (lt) lt.classList.remove("is-photo-zoomed");
+        document.querySelectorAll("img.fp-zoomable").forEach((el) => {{
+          if (typeof el._fpResetZoom === "function") el._fpResetZoom(false);
+          else {{
+            el.classList.remove("fp-zoomed", "is-zoomed", "is-zoom-anim");
+            el.style.transform = "";
+          }}
+        }});
+      }}
+
+      function attachPhotoZoom(imgEl, slideEl, opts = {{}}) {{
+        if (!imgEl || !slideEl) return;
+        const isLightbox = Boolean(opts && opts.isLightbox);
+        const onSingleTap = (opts && typeof opts.onSingleTap === "function") ? opts.onSingleTap : null;
+        imgEl.classList.add("fp-zoomable");
+
+        let scale = 1;
+        let tx = 0;
+        let ty = 0;
+        let lastTapTs = 0;
+        let singleTapTimer = null;
+        let dragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let dragOrigTx = 0;
+        let dragOrigTy = 0;
+        let pinching = false;
+        let pinchStartDist = 0;
+        let pinchStartScale = 1;
+        let pinchMoved = false;
+
+        const clampPan = (nx, ny, sc) => {{
+          if (sc <= 1.01) return {{ x: 0, y: 0 }};
+          const sr = slideEl.getBoundingClientRect();
+          const baseW = imgEl.offsetWidth || sr.width || 300;
+          const baseH = imgEl.offsetHeight || sr.height || 300;
+          const maxX = Math.max(0, (baseW * sc - sr.width) / 2);
+          const maxY = Math.max(0, (baseH * sc - sr.height) / 2);
+          return {{
+            x: Math.max(-maxX, Math.min(maxX, nx)),
+            y: Math.max(-maxY, Math.min(maxY, ny)),
+          }};
+        }};
+
+        const applyTransform = (animate = false) => {{
+          const zoomed = scale > 1.02;
+          if (!zoomed) {{ scale = 1; tx = 0; ty = 0; }}
+          const clamped = clampPan(tx, ty, scale);
+          tx = clamped.x;
+          ty = clamped.y;
+          imgEl.classList.toggle("is-zoom-anim", Boolean(animate));
+          imgEl.classList.toggle("is-zoomed", zoomed);
+          imgEl.classList.toggle("fp-zoomed", zoomed);
+          imgEl.style.transform = zoomed
+            ? `translate3d(${{tx.toFixed(1)}}px, ${{ty.toFixed(1)}}px, 0) scale(${{scale.toFixed(3)}})`
+            : "";
+          state.isPhotoZoomed = zoomed;
+          if (isLightbox) {{
+            const lt = $("lightboxTrack");
+            if (lt) lt.classList.toggle("is-photo-zoomed", zoomed);
+          }}
+        }};
+
+        imgEl._fpResetZoom = (animate = false) => {{
+          scale = 1; tx = 0; ty = 0;
+          applyTransform(animate);
+        }};
+        imgEl._fpGetScale = () => scale;
+
+        const toggleDoubleTapZoom = (clientX, clientY) => {{
+          if (scale > 1.05) {{
+            scale = 1; tx = 0; ty = 0;
+            applyTransform(true);
+            return;
+          }}
+          const sr = slideEl.getBoundingClientRect();
+          const targetScale = 2.5;
+          const cx = sr.left + sr.width / 2;
+          const cy = sr.top + sr.height / 2;
+          scale = targetScale;
+          tx = (cx - clientX) * (targetScale - 1);
+          ty = (cy - clientY) * (targetScale - 1);
+          applyTransform(true);
+        }};
+
+        slideEl.addEventListener("touchstart", (e) => {{
+          if (!e.touches) return;
+          if (e.touches.length === 2) {{
+            pinching = true;
+            dragging = false;
+            pinchMoved = true;
+            if (singleTapTimer) {{ clearTimeout(singleTapTimer); singleTapTimer = null; }}
+            pinchStartDist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            ) || 1;
+            pinchStartScale = scale;
+            imgEl.classList.remove("is-zoom-anim");
+            if (isLightbox) {{
+              const lt = $("lightboxTrack");
+              if (lt) lt.classList.add("is-photo-zoomed");
+            }}
+          }} else if (e.touches.length === 1 && scale > 1.02) {{
+            dragging = true;
+            dragStartX = e.touches[0].clientX;
+            dragStartY = e.touches[0].clientY;
+            dragOrigTx = tx;
+            dragOrigTy = ty;
+            imgEl.classList.remove("is-zoom-anim");
+          }}
+        }}, {{ passive: true }});
+
+        slideEl.addEventListener("touchmove", (e) => {{
+          if (!e.touches) return;
+          if (pinching && e.touches.length === 2) {{
+            if (e.cancelable) e.preventDefault();
+            e.stopPropagation();
+            const d = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+            scale = Math.max(1, Math.min(4.5, pinchStartScale * (d / pinchStartDist)));
+            applyTransform(false);
+          }} else if (dragging && e.touches.length === 1 && scale > 1.02) {{
+            if (e.cancelable) e.preventDefault();
+            e.stopPropagation();
+            tx = dragOrigTx + (e.touches[0].clientX - dragStartX);
+            ty = dragOrigTy + (e.touches[0].clientY - dragStartY);
+            applyTransform(false);
+          }}
+        }}, {{ passive: false }});
+
+        slideEl.addEventListener("touchend", (e) => {{
+          if (pinching && (!e.touches || e.touches.length < 2)) {{
+            pinching = false;
+            if (scale <= 1.05) {{ scale = 1; tx = 0; ty = 0; applyTransform(true); }}
+            else applyTransform(false);
+            setTimeout(() => {{ pinchMoved = false; }}, 120);
+          }}
+          if (!e.touches || e.touches.length === 0) dragging = false;
+        }}, {{ passive: true }});
+
+        imgEl.addEventListener("pointerdown", (e) => {{
+          if (e.pointerType === "touch" || scale <= 1.02) return;
+          dragging = true;
+          dragStartX = e.clientX;
+          dragStartY = e.clientY;
+          dragOrigTx = tx;
+          dragOrigTy = ty;
+          imgEl.classList.remove("is-zoom-anim");
+          try {{ imgEl.setPointerCapture(e.pointerId); }} catch (_) {{}}
+        }});
+        imgEl.addEventListener("pointermove", (e) => {{
+          if (!dragging || e.pointerType === "touch" || scale <= 1.02) return;
+          tx = dragOrigTx + (e.clientX - dragStartX);
+          ty = dragOrigTy + (e.clientY - dragStartY);
+          applyTransform(false);
+        }});
+        imgEl.addEventListener("pointerup", () => {{ dragging = false; }});
+        imgEl.addEventListener("pointercancel", () => {{ dragging = false; }});
+
+        imgEl.addEventListener("click", (ev) => {{
+          if (state.isSwipingPost || pinchMoved) return;
+          ev.stopPropagation();
+          const nowTs = Date.now();
+          if (nowTs - lastTapTs < 270) {{
+            if (singleTapTimer) {{ clearTimeout(singleTapTimer); singleTapTimer = null; }}
+            lastTapTs = 0;
+            toggleDoubleTapZoom(ev.clientX, ev.clientY);
+            return;
+          }}
+          lastTapTs = nowTs;
+          if (scale > 1.02 || !onSingleTap) return;
+          const cx = ev.clientX;
+          const rect = imgEl.getBoundingClientRect();
+          const relX = rect.width > 0 ? ((cx - rect.left) / rect.width) : 0.65;
+          singleTapTimer = setTimeout(() => {{
+            singleTapTimer = null;
+            if (scale <= 1.02) onSingleTap(relX);
+          }}, 210);
+        }});
+      }}
+
       function renderAlbumPage() {{
         const album = state.currentAlbum;
         if (!album || !album.photos.length) return;
@@ -8300,28 +8607,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 im.src = item.url;
                 im.alt = `Фото ${{idx + 1}}`;
                 im.draggable = canDownload;
-                im.classList.add("fp-zoomable");
-                let lastTapTs = 0;
-                let singleTapTimer = null;
-                im.addEventListener("click", (ev) => {{
-                  if (state.isSwipingPost) return;
-                  ev.stopPropagation();
-                  const nowTs = Date.now();
-                  if (nowTs - lastTapTs < 260) {{
-                    if (singleTapTimer) {{ clearTimeout(singleTapTimer); singleTapTimer = null; }}
-                    im.classList.toggle("fp-zoomed");
-                    lastTapTs = 0;
-                    return;
-                  }}
-                  lastTapTs = nowTs;
-                  if (im.classList.contains("fp-zoomed") || visuals.length <= 1) return;
-                  const rect = im.getBoundingClientRect();
-                  const relX = rect.width > 0 ? ((ev.clientX - rect.left) / rect.width) : 0.65;
-                  singleTapTimer = setTimeout(() => {{
-                    singleTapTimer = null;
+                attachPhotoZoom(im, slide, {{
+                  isLightbox: false,
+                  onSingleTap: visuals.length > 1 ? ((relX) => {{
                     if (relX < 0.34) prevPhoto({{ axis: "x" }});
                     else nextPhoto({{ axis: "x" }});
-                  }}, 190);
+                  }}) : null,
                 }});
                 if (!canDownload) im.classList.add("protected-img");
                 
@@ -8344,11 +8635,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 lbSlide.dataset.videoSlot = "1";
               }} else {{
                 const lim = document.createElement("img");
-                lim.src = item.url;
+                lim.decoding = "async";
+                lim.src = item.original_url || item.url;
                 lim.alt = `Фото ${{idx + 1}}`;
                 lim.draggable = canDownload;
                 if (!canDownload) lim.classList.add("protected-img");
                 lbSlide.appendChild(lim);
+                attachPhotoZoom(lim, lbSlide, {{ isLightbox: true }});
                 if (!canDownload) {{
                   const lsh = document.createElement("div");
                   lsh.className = "stage-shield active";
@@ -8878,7 +9171,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
         virtualizeAlbumVideos(idx);
         // Предзагрузка соседних фото и сброс зума при переходе
-        document.querySelectorAll(".fp-zoomed").forEach((el) => el.classList.remove("fp-zoomed"));
+        resetAllPhotoZooms();
         [idx - 1, idx + 1].forEach((ni) => {{
           if (ni >= 0 && ni < visLen && vis[ni] && vis[ni].media_type === "photo" && vis[ni].url) {{
             if (!state._preloadedPhotos) state._preloadedPhotos = new Set();
@@ -9010,7 +9303,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }};
 
         containerEl.addEventListener("touchstart", (e) => {{
-          if (!e.touches || e.touches.length !== 1) {{ tracking = false; return; }}
+          if (state.isPhotoZoomed || !e.touches || e.touches.length !== 1) {{ tracking = false; return; }}
           if (isInteractiveTarget(e.target)) {{ tracking = false; return; }}
           const vis = getCurrentAlbumVisuals();
           if (vis.length <= 1) {{ tracking = false; return; }}
@@ -9127,6 +9420,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function closeLightbox(opts = {{}}) {{
         const fromOrientation = Boolean(opts && opts.fromOrientation);
         if (!$("lightbox").classList.contains("open")) return;
+        resetAllPhotoZooms();
         const targetIdx = resolveActiveSlideIndex();
         suppressTrackScroll(500);
         attachVideoPlayersTo("stage");
@@ -10746,46 +11040,100 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         renderTikTokGrid($("myProfileGrid"), $("myProfilePostsEmpty"), data.posts || [], append);
         $("myProfLoadMoreBtn").style.display = state.myHasMore ? "inline-flex" : "none";
         if (!append) {{
-          renderProfileCommentsList(
-            $("myProfCommentsList"), $("myProfCommentsHeading"), uid, data.profile_comments || [], true,
-            (c) => {{
-              state.profileReplyToId = c.id;
-              $("myProfReplyText").textContent = `Ответ для ${{c.author_name}}`;
-              $("myProfReplyBanner").classList.add("open");
-              $("myProfCommentInput").focus();
-            }},
-            () => loadMyRichProfile(false, true)
-          );
+          renderProfileSavedGrid();
+          renderNsfwSettingBtn();
         }}
       }}
 
-      // Вкладки своего профиля
-      [["myProfTabPosts", "myProfPostsPane"], ["myProfTabComments", "myProfCommentsPane"], ["myProfTabSettings", "myProfSettingsPane"]].forEach(([btnId, paneId]) => {{
+      // Вкладки своего профиля: Публикации / Сохранённые / Настройки
+      [["myProfTabPosts", "myProfPostsPane"], ["myProfTabSaved", "myProfSavedPane"], ["myProfTabSettings", "myProfSettingsPane"]].forEach(([btnId, paneId]) => {{
         $(btnId).addEventListener("click", () => {{
-          ["myProfTabPosts", "myProfTabComments", "myProfTabSettings"].forEach((id) => $(id).classList.toggle("active", id === btnId));
-          ["myProfPostsPane", "myProfCommentsPane", "myProfSettingsPane"].forEach((id) => {{ $(id).style.display = id === paneId ? (id === "myProfSettingsPane" ? "flex" : "block") : "none"; }});
+          ["myProfTabPosts", "myProfTabSaved", "myProfTabSettings"].forEach((id) => $(id).classList.toggle("active", id === btnId));
+          ["myProfPostsPane", "myProfSavedPane", "myProfSettingsPane"].forEach((id) => {{ $(id).style.display = id === paneId ? (id === "myProfSettingsPane" ? "flex" : "block") : "none"; }});
+          if (paneId === "myProfSavedPane") renderProfileSavedGrid();
         }});
       }});
       $("myProfLoadMoreBtn").addEventListener("click", () => loadMyRichProfile(true, true));
-      $("myProfCancelReplyBtn").addEventListener("click", () => {{ state.profileReplyToId = ""; $("myProfReplyBanner").classList.remove("open"); }});
-      $("myProfCommentForm").addEventListener("submit", async (e) => {{
-        e.preventDefault();
-        if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
-        const text = $("myProfCommentInput").value.trim();
-        if (!text) return;
+
+      // ===== Система контента 18+ (регистрация + возрастные ограничения + настройки профиля) =====
+      function renderNsfwSettingBtn() {{
+        const btn = $("nsfwSettingBtn");
+        if (!btn) return;
+        if (!state.user) {{
+          btn.textContent = "Выкл.";
+          btn.classList.remove("primary");
+          return;
+        }}
+        const by = Number(state.user.birth_year || 0);
+        const curY = new Date().getFullYear();
+        const isMinor = by > 1900 && (curY - by) < 18;
+        if (isMinor) {{
+          btn.textContent = "Заблокировано (<18)";
+          btn.classList.remove("primary");
+        }} else if (state.user.allow_nsfw) {{
+          btn.textContent = "Разрешён (18+)";
+          btn.classList.add("primary");
+        }} else {{
+          btn.textContent = "Не показывать";
+          btn.classList.remove("primary");
+        }}
+      }}
+
+      function openContentSettingsModal(isOnboarding = false) {{
+        const modal = $("contentSettingsModal");
+        if (!modal) return;
+        const inp = $("csBirthYearInput");
+        const hint = $("csAgeHint");
+        const allowBtn = $("csAllowNsfwBtn");
+        const by = Number((state.user && state.user.birth_year) || 0);
+        inp.value = by > 1900 ? String(by) : "";
+        const curY = new Date().getFullYear();
+        const isMinor = by > 1900 && (curY - by) < 18;
+        if (isMinor) {{
+          hint.textContent = "Для пользователей младше 18 лет контент 18+ заблокирован независимо от настроек.";
+          allowBtn.disabled = true;
+        }} else {{
+          hint.textContent = isOnboarding
+            ? "По умолчанию выбран безопасный режим. Для включения 18+ укажите год рождения."
+            : "Изменения сохраняются в профиле и применяются ко всем разделам бота.";
+          allowBtn.disabled = false;
+        }}
+        modal.classList.add("open");
+      }}
+
+      async function saveContentPreference(allowNsfw) {{
+        if (!state.user) {{
+          showToast("Сначала войдите через Telegram");
+          return;
+        }}
+        const rawYear = ($("csBirthYearInput").value || "").trim();
+        const birthYear = rawYear ? parseInt(rawYear, 10) : (Number(state.user.birth_year || 0) || 0);
         try {{
-          await apiFetch(`/api/profile/${{state.user.id}}/comments`, {{
+          const res = await apiFetch("/api/settings/content", {{
             method: "POST",
             headers: {{ "Content-Type": "application/json" }},
-            body: JSON.stringify({{ text, reply_to_id: state.profileReplyToId }}),
+            body: JSON.stringify({{
+              allow_nsfw: Boolean(allowNsfw),
+              birth_year: birthYear,
+              onboarding_done: true,
+            }}),
           }});
-          $("myProfCommentInput").value = "";
-          state.profileReplyToId = "";
-          $("myProfReplyBanner").classList.remove("open");
-          state.profileCache.delete(state.user.id);
-          await loadMyRichProfile(false, true);
-        }} catch (err) {{ showToast(err.message); }}
-      }});
+          if (res && res.user) {{
+            state.user = {{ ...state.user, ...res.user }};
+          }}
+          renderNsfwSettingBtn();
+          $("contentSettingsModal").classList.remove("open");
+          showToast(state.user.allow_nsfw ? "Контент 18+ разрешён" : "Включён безопасный режим (без 18+)");
+          await refreshLists(false);
+        }} catch (err) {{
+          showToast((err && err.message) || "Не удалось сохранить настройки контента");
+        }}
+      }}
+
+      $("nsfwSettingBtn").addEventListener("click", () => openContentSettingsModal(false));
+      $("csCloseBtn").addEventListener("click", () => $("contentSettingsModal").classList.remove("open"));
+      $("csDisableNsfwBtn").addEventListener("click", () => saveContentPreference(false));
+      $("csAllowNsfwBtn").addEventListener("click", () => saveContentPreference(true));
 
       // Вкладки чужого профиля + комментарии
       $("authorTabPosts").addEventListener("click", () => {{

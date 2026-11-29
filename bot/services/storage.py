@@ -99,6 +99,17 @@ class UserProfile:
     links: list[dict[str, str]] = field(default_factory=list)
     profile_comments_enabled: bool = True
     profile_comments: list[dict[str, Any]] = field(default_factory=list)
+    birth_year: int = 0
+    content_onboarding_done: bool = False
+    allow_nsfw: bool = False
+    saved_at: dict[str, str] = field(default_factory=dict)
+
+    def can_enable_nsfw(self, current_year: int | None = None) -> bool:
+        yr = current_year if current_year is not None else datetime.now(timezone.utc).year
+        return bool(self.birth_year and 1900 <= int(self.birth_year) <= yr and (yr - int(self.birth_year)) >= 18)
+
+    def effective_allow_nsfw(self, current_year: int | None = None) -> bool:
+        return bool(self.allow_nsfw and self.can_enable_nsfw(current_year))
 
     def effective_display_name(self) -> str:
         return (self.custom_display_name or self.display_name or "Пользователь").strip()
@@ -157,6 +168,10 @@ class UserProfile:
             "links": list(self.links[:8]),
             "profile_comments_enabled": bool(self.profile_comments_enabled),
             "notifications_enabled": bool(self.notifications_enabled),
+            "birth_year": int(self.birth_year or 0),
+            "content_onboarding_done": bool(self.content_onboarding_done),
+            "allow_nsfw": bool(self.effective_allow_nsfw()),
+            "can_enable_nsfw": bool(self.can_enable_nsfw()),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -219,6 +234,14 @@ class UserProfile:
             links=clean_links,
             profile_comments_enabled=bool(data.get("profile_comments_enabled", True)),
             profile_comments=[c for c in raw_pcomments if isinstance(c, dict)],
+            birth_year=int(data.get("birth_year", 0) or 0),
+            content_onboarding_done=bool(data.get("content_onboarding_done", False)),
+            allow_nsfw=bool(data.get("allow_nsfw", False)),
+            saved_at={
+                str(k): str(v)
+                for k, v in (data.get("saved_at") or {}).items()
+                if isinstance(k, str) and isinstance(v, str)
+            } if isinstance(data.get("saved_at"), dict) else {},
         )
 
 
@@ -536,7 +559,21 @@ class PublicationRecord:
     downloads: int = 0
     reports: list[dict[str, Any]] = field(default_factory=list)
     moderated_hidden: bool = False
+    content_rating: str = "safe"  # "safe" | "nsfw" | "needs_review"
+    content_rating_label: str = "Без возрастных ограничений"
+    content_rating_score: float = 0.0
+    content_rating_version: str = ""
+    content_rating_frames: int = 0
     comments: list[CommentRecord] = field(default_factory=list)
+
+    def is_visible_for_viewer(self, *, viewer_allow_nsfw: bool = False, viewer_id: int | None = None) -> bool:
+        if viewer_id and int(viewer_id) == int(self.owner_id):
+            return True
+        if self.content_rating == "nsfw":
+            return bool(viewer_allow_nsfw)
+        if self.content_rating == "needs_review":
+            return False
+        return True
 
     def effective_title(self) -> str:
         if self.title or self.caption:
@@ -592,6 +629,11 @@ class PublicationRecord:
             "downloads": int(self.downloads),
             "reports": list(self.reports[-30:]),
             "moderated_hidden": bool(self.moderated_hidden),
+            "content_rating": self.content_rating if self.content_rating in {"safe", "nsfw", "needs_review"} else "safe",
+            "content_rating_label": self.content_rating_label or "Без возрастных ограничений",
+            "content_rating_score": round(float(self.content_rating_score or 0.0), 4),
+            "content_rating_version": str(self.content_rating_version or ""),
+            "content_rating_frames": int(self.content_rating_frames or 0),
             "comments": [c.to_dict() for c in self.comments],
         }
 
@@ -640,6 +682,18 @@ class PublicationRecord:
             downloads=max(0, int(data.get("downloads", 0) or 0)),
             reports=[r for r in (data.get("reports") or []) if isinstance(r, dict)][-30:],
             moderated_hidden=bool(data.get("moderated_hidden", False)),
+            content_rating=(
+                str(data.get("content_rating", "safe"))
+                if str(data.get("content_rating", "safe")) in {"safe", "nsfw", "needs_review"}
+                else "safe"
+            ),
+            content_rating_label=str(data.get("content_rating_label", "") or (
+                "18+" if data.get("content_rating") == "nsfw"
+                else ("Требуется проверка" if data.get("content_rating") == "needs_review" else "Без возрастных ограничений")
+            )),
+            content_rating_score=float(data.get("content_rating_score", 0.0) or 0.0),
+            content_rating_version=str(data.get("content_rating_version", "") or ""),
+            content_rating_frames=int(data.get("content_rating_frames", 0) or 0),
             comments=comments,
         )
 
@@ -1801,11 +1855,105 @@ class TelegramChannelStorage:
     async def list_all_publications(self, bot: Bot) -> list[PublicationRecord]:
         return await self.list_public_publications(bot)
 
+    def _viewer_allows_nsfw_unlocked(self, viewer_id: int | None) -> bool:
+        if not viewer_id:
+            return False
+        prof = self._profiles.get(str(viewer_id))
+        return bool(prof and prof.effective_allow_nsfw())
+
+    async def viewer_allows_nsfw(self, bot: Bot, viewer_id: int | None) -> bool:
+        if not viewer_id:
+            return False
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            return self._viewer_allows_nsfw_unlocked(viewer_id)
+
+    async def update_content_preferences(
+        self,
+        bot: Bot,
+        user_id: int,
+        *,
+        allow_nsfw: bool | None = None,
+        birth_year: int | None = None,
+        onboarding_done: bool = True,
+    ) -> UserProfile:
+        await self.ensure_loaded(bot)
+        cur_year = datetime.now(timezone.utc).year
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name="Пользователь")
+                self._profiles[str(user_id)] = prof
+
+            if birth_year is not None:
+                by = int(birth_year or 0)
+                if by != 0 and (by < 1900 or by > cur_year):
+                    raise ValidationError(f"Укажите корректный год рождения (1900–{cur_year}).")
+                prof.birth_year = by
+
+            if onboarding_done:
+                prof.content_onboarding_done = True
+
+            if allow_nsfw is not None:
+                if allow_nsfw:
+                    if not prof.can_enable_nsfw(cur_year):
+                        prof.allow_nsfw = False
+                        await self._persist_index_unlocked(bot)
+                        if prof.birth_year and (cur_year - prof.birth_year) < 18:
+                            raise ValidationError("Контент 18+ заблокирован для пользователей младше 18 лет.")
+                        raise ValidationError("Чтобы разрешить контент 18+, подтвердите год рождения (18+).")
+                    prof.allow_nsfw = True
+                else:
+                    prof.allow_nsfw = False
+
+            if not prof.can_enable_nsfw(cur_year):
+                prof.allow_nsfw = False
+
+            await self._persist_index_unlocked(bot)
+            return prof
+
+    async def update_publication_content_rating(
+        self,
+        bot: Bot,
+        code: str,
+        *,
+        rating: str,
+        label: str,
+        score: float,
+        version: str,
+        frames: int,
+    ) -> bool:
+        await self.ensure_loaded(bot)
+        safe_rating = rating if rating in {"safe", "nsfw", "needs_review"} else "needs_review"
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                return False
+            rec.content_rating = safe_rating
+            rec.content_rating_label = label or ("18+" if safe_rating == "nsfw" else ("Требуется проверка" if safe_rating == "needs_review" else "Без возрастных ограничений"))
+            rec.content_rating_score = round(float(score or 0.0), 4)
+            rec.content_rating_version = str(version or "")
+            rec.content_rating_frames = int(frames or 0)
+            await self._persist_index_unlocked(bot)
+            return True
+
     async def list_saved_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
         await self.ensure_loaded(bot)
         async with self._lock:
-            records = [r for r in self._by_code.values() if user_id in r.saves]
-        records.sort(key=lambda r: r.created_at, reverse=True)
+            prof = self._profiles.get(str(user_id))
+            allow_nsfw = self._viewer_allows_nsfw_unlocked(user_id)
+            saved_map = dict(prof.saved_at) if prof else {}
+            seen: set[str] = set()
+            records: list[PublicationRecord] = []
+            # Безопасно фильтруем удалённые/недоступные публикации и дедуплицируем по коду
+            for r in self._by_code.values():
+                if user_id not in r.saves or r.code in seen or not r.items or r.moderated_hidden:
+                    continue
+                if not r.is_visible_for_viewer(viewer_allow_nsfw=allow_nsfw, viewer_id=user_id):
+                    continue
+                seen.add(r.code)
+                records.append(r)
+        records.sort(key=lambda r: saved_map.get(r.code, r.created_at), reverse=True)
         return records
 
     async def get_publication_by_code(self, bot: Bot, code: str) -> PublicationRecord | None:
@@ -2152,11 +2300,18 @@ class TelegramChannelStorage:
                 raise StorageError("Альбом не найден.")
 
             notify_owner: int | None = None
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name=actor_name or "Пользователь")
+                self._profiles[str(user_id)] = prof
             if user_id in rec.saves:
                 rec.saves = [u for u in rec.saves if u != user_id]
+                prof.saved_at.pop(code, None)
                 is_saved = False
             else:
-                rec.saves.append(user_id)
+                if user_id not in rec.saves:
+                    rec.saves.append(user_id)
+                prof.saved_at[code] = datetime.now(timezone.utc).isoformat()
                 is_saved = True
                 notif = self._push_notification_unlocked(
                     recipient_id=rec.owner_id,
@@ -2328,9 +2483,12 @@ class TelegramChannelStorage:
 
     def _eligible_public_records_unlocked(self, viewer_id: int | None = None) -> list[PublicationRecord]:
         hidden_set = set(self._hidden_posts.get(str(viewer_id), [])) if viewer_id else set()
+        allow_nsfw = self._viewer_allows_nsfw_unlocked(viewer_id)
         out: list[PublicationRecord] = []
         for r in self._by_code.values():
             if r.visibility != "public" or r.moderated_hidden or r.owner_id in self._blocked_authors or r.code in hidden_set or not r.items:
+                continue
+            if not r.is_visible_for_viewer(viewer_allow_nsfw=allow_nsfw, viewer_id=viewer_id):
                 continue
             out.append(r)
         return out
@@ -2452,9 +2610,13 @@ class TelegramChannelStorage:
         async with self._lock:
             prof = self._profiles.get(str(author_id))
             is_self = bool(viewer_id and viewer_id == author_id)
+            allow_nsfw = self._viewer_allows_nsfw_unlocked(viewer_id)
             pubs = [
                 r for r in self._users.get(str(author_id), [])
-                if (is_self or r.visibility == "public") and not r.moderated_hidden and r.items
+                if (is_self or r.visibility == "public")
+                and not r.moderated_hidden
+                and r.items
+                and r.is_visible_for_viewer(viewer_allow_nsfw=allow_nsfw, viewer_id=viewer_id)
             ]
             pubs.sort(key=lambda r: r.created_at, reverse=True)
             followers_count = sum(1 for lst in self._following.values() if author_id in lst)

@@ -27,6 +27,7 @@ from bot.app import create_bot, create_dispatcher
 from bot.config import Settings
 from bot.links import decode_publication_code
 from bot.services.subtitles import SubtitleService
+from bot.services.content_moderation import ANALYZER_VERSION, LocalContentModerationService
 from bot.services.media_pipeline import MediaPipelineTask, MediaProcessingPipeline, probe_video_metadata
 from bot.services.storage import (
     PermissionDeniedError,
@@ -241,6 +242,8 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "cover_height": cov_h,
         "cover_aspect": cov_aspect,
         "has_video": any(it.media_type == "video" for it in rec.items),
+        "content_rating": getattr(rec, "content_rating", "safe"),
+        "content_rating_label": getattr(rec, "content_rating_label", "Без возрастных ограничений"),
         "created_at": rec.created_at,
         "visibility": rec.visibility,
         "allow_download": rec.allow_download,
@@ -348,6 +351,7 @@ class _AsyncRuntime:
         self.bot_username: str = ""
         self.subtitle_service: SubtitleService | None = None
         self.media_pipeline = MediaProcessingPipeline(max_workers=1)
+        self.content_moderator = LocalContentModerationService()
 
     def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, Settings, Bot, Dispatcher]:
         if not self._started:
@@ -501,16 +505,36 @@ class _AsyncRuntime:
             await asyncio.sleep(2.0)
 
         meta_update: dict[str, Any] | None = None
-        if float(item.duration_sec or 0.0) <= 0.0:
+        fetched_media_bytes: bytes | None = None
+        need_meta = float(item.duration_sec or 0.0) <= 0.0
+        need_mod = str(getattr(rec, "content_rating_version", "") or "") != ANALYZER_VERSION
+        if need_meta or need_mod:
             await storage.update_media_processing_state(
                 bot, task.album_code, task.media_idx, status="processing", message="Обработка видео…"
             )
             media = await asyncio.to_thread(self.fetch_media_bytes, task.album_code, str(task.media_idx), download=False, thumb=False)
             if media is not None:
-                meta_update = await asyncio.to_thread(probe_video_metadata, media[0])
-                await storage.update_media_processing_state(
-                    bot, task.album_code, task.media_idx, status="processing", message="Метаданные готовы", meta=meta_update
-                )
+                fetched_media_bytes = media[0]
+                if need_meta:
+                    meta_update = await asyncio.to_thread(probe_video_metadata, fetched_media_bytes)
+                    await storage.update_media_processing_state(
+                        bot, task.album_code, task.media_idx, status="processing", message="Метаданные готовы", meta=meta_update
+                    )
+                if need_mod:
+                    try:
+                        mod_res = await asyncio.to_thread(self.content_moderator.analyze_video_bytes, fetched_media_bytes)
+                        await storage.update_publication_content_rating(
+                            bot,
+                            task.album_code,
+                            rating=mod_res.rating,
+                            label=mod_res.label,
+                            score=mod_res.score,
+                            version=mod_res.version,
+                            frames=mod_res.frames_analyzed,
+                        )
+                    except Exception as mod_exc:
+                        logger.warning("Ошибка локальной модерации видео %s[%s]: %s", task.album_code, task.media_idx, mod_exc)
+                fetched_media_bytes = None
 
         prov = sub_svc.get_provider_status()
         persisted_tracks: list[dict[str, Any]] = []
@@ -1367,7 +1391,19 @@ class handler(BaseHTTPRequestHandler):
                     if rec is None or not rec.items:
                         self._send_json(404, {"ok": False, "error": "Альбом не найден или удалён."})
                         return
-                    self._send_json(200, _album_to_detail(rec, viewer.id if viewer else None))
+                    v_id = viewer.id if viewer else None
+                    v_nsfw = _RUNTIME.run(storage.viewer_allows_nsfw(bot, v_id)) if v_id else False
+                    if not rec.is_visible_for_viewer(viewer_allow_nsfw=v_nsfw, viewer_id=v_id):
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "code": "nsfw_restricted",
+                                "error": "Материал 18+ скрыт настройками контента или возрастными ограничениями.",
+                            },
+                        )
+                        return
+                    self._send_json(200, _album_to_detail(rec, v_id))
                     return
 
                 if raw_path.startswith("/api/subtitles/jobs/"):
@@ -1868,6 +1904,23 @@ class handler(BaseHTTPRequestHandler):
                         "error": "Админ-панель отключена в Mini App и доступна исключительно в Telegram-боте (/admin).",
                     },
                 )
+                return
+
+            if path == "/api/settings/content":
+                body = self._read_json_body()
+                allow_nsfw = body.get("allow_nsfw") if "allow_nsfw" in body else None
+                birth_year = body.get("birth_year") if "birth_year" in body else None
+                onboarding_done = bool(body.get("onboarding_done", True))
+                updated_prof = _RUNTIME.run(
+                    storage.update_content_preferences(
+                        bot,
+                        user.id,
+                        allow_nsfw=(bool(allow_nsfw) if allow_nsfw is not None else None),
+                        birth_year=(int(birth_year) if birth_year not in (None, "") else None),
+                        onboarding_done=onboarding_done,
+                    )
+                )
+                self._send_json(200, {"ok": True, "user": updated_prof.to_public_dict()})
                 return
 
             if path == "/api/profile/media":
