@@ -727,9 +727,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
 
     .album-stage img {{
+      width: auto;
+      height: auto;
       max-width: 100%;
-      max-height: 60dvh;
+      max-height: 100%;
       object-fit: contain;
+      object-position: center;
       display: block;
       cursor: zoom-in;
     }}
@@ -1298,7 +1301,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
     .stage-video {{
       max-width: 100%;
-      max-height: 60dvh;
+      max-height: 100%;
       width: 100%;
       background: #000;
       display: none;
@@ -1845,9 +1848,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
 
     .album-stage img {{
+      width: auto;
+      height: auto;
       max-width: 100%;
-      max-height: 60dvh;
+      max-height: 100%;
       object-fit: contain;
+      object-position: center;
       display: block;
       cursor: zoom-in;
     }}
@@ -2416,7 +2422,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
     .stage-video {{
       max-width: 100%;
-      max-height: 60dvh;
+      max-height: 100%;
       width: 100%;
       background: #000;
       display: none;
@@ -3874,28 +3880,59 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       bottom: calc(82px + var(--fp-safe-bottom, 0px)) !important;
     }}
 
-    /* 1. Галерея: меньше отступов и рамок, крупнее фото, без стрелок в обычном режиме */
+    /* 1. Галерея (v58): адаптивная высота контейнера под пропорции фото/видео — без пустых чёрных полос сверху и снизу */
     #viewAlbum .album-stage {{
-      margin: -4px -8px 0 -8px;
+      margin: 0 -10px;
+      width: calc(100% + 20px);
       border: none;
       border-radius: 12px;
-      height: min(74dvh, calc(var(--fp-vh, 100dvh) - 180px));
-      min-height: 360px;
+      height: auto;
+      min-height: 160px;
+      max-height: min(78dvh, calc(var(--fp-vh, 100dvh) - 165px));
       background: #050506;
+      transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    #viewAlbum .album-stage.no-height-anim {{
+      transition: none !important;
     }}
     #viewAlbum .carousel-slide img {{
-      width: 100%;
-      height: 100%;
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      max-height: 100%;
       object-fit: contain;
+      object-position: center;
       padding: 0;
-      margin: 0;
+      margin: 0 auto;
       user-select: none;
       -webkit-user-drag: none;
     }}
     #viewAlbum .carousel-slide video {{
+      max-width: 100%;
       max-height: 100%;
+      width: 100%;
       height: 100%;
       object-fit: contain;
+    }}
+    #viewAlbum .dots-bar {{
+      padding: 6px 0 0;
+    }}
+    #viewAlbum .thumbs-row {{
+      padding: 8px 0 2px;
+      gap: 6px;
+    }}
+    #viewAlbum .thumb-btn {{
+      width: 50px;
+      height: 50px;
+      border-radius: 8px;
+    }}
+    #lightbox.open .carousel-slide img {{
+      width: auto;
+      height: auto;
+      max-width: 100vw;
+      max-height: var(--fp-vh, 100dvh);
+      object-fit: contain;
+      object-position: center;
     }}
     #stagePrev,
     #stageNext {{
@@ -4418,7 +4455,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v57</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v58</div>
       </div>
     </section>
   </main>
@@ -7821,6 +7858,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
         }});
         v.addEventListener("loadedmetadata", () => {{
+          if (Number(v.dataset.slideIdx) === state.currentPhotoIdx) fitAlbumStageToActiveSlide(false);
           v.playbackRate = getVideoSpeedPref();
           const savedPos = state.videoPositions.get(v.dataset.mediaId || "");
           if (savedPos && savedPos > 0.5 && Number.isFinite(v.duration) && savedPos < v.duration - 0.5 && v.currentTime < 0.3) {{
@@ -8192,6 +8230,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.manualLightbox = false;
         requestAnimationFrame(() => {{
           syncStageSlidesInstant(state.currentPhotoIdx);
+          fitAlbumStageToActiveSlide(true);
           handleOrientationChange();
         }});
       }}
@@ -8254,6 +8293,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }} else {{
                 const im = document.createElement("img");
                 im.decoding = "async";
+                im.addEventListener("load", () => {{
+                  if (Number(idx) === state.currentPhotoIdx) fitAlbumStageToActiveSlide(true);
+                }});
                 im.src = item.url;
                 im.alt = `Фото ${{idx + 1}}`;
                 im.draggable = canDownload;
@@ -8647,6 +8689,48 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       let stageAnimTimer = null;
       let stageAnimSeq = 0;
 
+      function fitAlbumStageToActiveSlide(instant = false) {{
+        const stageEl = $("albumStage");
+        const st = $("stageTrack");
+        if (!stageEl || !st || stageEl.style.display === "none") return;
+        const vis = getCurrentAlbumVisuals();
+        if (!vis.length) return;
+        const idx = resolveActiveSlideIndex(vis);
+        const item = vis[idx];
+        const slide = st.querySelector(`.carousel-slide[data-slide-idx="${{idx}}"]`);
+        let aspect = 0;
+        if (slide) {{
+          const im = slide.querySelector("img");
+          if (im && im.naturalWidth > 0 && im.naturalHeight > 0) {{
+            aspect = im.naturalWidth / im.naturalHeight;
+          }} else {{
+            const vid = slide.querySelector("video");
+            if (vid && vid.videoWidth > 0 && vid.videoHeight > 0) {{
+              aspect = vid.videoWidth / vid.videoHeight;
+            }}
+          }}
+        }}
+        if (!aspect && item && Number(item.width) > 0 && Number(item.height) > 0) {{
+          aspect = Number(item.width) / Number(item.height);
+        }}
+        if (!aspect) aspect = (item && item.media_type === "video") ? (16 / 9) : (4 / 3);
+        const clampedAspect = Math.max(0.32, Math.min(3.5, aspect));
+        const stageW = stageEl.clientWidth || Math.min(window.innerWidth || 390, 960);
+        const cssVh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fp-vh")) || 0;
+        const vh = (cssVh > 200 ? cssVh : (window.innerHeight || 720));
+        const maxH = Math.max(240, Math.min(Math.round(vh * 0.78), Math.round(vh - 165)));
+        const idealH = Math.round(stageW / clampedAspect);
+        const targetH = Math.max(160, Math.min(maxH, idealH));
+        if (instant) {{
+          stageEl.classList.add("no-height-anim");
+          stageEl.style.height = `${{targetH}}px`;
+          void stageEl.offsetHeight;
+          requestAnimationFrame(() => stageEl.classList.remove("no-height-anim"));
+        }} else {{
+          stageEl.style.height = `${{targetH}}px`;
+        }}
+      }}
+
       function syncStageSlidesInstant(idx) {{
         stageAnimSeq += 1;
         if (stageAnimTimer) {{ clearTimeout(stageAnimTimer); stageAnimTimer = null; }}
@@ -8838,8 +8922,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }} else {{
           const direction = idx >= prevIdx ? 1 : -1;
           syncSlideState(idx, autoPlay);
-          if (instant) syncStageSlidesInstant(idx);
-          else animateStageSlide(prevIdx, idx, direction, axis);
+          if (instant) {{
+            syncStageSlidesInstant(idx);
+            fitAlbumStageToActiveSlide(true);
+          }} else {{
+            animateStageSlide(prevIdx, idx, direction, axis);
+            fitAlbumStageToActiveSlide(false);
+          }}
         }}
       }}
 
@@ -9088,6 +9177,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             alignLightboxScrollInstant(settledIdx);
           }} else {{
             syncStageSlidesInstant(settledIdx);
+            fitAlbumStageToActiveSlide(true);
           }}
         }}, 140);
       }}
