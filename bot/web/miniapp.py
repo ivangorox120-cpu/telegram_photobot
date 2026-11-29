@@ -3942,8 +3942,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       contain: layout paint style;
     }}
     #lightboxTrack.carousel-track {{
-      scroll-behavior: smooth;
+      scroll-behavior: auto !important;
       -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain !important;
       will-change: scroll-position;
     }}
     #lightboxTrack .carousel-slide {{
@@ -4455,7 +4456,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v58</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v59</div>
       </div>
     </section>
   </main>
@@ -8947,36 +8948,50 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "y", autoPlay: true }}); }});
       $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "y", autoPlay: true }}); }});
 
-      // Синхронизация нативного скролла #lightboxTrack (игнорирует события при повороте экрана / ресайзе)
+      // Синхронизация нативного GPU-скролла #lightboxTrack без рывков: во время листания обновляем только счётчик, тяжёлую синхронизацию — после остановки
       function bindVerticalTrackScroll(trackEl) {{
         if (!trackEl) return;
         let rafId = 0;
         let settleTimer = null;
+        const commitSettledSlide = () => {{
+          if (!$("lightbox").classList.contains("open")) return;
+          if (state.isProgrammaticScroll || performance.now() < (state.suppressTrackScrollUntil || 0)) return;
+          const h = trackEl.clientHeight;
+          if (!h || !state.currentAlbum) return;
+          const vis = getCurrentAlbumVisuals();
+          if (!vis.length) return;
+          const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
+          if (idx !== state.currentPhotoIdx) {{
+            syncSlideState(idx, false);
+          }}
+          const activeVid = trackEl.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
+          if (activeVid && activeVid.paused && typeof activeVid._fpAutoStart === "function") {{
+            activeVid._fpAutoStart();
+          }}
+        }};
         trackEl.addEventListener("scroll", () => {{
           if (!$("lightbox").classList.contains("open")) return;
           if (state.isProgrammaticScroll || performance.now() < (state.suppressTrackScrollUntil || 0)) return;
-          if (rafId) return;
-          rafId = requestAnimationFrame(() => {{
-            rafId = 0;
-            if (state.isProgrammaticScroll || performance.now() < (state.suppressTrackScrollUntil || 0)) return;
-            const h = trackEl.clientHeight;
-            if (!h || !state.currentAlbum) return;
-            const vis = getCurrentAlbumVisuals();
-            if (!vis.length) return;
-            const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
-            if (idx !== state.currentPhotoIdx) {{
-              syncSlideState(idx, false);
-              if (settleTimer) clearTimeout(settleTimer);
-              settleTimer = setTimeout(() => {{
-                if (performance.now() < (state.suppressTrackScrollUntil || 0)) return;
-                const activeVid = trackEl.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
-                if (activeVid && typeof activeVid._fpAutoStart === "function") {{
-                  activeVid._fpAutoStart();
-                }}
-              }}, 150);
-            }}
-          }});
+          if (!rafId) {{
+            rafId = requestAnimationFrame(() => {{
+              rafId = 0;
+              const h = trackEl.clientHeight;
+              if (!h || !state.currentAlbum) return;
+              const vis = getCurrentAlbumVisuals();
+              if (!vis.length) return;
+              const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
+              $("lightboxCounter").textContent = `${{idx + 1}} / ${{vis.length}}`;
+            }});
+          }}
+          if (settleTimer) clearTimeout(settleTimer);
+          settleTimer = setTimeout(commitSettledSlide, 130);
         }}, {{ passive: true }});
+        if ("onscrollend" in window) {{
+          trackEl.addEventListener("scrollend", () => {{
+            if (settleTimer) {{ clearTimeout(settleTimer); settleTimer = null; }}
+            commitSettledSlide();
+          }}, {{ passive: true }});
+        }}
       }}
 
       // Надёжные вертикальные свайпы (вверх -> следующее, вниз -> предыдущее) в обоих режимах и обеих ориентациях
@@ -9056,7 +9071,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
       bindVerticalTrackScroll($("lightboxTrack"));
       bindVerticalSwipeGesture($("stageTrack"), "stage");
-      bindVerticalSwipeGesture($("lightboxTrack"), "lightbox");
 
       function isLandscapeViewport() {{
         const ae = document.activeElement;
