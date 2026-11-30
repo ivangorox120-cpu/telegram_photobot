@@ -91,6 +91,15 @@
     try {
       const result = await activeInstance.exportMedia((msg) => setProgress(true, msg));
       if (!result || !result.blob) throw new Error("Не удалось экспортировать медиафайл.");
+
+      if (activeCtx.localMode) {
+        if (typeof activeInstance.clearDraft === "function") activeInstance.clearDraft();
+        const cbLocal = activeCtx.onLocalSaved;
+        closeEditor();
+        if (typeof cbLocal === "function") cbLocal(result);
+        return;
+      }
+
       setProgress(true, "Обновление публикации…");
 
       const fd = new FormData();
@@ -149,7 +158,7 @@
   }
 
   function open(ctx) {
-    if (!ctx || !ctx.albumCode) return;
+    if (!ctx || (!ctx.localMode && !ctx.albumCode)) return;
     const el = ensureOverlay();
     if (activeInstance) closeEditor();
     activeCtx = ctx;

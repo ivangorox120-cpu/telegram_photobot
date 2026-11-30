@@ -446,3 +446,30 @@
   width: 13px;
   height: 13px;
 }
+
+.upload-edit-media-btn {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 6;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(11, 12, 16, 0.78);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  backdrop-filter: blur(6px);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.upload-edit-media-btn:active {
+  transform: scale(0.9);
+}
+.upload-edit-media-btn .ic {
+  width: 14px;
+  height: 14px;
+}

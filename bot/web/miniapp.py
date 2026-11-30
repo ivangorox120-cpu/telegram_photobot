@@ -4706,31 +4706,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
     </section>
 
-    <!-- 3. Публикация медиа в галерею -->
+    <!-- 3. Загрузка нового альбома -->
     <section id="viewUpload" class="view">
       <div class="panel">
-        <input id="fileInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
-        <div class="gallery-stack-dock" id="uploadStackDock">
-          <div class="gallery-stack-bar">
-            <div class="gallery-stack-left" id="uploadStackToggle" role="button" tabindex="0" aria-expanded="false">
-              <div id="uploadMediaStack" class="media-stack-btn"></div>
-              <div class="gallery-stack-meta">
-                <div id="uploadStackTitle" class="gallery-stack-title">Медиа для публикации</div>
-                <div id="uploadStackSub" class="gallery-stack-sub">Нажмите «+», чтобы выбрать фото или видео</div>
-              </div>
-            </div>
-            <button id="uploadAddMediaBtn" class="gallery-add-plus-btn" type="button" aria-label="Добавить медиа" title="Добавить фото или видео">{ic_plus}</button>
-          </div>
-          <div id="uploadStackDrawer" class="stack-expand-drawer">
-            <div class="stack-expand-inner">
-              <div class="stack-expand-head">
-                <span id="uploadStackDrawerLabel">Выбранные файлы</span>
-                <button id="uploadStackCollapseBtn" class="link-btn" type="button">Свернуть</button>
-              </div>
-              <div id="uploadPreviewList" class="upload-list"></div>
-            </div>
-          </div>
-        </div>
+        <label class="upload-drop">
+          <input id="fileInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
+          {ic_upload}
+          <strong style="font-size:15px;">Выбрать фото, видео или музыку</strong>
+          <span style="font-size:12.5px;color:var(--muted);">Фото, видео и музыка в исходном качестве</span>
+        </label>
 
         <div>
           <label class="field-label" for="uploadTitle">Название публикации</label>
@@ -4776,6 +4760,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <input id="uploadAllowDownload" type="checkbox" checked />
         </label>
 
+        <div id="uploadPreviewList" class="upload-list"></div>
+
         <div class="actions-row" style="margin-top:4px;">
           <button id="publishBtn" class="btn primary" type="button">Опубликовать альбом</button>
           <button id="cancelUploadBtn" class="btn" type="button">Отменить</button>
@@ -4793,7 +4779,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div id="albumContentWrap">
       <div id="albumStage" class="album-stage">
         <button id="stageFsToggleBtn" class="fs-toggle-btn" type="button" aria-label="Во весь экран">{ic_fullscreen}</button>
-        <button id="stageEditMediaBtn" class="fp-edit-media-btn" type="button" style="display:none;" aria-label="Редактировать медиа" title="Редактировать фото или видео">{ic_edit}</button>
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
@@ -4889,34 +4874,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
 
       <div id="myProfPostsPane" class="prof-tab-pane">
-        <div class="gallery-stack-dock" id="profileGalleryDock">
-          <div class="gallery-stack-bar">
-            <div class="gallery-stack-left" id="profileGalleryStackToggle" role="button" tabindex="0" aria-expanded="false">
-              <div id="profileMediaStack" class="media-stack-btn"></div>
-              <div class="gallery-stack-meta">
-                <div id="profileStackTitle" class="gallery-stack-title">Галерея медиа</div>
-                <div id="profileStackSub" class="gallery-stack-sub">Нажмите на стек, чтобы развернуть</div>
-              </div>
-            </div>
-            <button id="galleryAddMediaBtn" class="gallery-add-plus-btn" type="button" aria-label="Добавить медиа" title="Добавить фото или видео">{ic_plus}</button>
-          </div>
-          <div id="profileStackDrawer" class="stack-expand-drawer">
-            <div class="stack-expand-inner">
-              <div class="stack-expand-head">
-                <span id="profileStackDrawerLabel">Все загруженные медиа</span>
-                <button id="profileStackCollapseBtn" class="link-btn" type="button">Свернуть</button>
-              </div>
-              <div id="profileStackExpandedGrid" class="stack-expanded-grid"></div>
-            </div>
-          </div>
-        </div>
         <div id="myProfileGrid" class="tiktok-grid"></div>
         <div style="text-align:center;margin-top:12px;">
           <button id="myProfLoadMoreBtn" class="btn" type="button" style="display:none;">Показать ещё</button>
         </div>
         <div id="myProfilePostsEmpty" class="empty" style="display:none;">
           {ic_grid_xl}
-          <div>У вас пока нет публикаций. Нажмите «+» выше, чтобы добавить медиа.</div>
+          <div>У вас пока нет публикаций. Нажмите «Загрузить» внизу.</div>
         </div>
       </div>
 
@@ -4999,7 +4963,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v66</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v67</div>
       </div>
     </section>
   </main>
@@ -6417,68 +6381,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (numEl) numEl.textContent = String(totalLikes);
       }}
 
-      function renderProfileMediaStack() {{
-        const stackEl = $("profileMediaStack");
-        const titleEl = $("profileStackTitle");
-        const subEl = $("profileStackSub");
-        const expGrid = $("profileStackExpandedGrid");
-        const drawerLabel = $("profileStackDrawerLabel");
-        if (!stackEl) return;
-        const items = Array.isArray(state.mine) ? state.mine : [];
-        stackEl.innerHTML = "";
-        if (!items.length) {{
-          stackEl.innerHTML = `<div class="media-stack-empty-card">${{iconSvg("gallery", "ic")}}</div>`;
-          if (titleEl) titleEl.textContent = "Галерея пуста";
-          if (subEl) subEl.textContent = "Нажмите «+», чтобы загрузить фото или видео";
-          if (expGrid) expGrid.innerHTML = "";
-          return;
-        }}
-        items.slice(0, 4).forEach((item, idx) => {{
-          const card = document.createElement("div");
-          card.className = `media-stack-card layer-${{idx}}`;
-          if (item.cover_type === "audio") {{
-            card.innerHTML = `<div class="media-placeholder" style="height:100%;">${{iconSvg("music", "ic")}}</div>`;
-          }} else {{
-            card.innerHTML = `<img src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
-          }}
-          stackEl.appendChild(card);
-        }});
-        const badge = document.createElement("span");
-        badge.className = "media-stack-badge";
-        badge.textContent = String(items.length);
-        stackEl.appendChild(badge);
-        if (titleEl) titleEl.textContent = `Галерея (${{items.length}})`;
-        const isOpen = $("profileStackDrawer") && $("profileStackDrawer").classList.contains("is-open");
-        if (subEl) subEl.textContent = isOpen ? "Нажмите, чтобы свернуть стек" : "Нажмите на стек, чтобы развернуть";
-        if (drawerLabel) drawerLabel.textContent = `Загруженные медиа (${{items.length}})`;
-        if (expGrid) {{
-          expGrid.innerHTML = "";
-          items.forEach((item, i) => {{
-            const tile = document.createElement("div");
-            tile.className = "stack-expanded-tile";
-            tile.style.transitionDelay = `${{Math.min(i * 22, 180)}}ms`;
-            tile.innerHTML = item.cover_type === "audio"
-              ? `<div class="media-placeholder" style="height:100%;">${{iconSvg("music", "ic")}}</div>`
-              : `<img src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
-            if (state.user && item.owner_id === state.user.id && item.cover_type !== "audio") {{
-              const eBtn = document.createElement("button");
-              eBtn.type = "button";
-              eBtn.className = "tiktok-tile-edit-btn";
-              eBtn.title = "Редактировать медиа";
-              eBtn.setAttribute("aria-label", "Редактировать медиа");
-              eBtn.innerHTML = iconSvg("edit", "ic");
-              eBtn.addEventListener("click", (ev) => {{
-                ev.stopPropagation();
-                openMediaEditorForAlbum(item.code, 0);
-              }});
-              tile.appendChild(eBtn);
-            }}
-            tile.addEventListener("click", () => openAlbum(item.code));
-            expGrid.appendChild(tile);
-          }});
-        }}
-      }}
-
       function renderProfileLikedGrid() {{
         const grid = $("myProfileLikedGrid");
         const emptyEl = $("myProfileLikedEmpty");
@@ -6502,7 +6404,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if ($("mineGrid") && $("mineEmpty")) {{
           renderCards($("mineGrid"), $("mineEmpty"), state.mine, true);
         }}
-        renderProfileMediaStack();
         renderProfileSavedGrid();
         renderProfileLikedGrid();
         renderProfileRepostedGrid();
@@ -9438,7 +9339,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("albumDate").textContent = album.created_at ? album.created_at.slice(0, 10) : "";
 
         $("editAlbumBtn").style.display = isOwner ? "inline-flex" : "none";
-        if ($("stageEditMediaBtn")) $("stageEditMediaBtn").style.display = (isOwner && visuals.length > 0) ? "inline-flex" : "none";
 
         // Миниатюры + удаление фото через крестик ×
         const thumbs = $("albumThumbs");
@@ -10431,56 +10331,6 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       $("profileEditIconBtn").addEventListener("click", () => {{
         openProfileEditor();
       }});
-      function setProfileStackExpanded(expand) {{
-        const drawer = $("profileStackDrawer");
-        const stackBtn = $("profileMediaStack");
-        const toggleEl = $("profileGalleryStackToggle");
-        const subEl = $("profileStackSub");
-        if (!drawer || !stackBtn) return;
-        const next = Boolean(expand) && Array.isArray(state.mine) && state.mine.length > 0;
-        drawer.classList.toggle("is-open", next);
-        stackBtn.classList.toggle("is-expanded", next);
-        if (toggleEl) toggleEl.setAttribute("aria-expanded", next ? "true" : "false");
-        if (subEl && state.mine && state.mine.length) {{
-          subEl.textContent = next ? "Нажмите, чтобы свернуть стек" : "Нажмите на стек, чтобы развернуть";
-        }}
-      }}
-      $("profileGalleryStackToggle").addEventListener("click", () => {{
-        if (!state.mine || !state.mine.length) {{
-          if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
-          $("fileInput").click();
-          return;
-        }}
-        const isOpen = $("profileStackDrawer").classList.contains("is-open");
-        setProfileStackExpanded(!isOpen);
-      }});
-      $("profileStackCollapseBtn").addEventListener("click", (e) => {{
-        e.stopPropagation();
-        setProfileStackExpanded(false);
-      }});
-      $("galleryAddMediaBtn").addEventListener("click", () => {{
-        if (!state.user) {{ showToast("Войдите через Telegram, чтобы загружать медиа"); return; }}
-        $("fileInput").click();
-      }});
-      function setUploadStackExpanded(expand) {{
-        const drawer = $("uploadStackDrawer");
-        const stackBtn = $("uploadMediaStack");
-        const toggleEl = $("uploadStackToggle");
-        if (!drawer || !stackBtn) return;
-        const next = Boolean(expand) && state.uploadFiles.length > 0;
-        drawer.classList.toggle("is-open", next);
-        stackBtn.classList.toggle("is-expanded", next);
-        if (toggleEl) toggleEl.setAttribute("aria-expanded", next ? "true" : "false");
-      }}
-      $("uploadStackToggle").addEventListener("click", () => {{
-        if (!state.uploadFiles.length) {{ $("fileInput").click(); return; }}
-        setUploadStackExpanded(!$("uploadStackDrawer").classList.contains("is-open"));
-      }});
-      $("uploadStackCollapseBtn").addEventListener("click", (e) => {{
-        e.stopPropagation();
-        setUploadStackExpanded(false);
-      }});
-      $("uploadAddMediaBtn").addEventListener("click", () => $("fileInput").click());
 
       async function openBlockedAuthorsModal() {{
         if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
@@ -10923,47 +10773,53 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         renderUploadPreview();
       }}
 
-      function renderUploadStackVisual() {{
-        const stackEl = $("uploadMediaStack");
-        const titleEl = $("uploadStackTitle");
-        const subEl = $("uploadStackSub");
-        const labelEl = $("uploadStackDrawerLabel");
-        if (!stackEl) return;
-        stackEl.innerHTML = "";
-        const files = state.uploadFiles || [];
-        if (!files.length) {{
-          stackEl.innerHTML = `<div class="media-stack-empty-card">${{iconSvg("gallery", "ic")}}</div>`;
-          if (titleEl) titleEl.textContent = "Медиа для публикации";
-          if (subEl) subEl.textContent = "Нажмите «+», чтобы выбрать фото или видео";
-          setUploadStackExpanded(false);
+      function openUploadEntryEditor(entry) {{
+        if (!entry || entry.isAudio) return;
+        if (!window.FrankPhotoEditor) {{
+          showToast("Редактор ещё загружается, попробуйте через секунду");
           return;
         }}
-        files.slice(0, 4).forEach((entry, idx) => {{
-          const card = document.createElement("div");
-          card.className = `media-stack-card layer-${{idx}}`;
-          if (entry.isAudio) {{
-            card.innerHTML = `<div class="media-placeholder" style="height:100%;">${{iconSvg("music", "ic")}}</div>`;
-          }} else if (entry.isVideo) {{
-            card.innerHTML = entry.thumbUrl
-              ? `<img src="${{entry.thumbUrl}}" alt="" />`
-              : `<video src="${{entry.url}}#t=0.1" muted playsinline preload="metadata"></video>`;
-          }} else {{
-            card.innerHTML = `<img src="${{entry.url}}" alt="" />`;
-          }}
-          stackEl.appendChild(card);
+        window.FrankPhotoEditor.open({{
+          localMode: true,
+          albumCode: "upload_draft",
+          mediaIndex: state.uploadFiles.indexOf(entry),
+          mediaType: entry.isVideo ? "video" : "photo",
+          mediaUrl: entry.url,
+          thumbUrl: entry.thumbUrl || "",
+          initData: state.initData || "",
+          authToken: state.authToken || "",
+          showToast,
+          onLocalSaved: (res) => {{
+            if (!res || !res.blob) return;
+            const newName = res.filename || (entry.file && entry.file.name) || (entry.isVideo ? "edited.webm" : "edited.png");
+            const newFile = new File([res.blob], newName, {{ type: res.blob.type || (entry.isVideo ? "video/webm" : "image/png"), lastModified: Date.now() }});
+            try {{ if (entry.url) URL.revokeObjectURL(entry.url); }} catch (_) {{}}
+            entry.file = newFile;
+            entry.url = URL.createObjectURL(newFile);
+            entry.uploadId = "";
+            entry.uploadedThumbId = "";
+            entry.uploadedChunks = new Set();
+            entry.uploadState = "pending";
+            entry.uploadProgressText = "";
+            entry.uploadError = "";
+            if (entry.isVideo) {{
+              if (res.thumbBlob) {{
+                try {{ if (entry.thumbUrl) URL.revokeObjectURL(entry.thumbUrl); }} catch (_) {{}}
+                entry.thumbBlob = res.thumbBlob;
+                entry.thumbUrl = URL.createObjectURL(res.thumbBlob);
+                entry.thumbStatus = "ready";
+                entry.thumbError = "";
+              }} else {{
+                generateUploadThumb(entry);
+              }}
+            }}
+            renderUploadPreview();
+            showToast("Изменения применены к файлу");
+          }},
         }});
-        const badge = document.createElement("span");
-        badge.className = "media-stack-badge";
-        badge.textContent = String(files.length);
-        stackEl.appendChild(badge);
-        if (titleEl) titleEl.textContent = `Выбрано файлов: ${{files.length}}`;
-        const isOpen = $("uploadStackDrawer") && $("uploadStackDrawer").classList.contains("is-open");
-        if (subEl) subEl.textContent = isOpen ? "Нажмите, чтобы свернуть стек" : "Нажмите на стек, чтобы развернуть";
-        if (labelEl) labelEl.textContent = `Выбранные медиа (${{files.length}})`;
       }}
 
       function renderUploadPreview() {{
-        renderUploadStackVisual();
         const list = $("uploadPreviewList");
         list.innerHTML = "";
         state.uploadFiles.forEach((entry, idx) => {{
@@ -11005,11 +10861,22 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           }} else if (entry.uploadState === "error") {{
             upBadge = `<div class="upload-thumb-err"><span>${{escapeHtml(entry.uploadError || "Сбой сети при загрузке")}}</span></div>`;
           }}
+          const editMediaBtnHtml = !isAud
+            ? `<button type="button" class="upload-edit-media-btn" title="Редактировать" aria-label="Редактировать">${{iconSvg("edit", "ic")}}</button>`
+            : "";
           card.innerHTML = `
             ${{previewBody}}
+            ${{editMediaBtnHtml}}
             ${{upBadge}}
             <button type="button" class="card-delete-x" title="Убрать">${{iconSvg("close", "ic ic-sm")}}</button>
           `;
+          const editMediaBtn = card.querySelector(".upload-edit-media-btn");
+          if (editMediaBtn) {{
+            editMediaBtn.addEventListener("click", (e) => {{
+              e.stopPropagation();
+              openUploadEntryEditor(entry);
+            }});
+          }}
           const playBtn = card.querySelector(".upload-play-btn");
           if (playBtn) {{
             playBtn.addEventListener("click", (e) => {{
@@ -11100,11 +10967,6 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         e.target.value = "";
         renderUploadPreview();
         if (skippedDup > 0) showToast("Дубликат файла пропущен");
-        if (added > 0 && state.currentView !== "upload") {{
-          state.previousTab = state.currentView || "profile";
-          switchView("upload", "Новая публикация");
-          setUploadStackExpanded(true);
-        }}
       }});
 
       function resetUploadForm() {{
@@ -12054,7 +11916,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           <div class="prof-stat-pill"><div class="prof-stat-num">${{data.followers_count || 0}}</div><div class="prof-stat-lbl">Подписчики</div></div>
           <div class="prof-stat-pill"><div class="prof-stat-num">${{data.total_views || 0}}</div><div class="prof-stat-lbl">Просмотры</div></div>
         `;
-        renderTikTokGrid($("myProfileGrid"), $("myProfilePostsEmpty"), data.posts || [], append, {{ showEditPencil: true }});
+        renderTikTokGrid($("myProfileGrid"), $("myProfilePostsEmpty"), data.posts || [], append);
         $("myProfLoadMoreBtn").style.display = state.myHasMore ? "inline-flex" : "none";
         if (!append) {{
           renderProfileSavedGrid();
@@ -12840,7 +12702,6 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           refreshLists().catch(() => {{}});
           return;
         }}
-        renderUploadStackVisual();
         await loadAuthAndFeed();
       }}
 
