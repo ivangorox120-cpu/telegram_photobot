@@ -1298,6 +1298,13 @@ class handler(BaseHTTPRequestHandler):
                     )
                     return
 
+                if path_lower == "/api/user/blocks":
+                    user = self._auth_user(required=True)
+                    assert user is not None
+                    blocks = _RUNTIME.run(storage.get_user_blocks(bot, user.id))
+                    self._send_json(200, {"ok": True, **blocks})
+                    return
+
                 if path_lower == "/api/my-analytics":
                     user = self._auth_user(required=True)
                     assert user is not None
@@ -1897,6 +1904,20 @@ class handler(BaseHTTPRequestHandler):
                         "error": "Админ-панель отключена в Mini App и доступна исключительно в Telegram-боте (/admin).",
                     },
                 )
+                return
+
+            if path.startswith("/api/user/blocked-authors/") and path.endswith("/toggle"):
+                aid_s = path.removeprefix("/api/user/blocked-authors/").removesuffix("/toggle").strip("/")
+                if not aid_s.isdigit():
+                    raise ValidationError("Некорректный ID автора.")
+                is_blk = _RUNTIME.run(storage.toggle_mute_author(bot, user.id, int(aid_s)))
+                self._send_json(200, {"ok": True, "is_blocked": is_blk})
+                return
+
+            if path.startswith("/api/user/hidden-posts/") and path.endswith("/unhide"):
+                hcode = path.removeprefix("/api/user/hidden-posts/").removesuffix("/unhide").strip("/")
+                _RUNTIME.run(storage.unhide_publication(bot, user.id, hcode))
+                self._send_json(200, {"ok": True})
                 return
 
             if path == "/api/settings/content":

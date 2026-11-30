@@ -37,6 +37,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     ic_sun = icon_tag("sun")
     ic_moon = icon_tag("moon")
     ic_bell = icon_tag("bell")
+    ic_menu = icon_tag("menu")
     ic_bookmark = icon_tag("bookmark")
     ic_lock = icon_tag("lock", "ic ic-sm")
     ic_globe = icon_tag("globe", "ic ic-sm")
@@ -4185,6 +4186,70 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       font-size: 11px;
       font-weight: 700;
     }}
+
+    /* ===== v62: Верхнее меню-гамбургер возле уведомлений ===== */
+    .top-menu-wrap {{
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }}
+    .top-menu-dropdown {{
+      position: fixed;
+      top: calc(54px + var(--fp-safe-top, 0px));
+      right: calc(12px + var(--fp-safe-right, 0px));
+      width: min(256px, calc(100vw - 24px));
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 6px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+      z-index: 190;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(-6px) scale(0.97);
+      transform-origin: top right;
+      transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1), visibility 160ms ease;
+    }}
+    .top-menu-dropdown.open {{
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+    }}
+    .top-menu-item {{
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 140ms ease;
+    }}
+    .top-menu-item:hover,
+    .top-menu-item:active {{
+      background: var(--surface-2);
+    }}
+    .top-menu-backdrop {{
+      position: fixed;
+      inset: 0;
+      z-index: 185;
+      display: none;
+      background: transparent;
+    }}
+    .top-menu-backdrop.open {{
+      display: block;
+    }}
   </style>
 </head>
 <body>
@@ -4199,6 +4264,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div class="bell-wrap">
         <button id="notifBtn" class="icon-btn" type="button" aria-label="Уведомления">{ic_bell}</button>
         <span id="notifBadge" class="bell-badge">0</span>
+      </div>
+      <div class="top-menu-wrap">
+        <button id="topMenuBtn" class="icon-btn" type="button" aria-label="Меню" aria-expanded="false">{ic_menu}</button>
       </div>
       <div id="userChip" class="user-chip">
         <div id="userAvatar" class="avatar">?</div>
@@ -4532,14 +4600,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v61</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v62</div>
       </div>
     </section>
   </main>
 
   <nav class="tabbar">
     <button class="tab-btn active" data-tab="feed">{ic_home}<span>Лента</span></button>
-    <button class="tab-btn" data-tab="saved">{ic_bookmark}<span>Сохранённое</span></button>
     <button class="tab-btn" data-tab="upload">{ic_plus}<span>Загрузить</span></button>
     <button class="tab-btn" data-tab="profile">{ic_profile}<span>Профиль</span></button>
   </nav>
@@ -4845,6 +4912,37 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <button id="csDisableNsfwBtn" class="btn primary" type="button" style="flex:1;justify-content:center;">Не показывать 18+</button>
         <button id="csAllowNsfwBtn" class="btn" type="button" style="flex:1;justify-content:center;">Разрешить 18+</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Верхнее меню (гамбургер) -->
+  <div id="topMenuBackdrop" class="top-menu-backdrop"></div>
+  <div id="topMenuDropdown" class="top-menu-dropdown" role="menu" aria-label="Меню приложения">
+    <button id="menuItemSettings" class="top-menu-item" type="button" role="menuitem">{ic_settings}<span>Настройки</span></button>
+    <button id="menuItemBlockedAuthors" class="top-menu-item" type="button" role="menuitem">{ic_eye_off}<span>Заблокированные авторы</span></button>
+    <button id="menuItemHiddenPosts" class="top-menu-item" type="button" role="menuitem">{ic_lock}<span>Заблокированные публикации</span></button>
+    <button id="menuItemSaved" class="top-menu-item" type="button" role="menuitem">{ic_bookmark}<span>Сохранённое</span></button>
+  </div>
+
+  <!-- Модальное окно: Заблокированные авторы -->
+  <div id="blockedAuthorsModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:420px;max-height:76dvh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin:0;font-size:17px;">Заблокированные авторы</h3>
+        <button id="blockedAuthorsCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
+      </div>
+      <div id="blockedAuthorsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- Модальное окно: Заблокированные публикации -->
+  <div id="hiddenPostsModal" class="modal-backdrop">
+    <div class="modal-card" style="max-width:420px;max-height:76dvh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin:0;font-size:17px;">Заблокированные публикации</h3>
+        <button id="hiddenPostsCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
+      </div>
+      <div id="hiddenPostsList" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
   </div>
 
@@ -5479,7 +5577,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function syncTelegramBackButton() {{
         const needBack = $("lightbox").classList.contains("open")
           || state.currentView === "album"
-          || state.currentView === "author";
+          || state.currentView === "author"
+          || state.currentView === "saved";
         PlatformBridge.syncBackButton(needBack, handleBackNavigation);
       }}
 
@@ -5503,7 +5602,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }};
         if ($(map[name])) $(map[name]).classList.add("active");
         $("headerTitle").textContent = title;
-        $("headerBackBtn").style.display = (name === "album" || name === "author") ? "inline-flex" : "none";
+        $("headerBackBtn").style.display = (name === "album" || name === "author" || name === "saved") ? "inline-flex" : "none";
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
@@ -9439,7 +9538,36 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       bindVerticalTrackScroll($("lightboxTrack"));
-      bindVerticalSwipeGesture($("stageTrack"), "stage");
+      // В обычном режиме альбома вертикальная прокрутка страницы ВСЕГДА принадлежит странице (никогда не переключает видео).
+      // Для переключения слайдов внутри альбома поддерживается только явный горизонтальный свайп (|dx| > 56 и |dx| > |dy| * 1.6).
+      (function bindHorizontalStageSwipe(containerEl) {{
+        if (!containerEl) return;
+        let tracking = false, startX = 0, startY = 0, startT = 0;
+        const isInteractive = (target) => Boolean(target && typeof target.closest === "function" && target.closest(".fp-video-bar, .fp-scrub, .yt-sheet-card, button, input, select, textarea, a"));
+        containerEl.addEventListener("touchstart", (e) => {{
+          if (state.isPhotoZoomed || $("lightbox").classList.contains("open") || !e.touches || e.touches.length !== 1 || isInteractive(e.target)) {{
+            tracking = false; return;
+          }}
+          if (getCurrentAlbumVisuals().length <= 1) {{ tracking = false; return; }}
+          tracking = true;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          startT = performance.now();
+        }}, {{ passive: true }});
+        containerEl.addEventListener("touchend", (e) => {{
+          if (!tracking) return;
+          tracking = false;
+          const t = (e.changedTouches && e.changedTouches[0]) || null;
+          if (!t) return;
+          const dx = t.clientX - startX;
+          const dy = t.clientY - startY;
+          const dt = Math.max(1, performance.now() - startT);
+          if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.6 || dt > 1000) return;
+          if (dx < 0) nextPhoto({{ axis: "x" }});
+          else prevPhoto({{ axis: "x" }});
+        }}, {{ passive: true }});
+        containerEl.addEventListener("touchcancel", () => {{ tracking = false; }}, {{ passive: true }});
+      }})($("stageTrack"));
 
       function isLandscapeViewport() {{
         const ae = document.activeElement;
@@ -9686,7 +9814,119 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           showToast(err.message);
         }}
       }});
-      $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.remove("open"));
+$("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.remove("open"));
+
+      // ===== v62: Верхнее меню-гамбургер (Настройки, Заблокированные авторы, Заблокированные публикации, Сохранённое) =====
+      function closeTopMenu() {{
+        $("topMenuDropdown").classList.remove("open");
+        $("topMenuBackdrop").classList.remove("open");
+        $("topMenuBtn").setAttribute("aria-expanded", "false");
+      }}
+      function toggleTopMenu() {{
+        const open = !$("topMenuDropdown").classList.contains("open");
+        $("topMenuDropdown").classList.toggle("open", open);
+        $("topMenuBackdrop").classList.toggle("open", open);
+        $("topMenuBtn").setAttribute("aria-expanded", open ? "true" : "false");
+      }}
+      $("topMenuBtn").addEventListener("click", (e) => {{ e.stopPropagation(); toggleTopMenu(); }});
+      $("topMenuBackdrop").addEventListener("click", closeTopMenu);
+
+      $("menuItemSettings").addEventListener("click", () => {{
+        closeTopMenu();
+        switchView("profile", "Профиль");
+        if ($("myProfTabSettings")) $("myProfTabSettings").click();
+      }});
+
+      $("menuItemSaved").addEventListener("click", () => {{
+        closeTopMenu();
+        if (state.currentView !== "saved") state.previousTab = state.currentView || "feed";
+        switchView("saved", "Сохранённое");
+        renderMineView();
+      }});
+
+      async function openBlockedAuthorsModal() {{
+        closeTopMenu();
+        if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
+        const list = $("blockedAuthorsList");
+        list.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:8px 0;">Загрузка…</div>`;
+        $("blockedAuthorsModal").classList.add("open");
+        try {{
+          const res = await apiFetch("/api/user/blocks");
+          const items = (res && res.blocked_authors) || [];
+          list.innerHTML = "";
+          if (!items.length) {{
+            list.innerHTML = `<div style="font-size:13.5px;color:var(--muted);padding:10px 0;">Заблокированных авторов нет.</div>`;
+            return;
+          }}
+          items.forEach((a) => {{
+            const row = document.createElement("div");
+            row.className = "setting-row";
+            row.innerHTML = `
+              <div>
+                <div style="font-size:14px;font-weight:600;">${{escapeHtml(a.display_name || "Автор")}}</div>
+                <div style="font-size:12px;color:var(--muted);">${{a.username ? "@" + escapeHtml(a.username) : "ID: " + a.id}}</div>
+              </div>
+              <button type="button" class="btn">Разблокировать</button>
+            `;
+            row.querySelector("button").addEventListener("click", async () => {{
+              try {{
+                await apiFetch(`/api/user/blocked-authors/${{a.id}}/toggle`, {{ method: "POST" }});
+                showToast("Автор разблокирован");
+                openBlockedAuthorsModal();
+                refreshLists(false);
+              }} catch (err) {{ showToast(err.message); }}
+            }});
+            list.appendChild(row);
+          }});
+        }} catch (err) {{
+          list.innerHTML = `<div style="font-size:13px;color:var(--danger);padding:8px 0;">${{escapeHtml(err.message)}}</div>`;
+        }}
+      }}
+
+      async function openHiddenPostsModal() {{
+        closeTopMenu();
+        if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
+        const list = $("hiddenPostsList");
+        list.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:8px 0;">Загрузка…</div>`;
+        $("hiddenPostsModal").classList.add("open");
+        try {{
+          const res = await apiFetch("/api/user/blocks");
+          const items = (res && res.hidden_posts) || [];
+          list.innerHTML = "";
+          if (!items.length) {{
+            list.innerHTML = `<div style="font-size:13.5px;color:var(--muted);padding:10px 0;">Заблокированных публикаций нет.</div>`;
+            return;
+          }}
+          items.forEach((hp) => {{
+            const row = document.createElement("div");
+            row.className = "setting-row";
+            row.innerHTML = `
+              <div style="min-width:0;">
+                <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${{escapeHtml(hp.title || "Публикация")}}</div>
+                <div style="font-size:12px;color:var(--muted);">Автор: ${{escapeHtml(hp.author_name || "Автор")}}</div>
+              </div>
+              <button type="button" class="btn">Вернуть</button>
+            `;
+            row.querySelector("button").addEventListener("click", async () => {{
+              try {{
+                await apiFetch(`/api/user/hidden-posts/${{encodeURIComponent(hp.code)}}/unhide`, {{ method: "POST" }});
+                showToast("Публикация возвращена в ленту");
+                openHiddenPostsModal();
+                refreshLists(false);
+              }} catch (err) {{ showToast(err.message); }}
+            }});
+            list.appendChild(row);
+          }});
+        }} catch (err) {{
+          list.innerHTML = `<div style="font-size:13px;color:var(--danger);padding:8px 0;">${{escapeHtml(err.message)}}</div>`;
+        }}
+      }}
+
+      $("menuItemBlockedAuthors").addEventListener("click", openBlockedAuthorsModal);
+      $("menuItemHiddenPosts").addEventListener("click", openHiddenPostsModal);
+      $("blockedAuthorsCloseBtn").addEventListener("click", () => $("blockedAuthorsModal").classList.remove("open"));
+      $("hiddenPostsCloseBtn").addEventListener("click", () => $("hiddenPostsModal").classList.remove("open"));
+
 
       function renderEditPhotosGrid() {{
         const grid = $("editPhotosGrid");

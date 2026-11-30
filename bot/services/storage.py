@@ -103,6 +103,7 @@ class UserProfile:
     content_onboarding_done: bool = False
     allow_nsfw: bool = False
     saved_at: dict[str, str] = field(default_factory=dict)
+    muted_authors: list[int] = field(default_factory=list)
 
     def can_enable_nsfw(self, current_year: int | None = None) -> bool:
         return True
@@ -242,6 +243,10 @@ class UserProfile:
                 for k, v in (data.get("saved_at") or {}).items()
                 if isinstance(k, str) and isinstance(v, str)
             } if isinstance(data.get("saved_at"), dict) else {},
+            muted_authors=[
+                int(x) for x in (data.get("muted_authors") or [])
+                if isinstance(x, (int, float)) or (isinstance(x, str) and x.isdigit())
+            ] if isinstance(data.get("muted_authors"), list) else [],
         )
 
 
@@ -2464,10 +2469,19 @@ class TelegramChannelStorage:
 
     def _eligible_public_records_unlocked(self, viewer_id: int | None = None) -> list[PublicationRecord]:
         hidden_set = set(self._hidden_posts.get(str(viewer_id), [])) if viewer_id else set()
+        viewer_prof = self._profiles.get(str(viewer_id)) if viewer_id else None
+        muted_set = set(viewer_prof.muted_authors) if viewer_prof else set()
         allow_nsfw = self._viewer_allows_nsfw_unlocked(viewer_id)
         out: list[PublicationRecord] = []
         for r in self._by_code.values():
-            if r.visibility != "public" or r.moderated_hidden or r.owner_id in self._blocked_authors or r.code in hidden_set or not r.items:
+            if (
+                r.visibility != "public"
+                or r.moderated_hidden
+                or r.owner_id in self._blocked_authors
+                or r.owner_id in muted_set
+                or r.code in hidden_set
+                or not r.items
+            ):
                 continue
             if not r.is_visible_for_viewer(viewer_allow_nsfw=allow_nsfw, viewer_id=viewer_id):
                 continue
@@ -2653,6 +2667,64 @@ class TelegramChannelStorage:
             if signal in {"share", "hide", "report", "follow"} or self._signal_dirty_count >= 5:
                 self._signal_dirty_count = 0
                 await self._persist_index_unlocked(bot)
+
+    async def unhide_publication(self, bot: Bot, user_id: int, code: str) -> bool:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            hlist = self._hidden_posts.get(str(user_id), [])
+            if code in hlist:
+                self._hidden_posts[str(user_id)] = [c for c in hlist if c != code]
+                await self._persist_index_unlocked(bot)
+                return True
+            return False
+
+    async def toggle_mute_author(self, bot: Bot, user_id: int, author_id: int) -> bool:
+        if int(user_id) == int(author_id):
+            raise ValidationError("Нельзя заблокировать самого себя.")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name="Пользователь")
+                self._profiles[str(user_id)] = prof
+            aid = int(author_id)
+            if aid in prof.muted_authors:
+                prof.muted_authors = [x for x in prof.muted_authors if x != aid]
+                is_blocked = False
+            else:
+                prof.muted_authors.append(aid)
+                is_blocked = True
+            await self._persist_index_unlocked(bot)
+            return is_blocked
+
+    async def get_user_blocks(self, bot: Bot, user_id: int) -> dict[str, Any]:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            muted_ids = list(prof.muted_authors) if prof else []
+            blocked_authors = []
+            for aid in muted_ids:
+                ap = self._profiles.get(str(aid))
+                blocked_authors.append({
+                    "id": aid,
+                    "display_name": ap.effective_display_name() if ap else f"Автор #{aid}",
+                    "username": ap.effective_username() if ap else "",
+                    "photo_url": ap.effective_avatar_url() if ap else "",
+                })
+            hidden_codes = list(self._hidden_posts.get(str(user_id), []))
+            hidden_posts = []
+            for code in hidden_codes:
+                rec = self._by_code.get(code)
+                if rec is None:
+                    continue
+                hidden_posts.append({
+                    "code": rec.code,
+                    "title": rec.effective_title(),
+                    "author_name": rec.author_name or "Автор",
+                    "owner_id": rec.owner_id,
+                    "count": len(rec.items),
+                })
+        return {"blocked_authors": blocked_authors, "hidden_posts": hidden_posts}
 
     async def hide_publication(self, bot: Bot, user_id: int, code: str) -> bool:
         await self.ensure_loaded(bot)
