@@ -4343,7 +4343,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
     /* ===== v64: Интерактивный стек медиа + «+», иконки в карточке профиля, 2-кнопочная навигация, immersive lightbox ===== */
     .tabbar {{
-      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     }}
     .prof-head-row {{
       display: flex;
@@ -4999,13 +4999,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v65</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v66</div>
       </div>
     </section>
   </main>
 
   <nav class="tabbar">
     <button class="tab-btn active" data-tab="feed">{ic_home}<span>Лента</span></button>
+    <button class="tab-btn" data-tab="upload">{ic_plus}<span>Загрузить</span></button>
     <button class="tab-btn" data-tab="profile">{ic_profile}<span>Профиль</span></button>
   </nav>
 
