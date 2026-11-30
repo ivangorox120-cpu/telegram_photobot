@@ -39,6 +39,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     ic_bell = icon_tag("bell")
     ic_menu = icon_tag("menu")
     ic_bookmark = icon_tag("bookmark")
+    ic_grid = icon_tag("grid")
+    ic_heart = icon_tag("heart")
+    ic_repost = icon_tag("repost")
+    ic_grid_xl = icon_tag("grid", "ic ic-xl")
+    ic_heart_xl = icon_tag("heart", "ic ic-xl")
+    ic_bookmark_xl = icon_tag("bookmark", "ic ic-xl")
+    ic_repost_xl = icon_tag("repost", "ic ic-xl")
     ic_lock = icon_tag("lock", "ic ic-sm")
     ic_globe = icon_tag("globe", "ic ic-sm")
     ic_link = icon_tag("link", "ic ic-sm")
@@ -1046,7 +1053,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       bottom: 0;
       z-index: 40;
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
       background: var(--overlay);
       backdrop-filter: blur(14px);
@@ -2167,7 +2174,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       bottom: 0;
       z-index: 40;
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
       background: var(--overlay);
       backdrop-filter: blur(14px);
@@ -4250,6 +4257,88 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .top-menu-backdrop.open {{
       display: block;
     }}
+
+    /* ===== v63: Нижняя навигация (3 равные кнопки), 4 иконки вкладок профиля, страница настроек ===== */
+    .tabbar {{
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      width: 100% !important;
+      left: 0 !important;
+      right: 0 !important;
+      box-sizing: border-box !important;
+      gap: 4px;
+      padding: 6px calc(6px + var(--fp-safe-right, 0px)) calc(8px + max(env(safe-area-inset-bottom), var(--fp-safe-bottom, 0px))) calc(6px + var(--fp-safe-left, 0px)) !important;
+    }}
+    .tab-btn {{
+      width: 100% !important;
+      min-width: 0 !important;
+      min-height: 50px;
+      justify-content: center;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      padding: 6px 4px;
+      border-radius: 12px;
+      box-sizing: border-box;
+    }}
+    .tab-btn .ic {{
+      width: 24px !important;
+      height: 24px !important;
+    }}
+    .tab-btn.active {{
+      color: var(--text) !important;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+    }}
+    [data-theme="light"] .tab-btn.active {{
+      background: rgba(0, 0, 0, 0.06);
+    }}
+    .prof-icon-tabs {{
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
+      gap: 6px;
+      padding: 4px;
+      margin: 12px 0 10px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-sizing: border-box;
+    }}
+    .prof-icon-tab {{
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-width: 0;
+      min-height: 44px;
+      padding: 8px 0;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background-color 180ms ease, color 180ms ease, transform 160ms ease, box-shadow 180ms ease;
+    }}
+    .prof-icon-tab .ic {{
+      width: 22px;
+      height: 22px;
+    }}
+    .prof-icon-tab.active {{
+      background: var(--text);
+      color: var(--bg);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    }}
+    .prof-icon-tab:active {{
+      transform: scale(0.95);
+    }}
+    @keyframes fpTabFade {{
+      from {{ opacity: 0; transform: translateY(4px); }}
+      to {{ opacity: 1; transform: translateY(0); }}
+    }}
+    .prof-tab-pane {{
+      animation: fpTabFade 180ms ease;
+    }}
   </style>
 </head>
 <body>
@@ -4266,7 +4355,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <span id="notifBadge" class="bell-badge">0</span>
       </div>
       <div class="top-menu-wrap">
-        <button id="topMenuBtn" class="icon-btn" type="button" aria-label="Меню" aria-expanded="false">{ic_menu}</button>
+        <button id="topSettingsBtn" class="icon-btn" type="button" aria-label="Настройки" title="Настройки">{ic_settings}</button>
       </div>
       <div id="userChip" class="user-chip">
         <div id="userAvatar" class="avatar">?</div>
@@ -4360,14 +4449,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
     </section>
 
-    <!-- 2. Сохранённое -->
-    <section id="viewSaved" class="view">
-      <div id="savedGrid" class="grid"></div>
-      <div id="savedEmpty" class="empty" style="display:none;">
-        {ic_empty}
-        <div id="savedEmptyText">У вас пока нет сохранённых публикаций.</div>
-      </div>
-    </section>
 
     <!-- 3. Мои публикации -->
     <section id="viewMine" class="view">
@@ -4535,32 +4616,52 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         </div>
       </div>
 
-      <div class="seg-row" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:10px;">
-        <button id="myProfTabPosts" class="seg-btn active" type="button">Публикации</button>
-        <button id="myProfTabSaved" class="seg-btn" type="button">Сохранённые</button>
-        <button id="myProfTabSettings" class="seg-btn" type="button">Настройки</button>
+      <div class="prof-icon-tabs" role="tablist" aria-label="Разделы профиля">
+        <button id="myProfTabPosts" class="prof-icon-tab active" type="button" role="tab" aria-selected="true" aria-label="Публикации" title="Публикации">{ic_grid}</button>
+        <button id="myProfTabLiked" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Лайки" title="Лайки">{ic_heart}</button>
+        <button id="myProfTabSaved" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Сохранённое" title="Сохранённое">{ic_bookmark}</button>
+        <button id="myProfTabReposted" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Репосты" title="Репосты">{ic_repost}</button>
       </div>
 
-      <div id="myProfPostsPane">
+      <div id="myProfPostsPane" class="prof-tab-pane">
         <div id="myProfileGrid" class="tiktok-grid"></div>
         <div style="text-align:center;margin-top:12px;">
           <button id="myProfLoadMoreBtn" class="btn" type="button" style="display:none;">Показать ещё</button>
         </div>
         <div id="myProfilePostsEmpty" class="empty" style="display:none;">
-          {ic_empty}
+          {ic_grid_xl}
           <div>У вас пока нет публикаций. Нажмите «Загрузить» внизу.</div>
         </div>
       </div>
 
-      <div id="myProfSavedPane" style="display:none;">
+      <div id="myProfLikedPane" class="prof-tab-pane" style="display:none;">
+        <div id="myProfileLikedGrid" class="tiktok-grid"></div>
+        <div id="myProfileLikedEmpty" class="empty" style="display:none;">
+          {ic_heart_xl}
+          <div>Вы пока не поставили лайк ни одной публикации.</div>
+        </div>
+      </div>
+
+      <div id="myProfSavedPane" class="prof-tab-pane" style="display:none;">
         <div id="myProfileSavedGrid" class="tiktok-grid"></div>
         <div id="myProfileSavedEmpty" class="empty" style="display:none;">
-          {ic_empty}
+          {ic_bookmark_xl}
           <div>У вас пока нет сохранённых материалов. Нажмите «Сохранить» под любым фото или видео.</div>
         </div>
       </div>
 
-      <div id="myProfSettingsPane" class="panel" style="display:none;">
+      <div id="myProfRepostedPane" class="prof-tab-pane" style="display:none;">
+        <div id="myProfileRepostedGrid" class="tiktok-grid"></div>
+        <div id="myProfileRepostedEmpty" class="empty" style="display:none;">
+          {ic_repost_xl}
+          <div>Вы пока не делились публикациями.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Настройки приложения (открываются по шестерёнке в шапке, без «Сохранённое») -->
+    <section id="viewSettings" class="view">
+      <div id="myProfSettingsPane" class="panel" style="display:flex;">
         <div id="settingsEditProfileRow" class="setting-row" style="border-top:none;padding-top:0;">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
             {ic_edit} Редактировать профиль
@@ -4591,6 +4692,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </span>
           <button id="reducedMotionBtn" class="btn" type="button">Выкл.</button>
         </div>
+        <div class="setting-row">
+          <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
+            {ic_eye_off} Заблокированные авторы
+          </span>
+          <button id="settingsBlockedAuthorsBtn" class="btn" type="button">Открыть</button>
+        </div>
+        <div class="setting-row">
+          <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
+            {ic_lock} Заблокированные публикации
+          </span>
+          <button id="settingsHiddenPostsBtn" class="btn" type="button">Открыть</button>
+        </div>
 
         <div id="authorAnalyticsCard" style="display:none;margin-top:6px;padding-top:10px;border-top:1px solid var(--border);">
           <div style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;margin-bottom:8px;">
@@ -4600,7 +4713,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v62</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v63</div>
       </div>
     </section>
   </main>
@@ -4915,14 +5028,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     </div>
   </div>
 
-  <!-- Верхнее меню (гамбургер) -->
-  <div id="topMenuBackdrop" class="top-menu-backdrop"></div>
-  <div id="topMenuDropdown" class="top-menu-dropdown" role="menu" aria-label="Меню приложения">
-    <button id="menuItemSettings" class="top-menu-item" type="button" role="menuitem">{ic_settings}<span>Настройки</span></button>
-    <button id="menuItemBlockedAuthors" class="top-menu-item" type="button" role="menuitem">{ic_eye_off}<span>Заблокированные авторы</span></button>
-    <button id="menuItemHiddenPosts" class="top-menu-item" type="button" role="menuitem">{ic_lock}<span>Заблокированные публикации</span></button>
-    <button id="menuItemSaved" class="top-menu-item" type="button" role="menuitem">{ic_bookmark}<span>Сохранённое</span></button>
-  </div>
 
   <!-- Модальное окно: Заблокированные авторы -->
   <div id="blockedAuthorsModal" class="modal-backdrop">
@@ -5312,6 +5417,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         photos: [],
         mine: [],
         saved: [],
+        liked: [],
+        reposted: [],
+        totalReceivedLikes: 0,
+        activeProfileTab: "posts",
         sortBy: "popular",
         feedTab: "for_you",
         trendWindow: "24h",
@@ -5578,12 +5687,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const needBack = $("lightbox").classList.contains("open")
           || state.currentView === "album"
           || state.currentView === "author"
-          || state.currentView === "saved";
+          || state.currentView === "settings";
         PlatformBridge.syncBackButton(needBack, handleBackNavigation);
       }}
 
       function switchView(name, title) {{
-        if (name === "mine" || name === "admin") {{
+        if (name === "saved") {{
+          name = "profile";
+          title = "Профиль";
+          setTimeout(() => {{ if ($("myProfTabSaved")) $("myProfTabSaved").click(); }}, 0);
+        }} else if (name === "mine" || name === "admin") {{
           name = "profile";
           title = "Профиль";
         }}
@@ -5594,15 +5707,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
         const map = {{
           feed: "viewFeed",
-          saved: "viewSaved",
           upload: "viewUpload",
           album: "viewAlbum",
           author: "viewAuthor",
           profile: "viewProfile",
+          settings: "viewSettings",
         }};
         if ($(map[name])) $(map[name]).classList.add("active");
         $("headerTitle").textContent = title;
-        $("headerBackBtn").style.display = (name === "album" || name === "author" || name === "saved") ? "inline-flex" : "none";
+        $("headerBackBtn").style.display = (name === "album" || name === "author" || name === "settings") ? "inline-flex" : "none";
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
@@ -5613,17 +5726,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             $("lightbox").classList.remove("open");
           }}
           document.body.classList.remove("lightbox-open", "landscape-video-fs");
-          if (name === "upload" || name === "profile" || name === "saved") {{
+          if (name === "upload" || name === "profile" || name === "settings") {{
             window.scrollTo(0, 0);
           }}
         }}
-        if (name === "feed" || name === "saved" || name === "upload" || name === "profile") {{
+        if (name === "feed" || name === "upload" || name === "profile" || name === "settings") {{
           syncUrlForAlbum("", 0);
         }}
         if (name === "feed" && state.feedScrollY > 0) {{
           requestAnimationFrame(() => window.scrollTo(0, state.feedScrollY));
         }}
-        if (name === "profile" && state.user) {{ loadMyRichProfile(false, false); loadAuthorAnalytics(); }}
+        if (name === "profile" && state.user) {{ loadMyRichProfile(false, false); }}
+        if (name === "settings" && state.user) {{ renderNsfwSettingBtn(); loadAuthorAnalytics(); }}
         syncTelegramBackButton();
       }}
 
@@ -5989,16 +6103,65 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
       }}
 
+      function computeTotalReceivedLikes() {{
+        if (Array.isArray(state.mine) && state.mine.length > 0) {{
+          return state.mine.reduce((acc, item) => acc + Math.max(0, Number(item && item.likes_count) || 0), 0);
+        }}
+        return Math.max(0, Number(state.totalReceivedLikes) || 0);
+      }}
+
+      function updateProfileLikesStats() {{
+        const el = $("profileStats");
+        if (!el) return;
+        if (!state.user) {{
+          el.textContent = "Просмотр доступен всем. Войдите через Telegram для загрузки и редактирования.";
+          return;
+        }}
+        const totalLikes = computeTotalReceivedLikes();
+        const savedCount = Array.isArray(state.saved) ? state.saved.length : 0;
+        el.textContent = `Лайков: ${{totalLikes}} · Сохранено: ${{savedCount}}`;
+      }}
+
+      function renderProfileLikedGrid() {{
+        const grid = $("myProfileLikedGrid");
+        const emptyEl = $("myProfileLikedEmpty");
+        if (!grid) return;
+        renderTikTokGrid(grid, emptyEl, Array.isArray(state.liked) ? state.liked : [], false);
+      }}
+
+      function renderProfileRepostedGrid() {{
+        const grid = $("myProfileRepostedGrid");
+        const emptyEl = $("myProfileRepostedEmpty");
+        if (!grid) return;
+        renderTikTokGrid(grid, emptyEl, Array.isArray(state.reposted) ? state.reposted : [], false);
+      }}
+
       function renderMineView() {{
-        $("mineEmptyText").textContent = state.user
-          ? "У вас пока нет публикаций. Нажмите «Загрузить» внизу."
-          : "Войдите через Telegram, чтобы видеть свои публикации.";
-        renderCards($("mineGrid"), $("mineEmpty"), state.mine, true);
-        $("savedEmptyText").textContent = state.user
-          ? "У вас пока нет сохранённых публикаций."
-          : "Войдите через Telegram, чтобы сохранять публикации.";
-        renderCards($("savedGrid"), $("savedEmpty"), state.saved, false);
+        if ($("mineEmptyText")) {{
+          $("mineEmptyText").textContent = state.user
+            ? "У вас пока нет публикаций. Нажмите «Загрузить» внизу."
+            : "Войдите через Telegram, чтобы видеть свои публикации.";
+        }}
+        if ($("mineGrid") && $("mineEmpty")) {{
+          renderCards($("mineGrid"), $("mineEmpty"), state.mine, true);
+        }}
         renderProfileSavedGrid();
+        renderProfileLikedGrid();
+        renderProfileRepostedGrid();
+        updateProfileLikesStats();
+      }}
+
+      async function refreshMyCollections() {{
+        if (!state.user) return;
+        try {{
+          const myData = await apiFetch("/api/my-albums");
+          state.mine = myData.mine || [];
+          state.saved = myData.saved || [];
+          state.liked = myData.liked || [];
+          state.reposted = myData.reposted || [];
+          state.totalReceivedLikes = Number(myData.total_received_likes) || 0;
+          renderMineView();
+        }} catch (_) {{}}
       }}
 
       const VIDEO_MUTE_KEY = "frankphoto_video_muted";
@@ -8295,6 +8458,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             if (res && typeof res.shares_count === "number") {{
               syncSharesInUI(albumCode, res.shares_count);
             }}
+            refreshMyCollections();
           }} catch (_) {{}}
         }}
       }}
@@ -8458,15 +8622,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             const myData = await apiFetch("/api/my-albums");
             state.mine = myData.mine || [];
             state.saved = myData.saved || [];
+            state.liked = myData.liked || [];
+            state.reposted = myData.reposted || [];
+            state.totalReceivedLikes = Number(myData.total_received_likes) || 0;
           }} catch (_) {{
             state.mine = state.feed.filter((x) => x.owner_id === state.user.id);
             state.saved = [];
+            state.liked = [];
+            state.reposted = [];
+            state.totalReceivedLikes = 0;
           }}
-          $("profileStats").textContent = `Опубликовано альбомов: ${{state.mine.length}} · Сохранено: ${{state.saved.length}}`;
+          updateProfileLikesStats();
         }} else {{
           state.mine = [];
           state.saved = [];
-          $("profileStats").textContent = "Просмотр доступен всем. Войдите через Telegram для загрузки и редактирования.";
+          state.liked = [];
+          state.reposted = [];
+          state.totalReceivedLikes = 0;
+          updateProfileLikesStats();
         }}
         renderMineView();
       }}
@@ -8847,7 +9020,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           updateActiveSlideUI(state.currentPhotoIdx);
           virtualizeAlbumVideos(state.currentPhotoIdx);
           requestAnimationFrame(() => {{
-            if (stageTrack.clientHeight) stageTrack.scrollTop = state.currentPhotoIdx * stageTrack.clientHeight;
             if (lbTrack.clientHeight) lbTrack.scrollTop = state.currentPhotoIdx * lbTrack.clientHeight;
           }});
         }} else {{
@@ -8958,7 +9130,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }});
               state.currentAlbum.reaction_counts = updated.reaction_counts;
               state.currentAlbum.my_reaction = updated.my_reaction;
+              const newLikes = Math.max(0, Number((updated.reaction_counts || {{}})["👍"]) || 0);
+              const mineEntry = state.mine.find((x) => x.code === album.code);
+              if (mineEntry) mineEntry.likes_count = newLikes;
+              const feedEntry = state.feed.find((x) => x.code === album.code);
+              if (feedEntry) feedEntry.likes_count = newLikes;
+              updateProfileLikesStats();
               renderAlbumPage();
+              refreshMyCollections();
             }} catch (err) {{
               showToast(err.message);
             }}
@@ -9562,7 +9741,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const dx = t.clientX - startX;
           const dy = t.clientY - startY;
           const dt = Math.max(1, performance.now() - startT);
-          if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.6 || dt > 1000) return;
+          if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Math.abs(dy) > 42 || dt > 1000) return;
           if (dx < 0) nextPhoto({{ axis: "x" }});
           else prevPhoto({{ axis: "x" }});
         }}, {{ passive: true }});
@@ -9816,36 +9995,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }});
 $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.remove("open"));
 
-      // ===== v62: Верхнее меню-гамбургер (Настройки, Заблокированные авторы, Заблокированные публикации, Сохранённое) =====
-      function closeTopMenu() {{
-        $("topMenuDropdown").classList.remove("open");
-        $("topMenuBackdrop").classList.remove("open");
-        $("topMenuBtn").setAttribute("aria-expanded", "false");
-      }}
-      function toggleTopMenu() {{
-        const open = !$("topMenuDropdown").classList.contains("open");
-        $("topMenuDropdown").classList.toggle("open", open);
-        $("topMenuBackdrop").classList.toggle("open", open);
-        $("topMenuBtn").setAttribute("aria-expanded", open ? "true" : "false");
-      }}
-      $("topMenuBtn").addEventListener("click", (e) => {{ e.stopPropagation(); toggleTopMenu(); }});
-      $("topMenuBackdrop").addEventListener("click", closeTopMenu);
-
-      $("menuItemSettings").addEventListener("click", () => {{
-        closeTopMenu();
-        switchView("profile", "Профиль");
-        if ($("myProfTabSettings")) $("myProfTabSettings").click();
-      }});
-
-      $("menuItemSaved").addEventListener("click", () => {{
-        closeTopMenu();
-        if (state.currentView !== "saved") state.previousTab = state.currentView || "feed";
-        switchView("saved", "Сохранённое");
-        renderMineView();
+      // ===== v63: Кнопка настроек (шестерёнка) в шапке и разделы настроек =====
+      $("topSettingsBtn").addEventListener("click", () => {{
+        if (state.currentView !== "settings") state.previousTab = state.currentView || "feed";
+        switchView("settings", "Настройки");
       }});
 
       async function openBlockedAuthorsModal() {{
-        closeTopMenu();
         if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
         const list = $("blockedAuthorsList");
         list.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:8px 0;">Загрузка…</div>`;
@@ -9884,7 +10040,6 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       }}
 
       async function openHiddenPostsModal() {{
-        closeTopMenu();
         if (!state.user) {{ showToast("Сначала войдите через Telegram"); return; }}
         const list = $("hiddenPostsList");
         list.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:8px 0;">Загрузка…</div>`;
@@ -9922,8 +10077,8 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         }}
       }}
 
-      $("menuItemBlockedAuthors").addEventListener("click", openBlockedAuthorsModal);
-      $("menuItemHiddenPosts").addEventListener("click", openHiddenPostsModal);
+      $("settingsBlockedAuthorsBtn").addEventListener("click", openBlockedAuthorsModal);
+      $("settingsHiddenPostsBtn").addEventListener("click", openHiddenPostsModal);
       $("blockedAuthorsCloseBtn").addEventListener("click", () => $("blockedAuthorsModal").classList.remove("open"));
       $("hiddenPostsCloseBtn").addEventListener("click", () => $("hiddenPostsModal").classList.remove("open"));
 
@@ -11350,16 +11505,32 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         $("myProfLoadMoreBtn").style.display = state.myHasMore ? "inline-flex" : "none";
         if (!append) {{
           renderProfileSavedGrid();
+          renderProfileLikedGrid();
+          renderProfileRepostedGrid();
+          updateProfileLikesStats();
           renderNsfwSettingBtn();
         }}
       }}
 
-      // Вкладки своего профиля: Публикации / Сохранённые / Настройки
-      [["myProfTabPosts", "myProfPostsPane"], ["myProfTabSaved", "myProfSavedPane"], ["myProfTabSettings", "myProfSettingsPane"]].forEach(([btnId, paneId]) => {{
+      // Вкладки своего профиля (4 иконки): Публикации / Лайки / Сохранённое / Репосты
+      const PROF_TABS = [
+        ["myProfTabPosts", "myProfPostsPane", "posts"],
+        ["myProfTabLiked", "myProfLikedPane", "liked"],
+        ["myProfTabSaved", "myProfSavedPane", "saved"],
+        ["myProfTabReposted", "myProfRepostedPane", "reposted"],
+      ];
+      PROF_TABS.forEach(([btnId, paneId, tabKey]) => {{
         $(btnId).addEventListener("click", () => {{
-          ["myProfTabPosts", "myProfTabSaved", "myProfTabSettings"].forEach((id) => $(id).classList.toggle("active", id === btnId));
-          ["myProfPostsPane", "myProfSavedPane", "myProfSettingsPane"].forEach((id) => {{ $(id).style.display = id === paneId ? (id === "myProfSettingsPane" ? "flex" : "block") : "none"; }});
-          if (paneId === "myProfSavedPane") renderProfileSavedGrid();
+          state.activeProfileTab = tabKey;
+          PROF_TABS.forEach(([id, pId]) => {{
+            const isAct = id === btnId;
+            $(id).classList.toggle("active", isAct);
+            $(id).setAttribute("aria-selected", isAct ? "true" : "false");
+            $(pId).style.display = isAct ? "block" : "none";
+          }});
+          if (tabKey === "saved") renderProfileSavedGrid();
+          else if (tabKey === "liked") renderProfileLikedGrid();
+          else if (tabKey === "reposted") renderProfileRepostedGrid();
         }});
       }});
       $("myProfLoadMoreBtn").addEventListener("click", () => loadMyRichProfile(true, true));

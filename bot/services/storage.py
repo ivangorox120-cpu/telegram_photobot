@@ -103,6 +103,8 @@ class UserProfile:
     content_onboarding_done: bool = False
     allow_nsfw: bool = False
     saved_at: dict[str, str] = field(default_factory=dict)
+    liked_at: dict[str, str] = field(default_factory=dict)
+    reposted_at: dict[str, str] = field(default_factory=dict)
     muted_authors: list[int] = field(default_factory=list)
 
     def can_enable_nsfw(self, current_year: int | None = None) -> bool:
@@ -243,6 +245,16 @@ class UserProfile:
                 for k, v in (data.get("saved_at") or {}).items()
                 if isinstance(k, str) and isinstance(v, str)
             } if isinstance(data.get("saved_at"), dict) else {},
+            liked_at={
+                str(k): str(v)
+                for k, v in (data.get("liked_at") or {}).items()
+                if isinstance(k, str) and isinstance(v, str)
+            } if isinstance(data.get("liked_at"), dict) else {},
+            reposted_at={
+                str(k): str(v)
+                for k, v in (data.get("reposted_at") or {}).items()
+                if isinstance(k, str) and isinstance(v, str)
+            } if isinstance(data.get("reposted_at"), dict) else {},
             muted_authors=[
                 int(x) for x in (data.get("muted_authors") or [])
                 if isinstance(x, (int, float)) or (isinstance(x, str) and x.isdigit())
@@ -1942,6 +1954,49 @@ class TelegramChannelStorage:
         records.sort(key=lambda r: saved_map.get(r.code, r.created_at), reverse=True)
         return records
 
+    async def list_liked_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
+        """Возвращает публикации, которым пользователь поставил лайк (👍), от новых к старым."""
+        await self.ensure_loaded(bot)
+        uid_key = str(user_id)
+        async with self._lock:
+            prof = self._profiles.get(uid_key)
+            allow_nsfw = self._viewer_allows_nsfw_unlocked(user_id)
+            liked_map = dict(prof.liked_at) if prof else {}
+            seen: set[str] = set()
+            records: list[PublicationRecord] = []
+            for r in self._by_code.values():
+                if r.reactions.get(uid_key) != "👍" or r.code in seen or not r.items or r.moderated_hidden:
+                    continue
+                if not r.is_visible_for_viewer(viewer_allow_nsfw=allow_nsfw, viewer_id=user_id):
+                    continue
+                seen.add(r.code)
+                records.append(r)
+        records.sort(key=lambda r: liked_map.get(r.code, r.created_at), reverse=True)
+        return records
+
+    async def list_reposted_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
+        """Возвращает публикации, которыми пользователь поделился/репостнул, от новых к старым."""
+        await self.ensure_loaded(bot)
+        uid_key = str(user_id)
+        async with self._lock:
+            prof = self._profiles.get(uid_key)
+            if prof is None or not prof.reposted_at:
+                return []
+            allow_nsfw = self._viewer_allows_nsfw_unlocked(user_id)
+            repost_map = dict(prof.reposted_at)
+            seen: set[str] = set()
+            records: list[PublicationRecord] = []
+            for code in list(repost_map.keys()):
+                r = self._by_code.get(code)
+                if r is None or r.code in seen or not r.items or r.moderated_hidden:
+                    continue
+                if not r.is_visible_for_viewer(viewer_allow_nsfw=allow_nsfw, viewer_id=user_id):
+                    continue
+                seen.add(r.code)
+                records.append(r)
+        records.sort(key=lambda r: repost_map.get(r.code, r.created_at), reverse=True)
+        return records
+
     async def get_publication_by_code(self, bot: Bot, code: str) -> PublicationRecord | None:
         await self.ensure_loaded(bot)
         async with self._lock:
@@ -2180,6 +2235,15 @@ class TelegramChannelStorage:
                 if notif:
                     notify_owner = rec.owner_id
 
+            prof = self._profiles.get(uid_key)
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name=actor_name or "Пользователь")
+                self._profiles[uid_key] = prof
+            if my_reaction == "👍":
+                prof.liked_at[code] = datetime.now(timezone.utc).isoformat()
+            else:
+                prof.liked_at.pop(code, None)
+
             ip = self._interests.setdefault(str(user_id), UserInterestProfile())
             if my_reaction == '👍':
                 ip.record_signal('like', tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
@@ -2260,9 +2324,21 @@ class TelegramChannelStorage:
             rec = self._by_code.get(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
+            repost_added = False
+            if viewer_id is not None and viewer_id > 0:
+                uid_s = str(viewer_id)
+                prof = self._profiles.get(uid_s)
+                if prof is None:
+                    prof = UserProfile(id=viewer_id, display_name="Пользователь")
+                    self._profiles[uid_s] = prof
+                if code not in prof.reposted_at:
+                    repost_added = True
+                prof.reposted_at[code] = datetime.now(timezone.utc).isoformat()
             cd_key = (clean_key, code)
             last_ts = self._share_cooldown.get(cd_key, 0.0)
             if last_ts and (now - last_ts) < cooldown:
+                if repost_added:
+                    await self._persist_index_unlocked(bot)
                 return int(rec.shares), False
             self._share_cooldown[cd_key] = now
             if len(self._share_cooldown) > 4000:

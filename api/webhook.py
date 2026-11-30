@@ -1326,12 +1326,18 @@ class handler(BaseHTTPRequestHandler):
                     assert user is not None
                     mine = _RUNTIME.run(storage.list_user_publications(bot, user.id))
                     saved = _RUNTIME.run(storage.list_saved_publications(bot, user.id))
+                    liked = _RUNTIME.run(storage.list_liked_publications(bot, user.id))
+                    reposted = _RUNTIME.run(storage.list_reposted_publications(bot, user.id))
+                    total_received_likes = sum(r.reaction_counts().get("👍", 0) for r in mine)
                     self._send_json(
                         200,
                         {
                             "ok": True,
                             "mine": [_album_to_card(r) for r in mine],
                             "saved": [_album_to_card(r) for r in saved],
+                            "liked": [_album_to_card(r) for r in liked],
+                            "reposted": [_album_to_card(r) for r in reposted],
+                            "total_received_likes": int(total_received_likes),
                         },
                     )
                     return
