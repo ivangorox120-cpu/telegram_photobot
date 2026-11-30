@@ -4588,6 +4588,44 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       margin: 0 !important;
       background: #000 !important;
     }}
+
+    /* ===== v68: Индикатор буферизации и состояния ошибки видеоплеера ===== */
+    @keyframes fpSpin {{
+      to {{ transform: rotate(360deg); }}
+    }}
+    .fp-spin {{
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255, 255, 255, 0.28);
+      border-top-color: #ffffff;
+      animation: fpSpin 0.75s linear infinite;
+      display: inline-block;
+    }}
+    .fp-video-wrap.is-loading .fp-video-center-btn {{
+      opacity: 1 !important;
+      pointer-events: auto !important;
+    }}
+    .fp-video-err-pill {{
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, calc(-50% + 44px));
+      z-index: 12;
+      max-width: 86%;
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(185, 28, 28, 0.88);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+      display: none;
+      pointer-events: none;
+    }}
+    .fp-video-wrap.is-error .fp-video-err-pill {{
+      display: block;
+    }}
   </style>
 </head>
 <body>
@@ -4963,7 +5001,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v67</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v68</div>
       </div>
     </section>
   </main>
@@ -6436,8 +6474,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
       function pauseAllVideos(exceptEl = null) {{
         document.querySelectorAll("video").forEach((v) => {{
-          if (v !== exceptEl && !v.paused) {{
-            try {{ v.pause(); }} catch (_) {{}}
+          if (v !== exceptEl) {{
+            if (typeof v._fpCancelWantPlay === "function") v._fpCancelWantPlay();
+            if (!v.paused) {{
+              try {{ v.pause(); }} catch (_) {{}}
+            }}
           }}
         }});
       }}
@@ -7798,6 +7839,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         subStatusPill.className = "fp-sub-status-pill";
         wrap.appendChild(subStatusPill);
 
+        const errPill = document.createElement("div");
+        errPill.className = "fp-video-err-pill";
+        wrap.appendChild(errPill);
+
         const subOverlay = document.createElement("div");
         subOverlay.className = "fp-sub-overlay";
         const subCueEl = document.createElement("span");
@@ -7895,6 +7940,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           mediaId: stableMediaId,
           destroyed: false,
           subReqSeq: 0,
+          subAbortCtrl: null,
           activeTrackMediaId: "",
           selectedQuality: realVariants.length ? "auto" : "original",
           availableTracks: Array.isArray(item.subtitles) ? [...item.subtitles] : [],
@@ -7918,6 +7964,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               && state.currentMediaId === this.mediaId
               && state.currentPhotoIdx === this.slideIdx
             );
+          }},
+          abortSubtitlesRequests() {{
+            this.subReqSeq += 1;
+            if (pollTimer) {{ clearTimeout(pollTimer); pollTimer = null; }}
+            if (this.subAbortCtrl) {{
+              try {{ this.subAbortCtrl.abort(); }} catch (_) {{}}
+              this.subAbortCtrl = null;
+            }}
           }},
           clearSubtitleOverlay(clearPill = false) {{
             subCueEl.textContent = "";
@@ -8027,7 +8081,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             let hit = "";
             for (let i = 0; i < this.activeCues.length; i++) {{
               const c = this.activeCues[i];
-              if (t >= (c.start - 0.04) && t <= (c.end + 0.03)) {{
+              if (t >= c.start && t < c.end) {{
                 hit = hit ? `${{hit}}\\n${{c.text}}` : c.text;
               }}
             }}
@@ -8050,11 +8104,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             this.clearSubtitleOverlay(true);
             this.syncSettingsBadge();
           }},
-          async loadTrackCues(track) {{
+          async loadTrackCues(track, signal = null) {{
             if (!track || !track.url) return [];
-            const cacheKey = `${{this.mediaId}}::${{track.id}}`;
+            const cacheKey = `${{albumCode}}::${{this.mediaId}}::${{track.id}}`;
             if (this.vttCache.has(cacheKey)) return this.vttCache.get(cacheKey);
-            const resp = await fetch(track.url, {{ cache: "no-cache" }});
+            const opts = {{ cache: "no-cache" }};
+            if (signal) opts.signal = signal;
+            const resp = await fetch(track.url, opts);
             if (!resp.ok) throw new Error("Не удалось загрузить файл субтитров");
             const vtt = await resp.text();
             const cues = parseWebVtt(vtt);
@@ -8062,11 +8118,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             return cues;
           }},
           async selectSubtitleTrack(track) {{
-            const reqSeq = ++this.subReqSeq;
+            this.abortSubtitlesRequests();
+            const reqSeq = this.subReqSeq;
             const expectedMediaId = this.mediaId;
+            const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+            this.subAbortCtrl = ac;
             try {{
-              const cues = await this.loadTrackCues(track);
-              if (this.destroyed || reqSeq !== this.subReqSeq || this.mediaId !== expectedMediaId) return;
+              const cues = await this.loadTrackCues(track, ac ? ac.signal : null);
+              if (this.destroyed || reqSeq !== this.subReqSeq || (ac && ac.signal.aborted) || this.mediaId !== expectedMediaId || !this.isCurrentActiveVideo()) return;
               this.activeTrackId = track.id;
               this.activeTrackMediaId = expectedMediaId;
               this.activeTrackLabel = track.label || langNameByCode(track.lang);
@@ -8075,15 +8134,25 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               this.updateSubtitleOverlay();
               this.syncSettingsBadge();
             }} catch (err) {{
+              if (err && err.name === "AbortError") return;
               if (this.isCurrentActiveVideo()) showToast((err && err.message) || "Ошибка загрузки субтитров");
             }}
           }},
           async fetchSubtitlesMeta(autoPoll = true) {{
-            if (!albumCode || this.destroyed) return;
-            const reqSeq = ++this.subReqSeq;
+            if (!albumCode || this.destroyed || !this.isCurrentActiveVideo()) return;
+            this.abortSubtitlesRequests();
+            const reqSeq = this.subReqSeq;
             const expectedMediaId = this.mediaId;
-            const res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles`);
-            if (this.destroyed || reqSeq !== this.subReqSeq || this.mediaId !== expectedMediaId) return;
+            const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+            this.subAbortCtrl = ac;
+            let res = null;
+            try {{
+              res = await apiFetch(`/api/albums/${{encodeURIComponent(albumCode)}}/media/${{mediaIndex}}/subtitles`, ac ? {{ signal: ac.signal }} : {{}});
+            }} catch (err) {{
+              if (err && err.name === "AbortError") return;
+              throw err;
+            }}
+            if (this.destroyed || reqSeq !== this.subReqSeq || (ac && ac.signal.aborted) || this.mediaId !== expectedMediaId || !this.isCurrentActiveVideo()) return;
             if (res && res.media_id && String(res.media_id) !== expectedMediaId && !expectedMediaId.startsWith("idx_")) {{
               return;
             }}
@@ -8221,7 +8290,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           onSettingsClosed() {{ if (!v.paused && !v.ended) scheduleHideControls(); }},
           cleanup() {{
             this.destroyed = true;
-            this.subReqSeq += 1;
+            this.abortSubtitlesRequests();
             this.activeCues = [];
             this.activeTrackId = "";
             this.activeTrackMediaId = "";
@@ -8310,11 +8379,57 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (readyTrack) ctrl.selectSubtitleTrack(readyTrack);
         }}
 
+        const playerState = {{
+          status: "idle", // idle | loading | playing | paused | ended | error
+          wantPlay: false,
+          errorMsg: "",
+        }};
+        const applyPlayerState = (nextStatus, errMsg = "") => {{
+          playerState.status = nextStatus;
+          playerState.errorMsg = errMsg || "";
+          const isPlaying = nextStatus === "playing" && !v.paused && !v.ended;
+          const isLoading = nextStatus === "loading";
+          const isErr = nextStatus === "error";
+          wrap.classList.toggle("is-playing", isPlaying);
+          wrap.classList.toggle("is-loading", isLoading);
+          wrap.classList.toggle("is-error", isErr);
+          if (isErr) {{
+            errPill.textContent = playerState.errorMsg || "Не удалось загрузить видео. Нажмите, чтобы повторить.";
+          }} else {{
+            errPill.textContent = "";
+          }}
+          if (isLoading) {{
+            playBtn.innerHTML = `<span class="fp-spin" aria-hidden="true"></span>`;
+            playBtn.setAttribute("aria-label", "Загрузка видео");
+            centerBtn.innerHTML = `<span class="fp-spin" aria-hidden="true"></span>`;
+            centerBtn.setAttribute("aria-label", "Загрузка видео");
+          }} else if (isPlaying) {{
+            playBtn.innerHTML = iconSvg("pause", "ic");
+            playBtn.setAttribute("aria-label", "Пауза");
+            centerBtn.innerHTML = iconSvg("pause", "ic ic-lg");
+            centerBtn.setAttribute("aria-label", "Пауза");
+          }} else {{
+            playBtn.innerHTML = iconSvg("play", "ic");
+            playBtn.setAttribute("aria-label", "Воспроизвести");
+            centerBtn.innerHTML = iconSvg("play", "ic ic-lg");
+            centerBtn.setAttribute("aria-label", "Воспроизвести");
+          }}
+        }};
         const syncPlayUI = () => {{
-          const playing = !v.paused && !v.ended;
-          wrap.classList.toggle("is-playing", playing);
-          playBtn.innerHTML = iconSvg(playing ? "pause" : "play", "ic");
-          playBtn.setAttribute("aria-label", playing ? "Пауза" : "Воспроизвести");
+          if (!v.paused && !v.ended) {{
+            applyPlayerState(v.readyState < 3 && playerState.status === "loading" ? "loading" : "playing");
+          }} else if (v.ended) {{
+            playerState.wantPlay = false;
+            applyPlayerState("ended");
+          }} else if (playerState.wantPlay && playerState.status === "loading") {{
+            applyPlayerState("loading");
+          }} else if (playerState.status !== "error") {{
+            applyPlayerState("paused");
+          }}
+        }};
+        v._fpCancelWantPlay = () => {{
+          playerState.wantPlay = false;
+          if (playerState.status === "loading") applyPlayerState("paused");
         }};
         const syncSoundIcon = () => {{
           const m = detectedNoAudio || v.muted || v.volume === 0;
@@ -8330,29 +8445,70 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
           return true;
         }};
+        const tryNativePlay = (fromUserGesture = false) => {{
+          if (!playerState.wantPlay || ctrl.destroyed) return;
+          const pr = v.play();
+          if (pr && typeof pr.catch === "function") {{
+            pr.catch((err) => {{
+              if (!playerState.wantPlay || ctrl.destroyed) return;
+              const name = (err && err.name) || "";
+              if (name === "NotAllowedError" && !v.muted) {{
+                v.muted = true;
+                syncSoundIcon();
+                const pr2 = v.play();
+                if (pr2 && typeof pr2.catch === "function") {{
+                  pr2.catch(() => {{
+                    playerState.wantPlay = false;
+                    applyPlayerState("paused");
+                  }});
+                }}
+              }} else if (name === "AbortError") {{
+                // Загрузка/переключение источника: canplay автоматически запустит видео, пока wantPlay === true
+                if (playerState.wantPlay && v.readyState < 3) applyPlayerState("loading");
+              }} else if (v.error) {{
+                playerState.wantPlay = false;
+                applyPlayerState("error", "Не удалось воспроизвести видео. Нажмите для повтора.");
+              }} else if (v.readyState < 2 && playerState.wantPlay) {{
+                applyPlayerState("loading");
+              }} else {{
+                playerState.wantPlay = false;
+                applyPlayerState("paused");
+              }}
+            }});
+          }}
+        }};
         const startPlayback = (fromUserGesture = false) => {{
           pauseAllVideos(v);
+          playerState.wantPlay = true;
+          const targetUrl = v.dataset.videoUrl || "";
+          if (targetUrl && v.dataset.loadedSrc !== targetUrl) {{
+            v.preload = "auto";
+            v.src = targetUrl;
+            v.dataset.loadedSrc = targetUrl;
+            try {{ v.load(); }} catch (_) {{}}
+          }}
+          if (v.ended) {{
+            try {{ v.currentTime = 0; }} catch (_) {{}}
+          }}
           const wantMuted = getVideoMutedPref();
           v.defaultMuted = false;
           v.muted = wantMuted;
           v.volume = 1.0;
           v.playbackRate = getVideoSpeedPref();
           syncSoundIcon();
-          const pr = v.play();
-          if (pr && typeof pr.catch === "function") {{
-            pr.catch(() => {{
-              if (!fromUserGesture && !v.muted) {{
-                v.muted = true;
-                syncSoundIcon();
-                const pr2 = v.play();
-                if (pr2 && typeof pr2.catch === "function") pr2.catch(() => {{}});
-              }}
-            }});
+          if (v.readyState < 3) {{
+            applyPlayerState("loading");
           }}
+          tryNativePlay(fromUserGesture);
         }};
         const togglePlay = () => {{
-          if (v.paused || v.ended) startPlayback(true);
-          else v.pause();
+          if (playerState.status === "playing" || playerState.status === "loading" || (!v.paused && !v.ended)) {{
+            playerState.wantPlay = false;
+            try {{ v.pause(); }} catch (_) {{}}
+            applyPlayerState("paused");
+            return;
+          }}
+          startPlayback(true);
         }};
 
         v._fpAutoStart = () => startPlayback(false);
@@ -8529,10 +8685,16 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         let netRetryTimer = null;
         let loadStartTs = 0;
         v.addEventListener("loadstart", () => {{ loadStartTs = performance.now(); }});
+        v.addEventListener("waiting", () => {{
+          if (playerState.wantPlay && !v.ended) applyPlayerState("loading");
+        }});
         v.addEventListener("canplay", () => {{
           if (loadStartTs > 0) {{
             fpDiag.videoLoadMs = Math.round(performance.now() - loadStartTs);
             loadStartTs = 0;
+          }}
+          if (playerState.wantPlay && v.paused && !v.ended && ctrl.isCurrentActiveVideo()) {{
+            tryNativePlay(false);
           }}
         }});
         const recoverVideoNetwork = () => {{
@@ -8564,7 +8726,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}, 1400 * netRetryCount);
         }};
         v.addEventListener("error", () => {{
-          if (v.dataset.loadedSrc && v.error) recoverVideoNetwork();
+          if (v.dataset.loadedSrc && v.error) {{
+            if (netRetryCount < 2 && v.error.code === 2) {{
+              recoverVideoNetwork();
+            }} else {{
+              playerState.wantPlay = false;
+              applyPlayerState("error", "Не удалось загрузить видео. Нажмите Play для повтора.");
+            }}
+          }}
         }});
         v.addEventListener("playing", () => {{
           netRetryCount = 0;
@@ -8622,13 +8791,21 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           ctrl.updateSubtitleOverlay();
         }});
         v.addEventListener("playing", () => {{
+          applyPlayerState("playing");
           startScrubRaf();
           scheduleHideControls(2800);
+          ctrl.updateSubtitleOverlay();
         }});
         v.addEventListener("pause", () => {{
-          syncPlayUI();
+          if (!seeking && !playerState.wantPlay) {{
+            applyPlayerState("paused");
+          }} else if (!seeking) {{
+            playerState.wantPlay = false;
+            applyPlayerState("paused");
+          }}
           stopScrubRaf();
           showControls(false);
+          ctrl.updateSubtitleOverlay();
         }});
         v.addEventListener("ended", () => {{
           syncPlayUI();
@@ -9735,16 +9912,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }}
             }}
           }} else if (dist === 1) {{
+            if (typeof v._fpCancelWantPlay === "function") v._fpCancelWantPlay();
             if (!v.paused) {{ try {{ v.pause(); }} catch (_) {{}} }}
-            if (v._fpCtrl) v._fpCtrl.clearSubtitleOverlay(true);
+            if (v._fpCtrl) {{ v._fpCtrl.abortSubtitlesRequests(); v._fpCtrl.clearSubtitleOverlay(true); }}
             if (v.dataset.loadedSrc !== targetUrl) {{
               v.preload = "metadata";
               v.src = targetUrl;
               v.dataset.loadedSrc = targetUrl;
             }}
           }} else {{
+            if (typeof v._fpCancelWantPlay === "function") v._fpCancelWantPlay();
             if (!v.paused) {{ try {{ v.pause(); }} catch (_) {{}} }}
-            if (v._fpCtrl) v._fpCtrl.clearSubtitleOverlay(true);
+            if (v._fpCtrl) {{ v._fpCtrl.abortSubtitlesRequests(); v._fpCtrl.clearSubtitleOverlay(true); }}
             if (v.dataset.mediaId && Number.isFinite(v.currentTime) && v.currentTime > 0.3) {{
               state.videoPositions.set(v.dataset.mediaId, v.currentTime);
             }}

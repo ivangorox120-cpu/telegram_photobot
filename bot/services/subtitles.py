@@ -1417,7 +1417,7 @@ class SubtitleService:
                     "threshold": 0.38,
                     "min_speech_duration_ms": 150,
                     "min_silence_duration_ms": 450,
-                    "speech_pad_ms": 300,
+                    "speech_pad_ms": 120,
                 }
 
                 def _run_chunk(chunk_in: Any, offset_sec: float, chunk_dur_sec: float, forced_lang: str) -> tuple[list[SubtitleCue], str]:
@@ -1434,6 +1434,7 @@ class SubtitleService:
                         "no_speech_threshold": 0.60,
                         "repetition_penalty": 1.15,
                         "no_repeat_ngram_size": 3,
+                        "word_timestamps": True,
                     }
                     if use_vad_here:
                         kw["vad_parameters"] = gentle_vad
@@ -1475,9 +1476,39 @@ class SubtitleService:
                         txt = (getattr(seg, "text", "") or "").strip()
                         if _is_hallucinated_segment(seg, txt):
                             continue
-                        st = offset_sec + float(getattr(seg, "start", 0.0) or 0.0)
-                        en = offset_sec + float(getattr(seg, "end", st - offset_sec + 1.0) or (st - offset_sec + 1.0))
-                        chunk_cues.extend(split_long_cue(SubtitleCue(start=st, end=max(en, st + 0.2), text=txt)))
+                        seg_words = list(getattr(seg, "words", None) or [])
+                        valid_words = [
+                            w for w in seg_words
+                            if (getattr(w, "word", "") or "").strip()
+                            and getattr(w, "start", None) is not None
+                            and getattr(w, "end", None) is not None
+                        ]
+                        if valid_words:
+                            # Точные границы по словам: субтитр появляется строго в момент произнесения первого слова, а не заранее
+                            buf_w: list[Any] = []
+                            buf_len = 0
+                            for w in valid_words:
+                                wt = (getattr(w, "word", "") or "").strip()
+                                if buf_w and (buf_len + 1 + len(wt) > 76 or (float(w.start) - float(buf_w[-1].end) > 0.75)):
+                                    w_st = offset_sec + float(buf_w[0].start)
+                                    w_en = offset_sec + float(buf_w[-1].end)
+                                    w_txt = " ".join((getattr(x, "word", "") or "").strip() for x in buf_w).strip()
+                                    if w_txt:
+                                        chunk_cues.append(SubtitleCue(start=w_st, end=max(w_en, w_st + 0.18), text=w_txt))
+                                    buf_w = []
+                                    buf_len = 0
+                                buf_w.append(w)
+                                buf_len += (1 if buf_len else 0) + len(wt)
+                            if buf_w:
+                                w_st = offset_sec + float(buf_w[0].start)
+                                w_en = offset_sec + float(buf_w[-1].end)
+                                w_txt = " ".join((getattr(x, "word", "") or "").strip() for x in buf_w).strip()
+                                if w_txt:
+                                    chunk_cues.append(SubtitleCue(start=w_st, end=max(w_en, w_st + 0.18), text=w_txt))
+                        else:
+                            st = offset_sec + float(getattr(seg, "start", 0.0) or 0.0)
+                            en = offset_sec + float(getattr(seg, "end", st - offset_sec + 1.0) or (st - offset_sec + 1.0))
+                            chunk_cues.extend(split_long_cue(SubtitleCue(start=st, end=max(en, st + 0.2), text=txt)))
                     det_l = str(getattr(inf_out, "language", "") or ("" if forced_lang == "auto" else forced_lang))
                     return chunk_cues, det_l
 
