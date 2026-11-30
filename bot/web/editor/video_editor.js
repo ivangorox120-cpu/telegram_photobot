@@ -1,6 +1,6 @@
-/* FrankPhoto Pro Studio — полноценный модульный видеоредактор уровня CapCut (v65)
- * Монтажная шкала с клипами, обрезка, разделение (Split), удаление, перестановка, скорость,
- * переходы, громкость + музыка, текст/субтитры, стикеры, фильтры/цвет, эффекты, аспект и экспорт.
+/* FrankPhoto Pro Studio — быстрый аппаратно-ускоренный видеоредактор (v70)
+ * Предпросмотр работает на нативном <video> (GPU-декодер, 0 лагов, мгновенное открытие),
+ * а Canvas + MediaRecorder подключается только при финальном экспорте «Сохранить».
  */
 (function () {
   "use strict";
@@ -50,25 +50,38 @@
   }
 
   function create(ctx, mount) {
-    const draftKey = `fp_video_draft_${ctx.albumCode}_${ctx.mediaIndex}`;
-    const canvas = document.createElement("canvas");
-    canvas.className = "fpe-canvas";
-    canvas.id = "fpeVideoCanvas";
-    mount.canvasWrap.appendChild(canvas);
-    const g = canvas.getContext("2d");
+    const draftKey = `fp_video_draft_${ctx.albumCode || "local"}_${ctx.mediaIndex || 0}`;
+
+    // Лёгкий контейнер с нативным аппаратным <video> + HTML-оверлеем текста/стикеров/эффектов
+    const stageBox = document.createElement("div");
+    stageBox.id = "fpeVideoPreviewBox";
+    stageBox.style.cssText = "position:relative;display:flex;align-items:center;justify-content:center;max-width:calc(100vw - 16px);max-height:100%;overflow:hidden;border-radius:8px;background:#000;box-shadow:0 12px 36px rgba(0,0,0,0.55);";
 
     const video = document.createElement("video");
+    video.id = "fpeVideoNative";
     video.crossOrigin = "anonymous";
     video.playsInline = true;
     video.setAttribute("playsinline", "");
-    video.preload = "auto";
-    video.src = ctx.mediaUrl;
+    video.setAttribute("webkit-playsinline", "");
+    video.preload = "metadata";
+    if (ctx.thumbUrl) video.poster = ctx.thumbUrl;
+    video.style.cssText = "display:block;max-width:calc(100vw - 16px);max-height:46dvh;width:auto;height:auto;object-fit:cover;background:#000;";
+    stageBox.appendChild(video);
+
+    const fxLayer = document.createElement("div");
+    fxLayer.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:2;";
+    stageBox.appendChild(fxLayer);
+
+    const ovLayer = document.createElement("div");
+    ovLayer.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:3;";
+    stageBox.appendChild(ovLayer);
+
+    mount.canvasWrap.appendChild(stageBox);
 
     let musicAudio = null;
     let musicUrl = "";
     let destroyed = false;
     let playing = false;
-    let playRaf = 0;
     let activeCat = "edit";
 
     let st = {
@@ -83,7 +96,7 @@
       saturation: 0,
       effect: "none",
       aspect: "orig",
-      overlays: [], // { id, kind: 'text'|'sticker', text, color, size, x, y, tStart, tEnd }
+      overlays: [],
     };
 
     let history = [];
@@ -105,14 +118,14 @@
       histIdx -= 1;
       st = clone(history[histIdx]);
       mount.updateHistoryButtons(histIdx > 0, histIdx < history.length - 1);
-      renderTimeline(); renderDrawer(); drawPreviewFrame();
+      renderTimeline(); renderDrawer(); applyPreviewStyles();
     }
     function redo() {
       if (histIdx >= history.length - 1) return;
       histIdx += 1;
       st = clone(history[histIdx]);
       mount.updateHistoryButtons(histIdx > 0, histIdx < history.length - 1);
-      renderTimeline(); renderDrawer(); drawPreviewFrame();
+      renderTimeline(); renderDrawer(); applyPreviewStyles();
     }
     function resetAll() {
       st.clips = [{ id: "c1", start: 0, end: srcDuration, speed: 1, transition: "none" }];
@@ -120,7 +133,7 @@
       st.volume = 100; st.filterId = "none"; st.brightness = 0; st.contrast = 0; st.saturation = 0;
       st.effect = "none"; st.aspect = "orig"; st.overlays = [];
       currentTimelineSec = 0;
-      pushHistory(); renderTimeline(); renderDrawer(); drawPreviewFrame();
+      pushHistory(); renderTimeline(); renderDrawer(); applyPreviewStyles();
       mount.showToast("Сброшено к оригиналу");
     }
 
@@ -142,24 +155,6 @@
       return null;
     }
 
-    function computeCanvasSize(maxSide) {
-      const vw = video.videoWidth || 720;
-      const vh = video.videoHeight || 1280;
-      let w = vw, h = vh;
-      if (st.aspect !== "orig") {
-        const [aw, ah] = st.aspect.split(":").map(Number);
-        const target = aw / ah;
-        if (w / h > target) w = Math.round(h * target);
-        else h = Math.round(w / target);
-      }
-      if (maxSide && Math.max(w, h) > maxSide) {
-        const sc = maxSide / Math.max(w, h);
-        w = Math.max(64, Math.round(w * sc));
-        h = Math.max(64, Math.round(h * sc));
-      }
-      return { w: w - (w % 2), h: h - (h % 2) };
-    }
-
     function buildCssFilter() {
       const parts = [];
       const fp = VID_FILTERS.find((f) => f.id === st.filterId);
@@ -170,84 +165,52 @@
       return parts.join(" ") || "none";
     }
 
-    function drawFrameTo(targetCtx, w, h, tlSec, loc) {
-      targetCtx.save();
-      targetCtx.fillStyle = "#000";
-      targetCtx.fillRect(0, 0, w, h);
-
-      // Переход в начале клипа (0.35s)
-      const tr = loc && loc.clip ? loc.clip.transition : "none";
-      const trProgress = loc && loc.localTl < 0.35 ? (loc.localTl / 0.35) : 1;
-      if (tr === "fade" || tr === "dissolve") {
-        targetCtx.globalAlpha = Math.max(0.05, trProgress);
-      } else if (tr === "slide" && trProgress < 1) {
-        targetCtx.translate((1 - trProgress) * w * 0.25, 0);
-      } else if (tr === "zoom" && trProgress < 1) {
-        const sc = 0.86 + 0.14 * trProgress;
-        targetCtx.translate(w / 2, h / 2); targetCtx.scale(sc, sc); targetCtx.translate(-w / 2, -h / 2);
+    function applyPreviewStyles() {
+      video.style.filter = buildCssFilter();
+      if (st.aspect === "orig") {
+        stageBox.style.aspectRatio = "";
+        video.style.width = "auto";
+        video.style.height = "auto";
+      } else {
+        const [aw, ah] = st.aspect.split(":").map(Number);
+        stageBox.style.aspectRatio = `${aw} / ${ah}`;
+        video.style.width = "100%";
+        video.style.height = "100%";
       }
-
-      targetCtx.filter = buildCssFilter();
-      if (video.readyState >= 2 && video.videoWidth > 0) {
-        const vw = video.videoWidth, vh = video.videoHeight;
-        const sc = Math.max(w / vw, h / vh);
-        const dw = vw * sc, dh = vh * sc;
-        targetCtx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      }
-      targetCtx.filter = "none";
-
-      // Эффекты видео
       if (st.effect === "vignette") {
-        const grd = targetCtx.createRadialGradient(w / 2, h / 2, w * 0.25, w / 2, h / 2, Math.max(w, h) * 0.7);
-        grd.addColorStop(0, "rgba(0,0,0,0)");
-        grd.addColorStop(1, "rgba(0,0,0,0.68)");
-        targetCtx.fillStyle = grd;
-        targetCtx.fillRect(0, 0, w, h);
+        fxLayer.style.background = "radial-gradient(circle, rgba(0,0,0,0) 40%, rgba(0,0,0,0.68) 100%)";
       } else if (st.effect === "glitch") {
-        targetCtx.fillStyle = "rgba(56,189,248,0.14)";
-        targetCtx.fillRect(0, ((tlSec * 140) % h), w, 12);
-        targetCtx.fillStyle = "rgba(244,63,94,0.14)";
-        targetCtx.fillRect(0, ((tlSec * 210 + 90) % h), w, 8);
+        fxLayer.style.background = "repeating-linear-gradient(0deg, rgba(56,189,248,0.12) 0px, rgba(56,189,248,0.12) 3px, transparent 3px, transparent 18px)";
+      } else {
+        fxLayer.style.background = "none";
       }
-
-      // Оверлеи (текст/субтитры и стикеры по таймингу)
-      (st.overlays || []).forEach((ov) => {
-        if (tlSec < ov.tStart || tlSec > ov.tEnd) return;
-        const ox = (ov.x ?? 0.5) * w;
-        const oy = (ov.y ?? 0.78) * h;
-        const fSz = Math.max(18, (ov.size || 36) * (w / 480));
-        targetCtx.save();
-        targetCtx.textAlign = "center";
-        targetCtx.textBaseline = "middle";
-        if (ov.kind === "text") {
-          targetCtx.font = `700 ${fSz}px Inter, -apple-system, sans-serif`;
-          const tw = targetCtx.measureText(ov.text).width + fSz * 0.7;
-          targetCtx.fillStyle = "rgba(0,0,0,0.62)";
-          targetCtx.fillRect(ox - tw / 2, oy - fSz * 0.65, tw, fSz * 1.3);
-          targetCtx.fillStyle = ov.color || "#ffffff";
-          targetCtx.fillText(ov.text, ox, oy);
-        } else {
-          targetCtx.font = `${fSz * 1.3}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-          targetCtx.fillText(ov.text || "🔥", ox, oy);
-        }
-        targetCtx.restore();
-      });
-
-      targetCtx.restore();
+      renderOverlaysDOM();
     }
 
-    function drawPreviewFrame() {
-      const sz = computeCanvasSize(720);
-      if (canvas.width !== sz.w || canvas.height !== sz.h) {
-        canvas.width = sz.w; canvas.height = sz.h;
-      }
-      const loc = locateTimelineTime(currentTimelineSec);
-      drawFrameTo(g, sz.w, sz.h, currentTimelineSec, loc);
+    function renderOverlaysDOM() {
+      ovLayer.innerHTML = "";
+      (st.overlays || []).forEach((ov) => {
+        if (currentTimelineSec < ov.tStart || currentTimelineSec > ov.tEnd) return;
+        const el = document.createElement("div");
+        el.style.cssText = `position:absolute;left:${(ov.x ?? 0.5) * 100}%;top:${(ov.y ?? 0.78) * 100}%;transform:translate(-50%,-50%);white-space:nowrap;`;
+        if (ov.kind === "text") {
+          el.style.padding = "4px 10px";
+          el.style.borderRadius = "8px";
+          el.style.background = "rgba(0,0,0,0.65)";
+          el.style.color = ov.color || "#fff";
+          el.style.fontWeight = "700";
+          el.style.fontSize = `${Math.max(13, Math.round((ov.size || 36) * 0.45))}px`;
+          el.textContent = ov.text;
+        } else {
+          el.style.fontSize = `${Math.max(22, Math.round((ov.size || 48) * 0.65))}px`;
+          el.textContent = ov.text || "🔥";
+        }
+        ovLayer.appendChild(el);
+      });
     }
 
     function stopPlayback() {
       playing = false;
-      if (playRaf) { cancelAnimationFrame(playRaf); playRaf = 0; }
       try { video.pause(); } catch (_) {}
       if (musicAudio) { try { musicAudio.pause(); } catch (_) {} }
       const pb = mount.timelineMount.querySelector("#fpeVidPlayBtn");
@@ -265,44 +228,54 @@
       video.volume = Math.min(1, Math.max(0, st.volume / 100));
       video.playbackRate = loc.clip.speed || 1;
       try { video.currentTime = loc.srcTime; } catch (_) {}
-      video.play().catch(() => {});
+      const pr = video.play();
+      if (pr && typeof pr.catch === "function") {
+        pr.catch(() => {
+          video.muted = true;
+          video.play().catch(() => stopPlayback());
+        });
+      }
       if (musicAudio) {
         musicAudio.volume = Math.min(1, Math.max(0, st.musicVolume / 100));
         try { musicAudio.currentTime = currentTimelineSec % (musicAudio.duration || 60); } catch (_) {}
         musicAudio.play().catch(() => {});
       }
-      let lastTs = performance.now();
-      const tick = (now) => {
-        if (!playing || destroyed) return;
-        const dt = Math.min(0.1, (now - lastTs) / 1000);
-        lastTs = now;
-        currentTimelineSec += dt;
-        const tot = totalTimelineDuration();
-        if (currentTimelineSec >= tot) {
+    }
+
+    video.addEventListener("timeupdate", () => {
+      if (!playing || destroyed) return;
+      const loc = locateTimelineTime(currentTimelineSec);
+      if (!loc) return;
+      const curSrc = Number(video.currentTime) || 0;
+      if (curSrc >= loc.clip.end - 0.04) {
+        if (loc.clipIndex + 1 < st.clips.length) {
+          const nextC = st.clips[loc.clipIndex + 1];
+          let acc = 0;
+          for (let i = 0; i <= loc.clipIndex; i++) acc += Math.max(0.1, (st.clips[i].end - st.clips[i].start) / (st.clips[i].speed || 1));
+          currentTimelineSec = acc;
+          video.playbackRate = nextC.speed || 1;
+          try { video.currentTime = nextC.start; } catch (_) {}
+        } else {
           currentTimelineSec = 0;
           stopPlayback();
-          drawPreviewFrame();
-          renderTimeline();
-          return;
         }
-        const curLoc = locateTimelineTime(currentTimelineSec);
-        if (curLoc) {
-          if (Math.abs((video.currentTime || 0) - curLoc.srcTime) > 0.35) {
-            try { video.currentTime = curLoc.srcTime; } catch (_) {}
-          }
-          if (Math.abs((video.playbackRate || 1) - (curLoc.clip.speed || 1)) > 0.05) {
-            video.playbackRate = curLoc.clip.speed || 1;
-          }
-        }
-        drawPreviewFrame();
-        const tm = mount.timelineMount.querySelector("#fpeVidTimeLabel");
-        if (tm) tm.textContent = `${fmtSec(currentTimelineSec)} / ${fmtSec(tot)}`;
-        const rng = mount.timelineMount.querySelector("#fpeVidPlayhead");
-        if (rng) rng.value = String(Math.round((currentTimelineSec / Math.max(0.1, tot)) * 1000));
-        playRaf = requestAnimationFrame(tick);
-      };
-      playRaf = requestAnimationFrame(tick);
-    }
+      } else {
+        let accBefore = 0;
+        for (let i = 0; i < loc.clipIndex; i++) accBefore += Math.max(0.1, (st.clips[i].end - st.clips[i].start) / (st.clips[i].speed || 1));
+        currentTimelineSec = accBefore + Math.max(0, (curSrc - loc.clip.start) / (loc.clip.speed || 1));
+      }
+      const tot = totalTimelineDuration();
+      const tm = mount.timelineMount.querySelector("#fpeVidTimeLabel");
+      if (tm) tm.textContent = `${fmtSec(currentTimelineSec)} / ${fmtSec(tot)}`;
+      const rng = mount.timelineMount.querySelector("#fpeVidPlayhead");
+      if (rng) rng.value = String(Math.round((currentTimelineSec / Math.max(0.1, tot)) * 1000));
+      renderOverlaysDOM();
+    });
+
+    video.addEventListener("click", () => {
+      if (playing) stopPlayback();
+      else startPlayback();
+    });
 
     function renderTimeline() {
       const tot = totalTimelineDuration();
@@ -334,7 +307,7 @@
         }
         const lbl = tl.querySelector("#fpeVidTimeLabel");
         if (lbl) lbl.textContent = `${fmtSec(currentTimelineSec)} / ${fmtSec(tot)}`;
-        drawPreviewFrame();
+        renderOverlaysDOM();
       });
       const vTrack = tl.querySelector("#fpeVidClipTrack");
       st.clips.forEach((c, idx) => {
@@ -390,7 +363,7 @@
           const mid = loc && loc.clip === target && loc.srcTime > target.start + 0.25 && loc.srcTime < target.end - 0.25
             ? loc.srcTime
             : (target.start + target.end) / 2;
-          if (target.end - target.start < 0.6) { mount.showToast("Фрагмент слишком короткий для разделения"); return; }
+          if (target.end - target.start < 0.6) { mount.showToast("Фрагмент слишком короткий"); return; }
           const idx = st.clips.indexOf(target);
           const c2 = { id: "c_" + Date.now().toString(36), start: mid, end: target.end, speed: target.speed, transition: target.transition };
           target.end = mid;
@@ -407,7 +380,7 @@
           st.clips.splice(selIdx, 1);
           st.selectedClipId = st.clips[0].id;
           currentTimelineSec = 0;
-          pushHistory(); renderTimeline(); renderDrawer(); drawPreviewFrame();
+          pushHistory(); renderTimeline(); renderDrawer();
         });
         row.appendChild(delBtn);
 
@@ -424,19 +397,17 @@
         row.appendChild(moveL); row.appendChild(moveR);
         dr.appendChild(row);
 
-        // Обрезка начала и конца
         const addTrim = (lbl, val, onChg) => {
           const r = document.createElement("div"); r.className = "fpe-slider-row";
           r.innerHTML = `<label>${lbl}</label><input type="range" min="0" max="${Math.round(srcDuration * 10)}" value="${Math.round(val * 10)}" /><span class="fpe-val">${val.toFixed(1)}s</span><span></span>`;
           const inp = r.querySelector("input"); const vEl = r.querySelector(".fpe-val");
-          inp.addEventListener("input", () => { const s = Number(inp.value) / 10; vEl.textContent = `${s.toFixed(1)}s`; onChg(s); renderTimeline(); drawPreviewFrame(); });
+          inp.addEventListener("input", () => { const s = Number(inp.value) / 10; vEl.textContent = `${s.toFixed(1)}s`; onChg(s); renderTimeline(); });
           inp.addEventListener("change", pushHistory);
           dr.appendChild(r);
         };
         addTrim("Начало клипа", selClip.start, (s) => { selClip.start = Math.min(s, selClip.end - 0.3); });
         addTrim("Конец клипа", selClip.end, (s) => { selClip.end = Math.max(s, selClip.start + 0.3); });
 
-        // Переход
         const trRow = document.createElement("div"); trRow.className = "fpe-scroll-row";
         TRANSITIONS.forEach((tr) => {
           const b = document.createElement("button");
@@ -453,7 +424,7 @@
         [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].forEach((sp) => {
           const b = document.createElement("button");
           b.type = "button"; b.className = `fpe-chip ${Math.abs((selClip.speed || 1) - sp) < 0.01 ? "is-active" : ""}`; b.textContent = `${sp}x`;
-          b.addEventListener("click", () => { selClip.speed = sp; pushHistory(); renderTimeline(); renderDrawer(); });
+          b.addEventListener("click", () => { selClip.speed = sp; video.playbackRate = sp; pushHistory(); renderTimeline(); renderDrawer(); });
           row.appendChild(b);
         });
         dr.appendChild(row);
@@ -497,7 +468,7 @@
           const tot = totalTimelineDuration();
           st.overlays.push({ id: "ov_" + Date.now().toString(36), kind: "text", text: txt, color: "#ffffff", size: 36, x: 0.5, y: 0.78, tStart: 0, tEnd: tot });
           inp.value = "";
-          pushHistory(); renderTimeline(); drawPreviewFrame();
+          pushHistory(); renderTimeline(); renderOverlaysDOM();
         });
         r.appendChild(inp); r.appendChild(addBtn); dr.appendChild(r);
         return;
@@ -510,7 +481,7 @@
           b.addEventListener("click", () => {
             const tot = totalTimelineDuration();
             st.overlays.push({ id: "os_" + Date.now().toString(36), kind: "sticker", text: em, size: 48, x: 0.5, y: 0.35, tStart: 0, tEnd: tot });
-            pushHistory(); renderTimeline(); drawPreviewFrame();
+            pushHistory(); renderTimeline(); renderOverlaysDOM();
           });
           r.appendChild(b);
         });
@@ -523,7 +494,7 @@
         VID_FILTERS.forEach((f) => {
           const b = document.createElement("button");
           b.type = "button"; b.className = `fpe-chip ${st.filterId === f.id ? "is-active" : ""}`; b.textContent = f.name;
-          b.addEventListener("click", () => { st.filterId = f.id; pushHistory(); renderDrawer(); drawPreviewFrame(); });
+          b.addEventListener("click", () => { st.filterId = f.id; pushHistory(); renderDrawer(); applyPreviewStyles(); });
           row.appendChild(b);
         });
         dr.appendChild(row);
@@ -537,7 +508,7 @@
           r.querySelector("input").addEventListener("input", (e) => {
             st[c.k] = Number(e.target.value);
             r.querySelector(".fpe-val").textContent = String(st[c.k]);
-            drawPreviewFrame();
+            applyPreviewStyles();
           });
           r.querySelector("input").addEventListener("change", pushHistory);
           dr.appendChild(r);
@@ -554,7 +525,7 @@
         ].forEach((ef) => {
           const b = document.createElement("button");
           b.type = "button"; b.className = `fpe-chip ${st.effect === ef.id ? "is-active" : ""}`; b.textContent = ef.t;
-          b.addEventListener("click", () => { st.effect = ef.id; pushHistory(); renderDrawer(); drawPreviewFrame(); });
+          b.addEventListener("click", () => { st.effect = ef.id; pushHistory(); renderDrawer(); applyPreviewStyles(); });
           row.appendChild(b);
         });
         dr.appendChild(row);
@@ -566,7 +537,7 @@
         ASPECTS.forEach((a) => {
           const b = document.createElement("button");
           b.type = "button"; b.className = `fpe-chip ${st.aspect === a.id ? "is-active" : ""}`; b.textContent = a.name;
-          b.addEventListener("click", () => { st.aspect = a.id; pushHistory(); renderDrawer(); drawPreviewFrame(); });
+          b.addEventListener("click", () => { st.aspect = a.id; pushHistory(); renderDrawer(); applyPreviewStyles(); });
           row.appendChild(b);
         });
         dr.appendChild(row);
@@ -580,13 +551,14 @@
       pushHistory();
       renderTimeline();
       renderDrawer();
-      drawPreviewFrame();
-    });
-    video.addEventListener("seeked", drawPreviewFrame);
+      applyPreviewStyles();
+    }, { once: true });
 
+    if (ctx.mediaUrl) video.src = ctx.mediaUrl;
     renderDock();
     renderTimeline();
     renderDrawer();
+    applyPreviewStyles();
 
     return {
       undo,
@@ -595,9 +567,25 @@
       clearDraft() { try { localStorage.removeItem(draftKey); } catch (_) {} },
       async exportMedia(onProgress) {
         stopPlayback();
-        const sz = computeCanvasSize(1080);
+        const vw = video.videoWidth || 720;
+        const vh = video.videoHeight || 1280;
+        let w = vw, h = vh;
+        if (st.aspect !== "orig") {
+          const [aw, ah] = st.aspect.split(":").map(Number);
+          const target = aw / ah;
+          if (w / h > target) w = Math.round(h * target);
+          else h = Math.round(w / target);
+        }
+        const maxSide = 720;
+        if (Math.max(w, h) > maxSide) {
+          const sc = maxSide / Math.max(w, h);
+          w = Math.max(64, Math.round(w * sc));
+          h = Math.max(64, Math.round(h * sc));
+        }
+        w -= w % 2; h -= h % 2;
+
         const expCan = document.createElement("canvas");
-        expCan.width = sz.w; expCan.height = sz.h;
+        expCan.width = w; expCan.height = h;
         const eg = expCan.getContext("2d");
 
         if (typeof expCan.captureStream !== "function" || typeof MediaRecorder === "undefined") {
@@ -605,11 +593,11 @@
         }
 
         const total = totalTimelineDuration();
-        const stream = expCan.captureStream(30);
-        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-          ? "video/webm;codecs=vp9"
+        const stream = expCan.captureStream(24);
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+          ? "video/webm;codecs=vp8"
           : (MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "video/mp4");
-        const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4500000 });
+        const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3200000 });
         const chunks = [];
         rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
 
@@ -620,7 +608,7 @@
 
         let thumbBlob = null;
         rec.start(250);
-        const startedAt = performance.now();
+        const filterCss = buildCssFilter();
         let tlPos = 0;
 
         for (let ci = 0; ci < st.clips.length; ci++) {
@@ -634,7 +622,31 @@
           while ((performance.now() - clipStartWall) / 1000 < clipDur) {
             const localTl = (performance.now() - clipStartWall) / 1000;
             const curTl = tlPos + localTl;
-            drawFrameTo(eg, sz.w, sz.h, curTl, { clip, clipIndex: ci, localTl, clipDur });
+            eg.save();
+            eg.fillStyle = "#000"; eg.fillRect(0, 0, w, h);
+            eg.filter = filterCss;
+            if (video.readyState >= 2 && video.videoWidth > 0) {
+              const sc2 = Math.max(w / video.videoWidth, h / video.videoHeight);
+              const dw = video.videoWidth * sc2, dh = video.videoHeight * sc2;
+              eg.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
+            }
+            eg.filter = "none";
+            (st.overlays || []).forEach((ov) => {
+              if (curTl < ov.tStart || curTl > ov.tEnd) return;
+              const ox = (ov.x ?? 0.5) * w, oy = (ov.y ?? 0.78) * h;
+              const fSz = Math.max(18, (ov.size || 36) * (w / 480));
+              eg.textAlign = "center"; eg.textBaseline = "middle";
+              if (ov.kind === "text") {
+                eg.font = `700 ${fSz}px Inter, -apple-system, sans-serif`;
+                const tw = eg.measureText(ov.text).width + fSz * 0.7;
+                eg.fillStyle = "rgba(0,0,0,0.62)"; eg.fillRect(ox - tw / 2, oy - fSz * 0.65, tw, fSz * 1.3);
+                eg.fillStyle = ov.color || "#fff"; eg.fillText(ov.text, ox, oy);
+              } else {
+                eg.font = `${fSz * 1.3}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+                eg.fillText(ov.text || "🔥", ox, oy);
+              }
+            });
+            eg.restore();
             if (!thumbBlob && curTl >= Math.min(0.2, total * 0.2)) {
               thumbBlob = await new Promise((res) => expCan.toBlob(res, "image/jpeg", 0.85));
             }
@@ -642,18 +654,16 @@
             await new Promise((r) => requestAnimationFrame(r));
           }
           tlPos += clipDur;
-          if ((performance.now() - startedAt) > 180000) break;
         }
-
         try { video.pause(); } catch (_) {}
         rec.stop();
         const outBlob = await donePromise;
         return {
           blob: outBlob,
           thumbBlob,
-          filename: `edited_${ctx.albumCode}_${ctx.mediaIndex}.${mime.includes("mp4") ? "mp4" : "webm"}`,
-          width: sz.w,
-          height: sz.h,
+          filename: `edited_${ctx.albumCode || "clip"}_${ctx.mediaIndex || 0}.${mime.includes("mp4") ? "mp4" : "webm"}`,
+          width: w,
+          height: h,
           durationSec: Math.round(total * 10) / 10,
         };
       },
@@ -662,7 +672,6 @@
         stopPlayback();
         try { video.removeAttribute("src"); video.load(); } catch (_) {}
         if (musicUrl) { try { URL.revokeObjectURL(musicUrl); } catch (_) {} }
-        canvas.width = 1; canvas.height = 1;
       },
     };
   }

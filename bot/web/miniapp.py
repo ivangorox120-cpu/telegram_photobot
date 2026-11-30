@@ -12,12 +12,30 @@ import html
 from bot.web.icon_system import build_svg_sprite, icon_tag
 
 
+from functools import lru_cache
+from pathlib import Path
+
+
+@lru_cache(maxsize=1)
+def _load_inline_editor_assets() -> tuple[str, str]:
+    """Читает модули редактора из bot/web/editor/ один раз и встраивает их прямо в HTML для мгновенного запуска."""
+    ed_dir = Path(__file__).resolve().parent / "editor"
+    css_text = (ed_dir / "editor.css").read_text(encoding="utf-8") if (ed_dir / "editor.css").is_file() else ""
+    js_parts = []
+    for fname in ("photo_editor.js", "video_editor.js", "editor_shell.js"):
+        fp = ed_dir / fname
+        if fp.is_file():
+            js_parts.append(fp.read_text(encoding="utf-8"))
+    return css_text, "\n;\n".join(js_parts)
+
+
 def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", miniapp_short_name: str = "") -> str:
     """Возвращает self-contained HTML/CSS/JS интерфейс Telegram Photo Mini App."""
     safe_code = html.escape(initial_album_code, quote=True)
     safe_bot = html.escape(bot_username.lstrip("@"), quote=True)
     safe_short = html.escape(miniapp_short_name.strip().strip("/"), quote=True)
     sprite = build_svg_sprite()
+    editor_css_inline, editor_js_inline = _load_inline_editor_assets()
 
     ic_home = icon_tag("home")
     ic_plus = icon_tag("plus")
@@ -70,7 +88,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="/static/editor/editor.css" />
+  <style>{editor_css_inline}</style>
   <style>
     :root {{
       --bg: #0b0b0d;
@@ -4626,6 +4644,55 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .fp-video-wrap.is-error .fp-video-err-pill {{
       display: block;
     }}
+
+    /* ===== v69: Компактная верхняя панель загрузки с плюсиком «+» вместо большой плашки ===== */
+    .upload-top-media-bar {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }}
+    .upload-top-media-bar::-webkit-scrollbar {{
+      display: none;
+    }}
+    .upload-top-plus-btn {{
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+      border-radius: 14px;
+      border: 1.5px dashed var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease;
+    }}
+    .upload-top-plus-btn .ic {{
+      width: 26px;
+      height: 26px;
+    }}
+    .upload-top-plus-btn:active {{
+      transform: scale(0.93);
+    }}
+    .upload-top-media-bar .upload-list {{
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 8px;
+      margin: 0;
+    }}
+    .upload-top-media-bar .upload-item {{
+      width: 84px;
+      height: 84px;
+      flex-shrink: 0;
+    }}
   </style>
 </head>
 <body>
@@ -4747,12 +4814,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     <!-- 3. Загрузка нового альбома -->
     <section id="viewUpload" class="view">
       <div class="panel">
-        <label class="upload-drop">
+        <div class="upload-top-media-bar" id="uploadTopMediaBar">
           <input id="fileInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
-          {ic_upload}
-          <strong style="font-size:15px;">Выбрать фото, видео или музыку</strong>
-          <span style="font-size:12.5px;color:var(--muted);">Фото, видео и музыка в исходном качестве</span>
-        </label>
+          <button id="uploadAddPlusBtn" class="upload-top-plus-btn" type="button" aria-label="Добавить фото или видео" title="Добавить фото или видео">{ic_plus}</button>
+          <div id="uploadPreviewList" class="upload-list"></div>
+        </div>
 
         <div>
           <label class="field-label" for="uploadTitle">Название публикации</label>
@@ -4797,8 +4863,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <span style="display:inline-flex;align-items:center;gap:6px;">{ic_lock} Разрешить скачивание фото</span>
           <input id="uploadAllowDownload" type="checkbox" checked />
         </label>
-
-        <div id="uploadPreviewList" class="upload-list"></div>
 
         <div class="actions-row" style="margin-top:4px;">
           <button id="publishBtn" class="btn primary" type="button">Опубликовать альбом</button>
@@ -5001,7 +5065,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v68</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v70</div>
       </div>
     </section>
   </main>
@@ -10954,6 +11018,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
 
       function openUploadEntryEditor(entry) {{
         if (!entry || entry.isAudio) return;
+        pauseAllVideos();
         if (!window.FrankPhotoEditor) {{
           showToast("Редактор ещё загружается, попробуйте через секунду");
           return;
@@ -11108,6 +11173,8 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         state.coverPreviewUrl = "";
         renderCoverPreview();
       }});
+
+      if ($("uploadAddPlusBtn")) $("uploadAddPlusBtn").addEventListener("click", () => $("fileInput").click());
 
       $("fileInput").addEventListener("change", (e) => {{
         const files = Array.from(e.target.files || []);
@@ -12891,9 +12958,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       }}
     }})();
   </script>
-  <script src="/static/editor/photo_editor.js" defer></script>
-  <script src="/static/editor/video_editor.js" defer></script>
-  <script src="/static/editor/editor_shell.js" defer></script>
+  <script>{editor_js_inline}</script>
 </body>
 </html>
 """

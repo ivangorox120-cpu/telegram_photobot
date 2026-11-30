@@ -737,7 +737,7 @@
       if (destroyed || renderRaf) return;
       renderRaf = requestAnimationFrame(() => {
         renderRaf = 0;
-        renderToCanvas(canvas, 920);
+        renderToCanvas(canvas, 560);
       });
     }
 
