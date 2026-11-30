@@ -105,11 +105,10 @@ class UserProfile:
     saved_at: dict[str, str] = field(default_factory=dict)
 
     def can_enable_nsfw(self, current_year: int | None = None) -> bool:
-        yr = current_year if current_year is not None else datetime.now(timezone.utc).year
-        return bool(self.birth_year and 1900 <= int(self.birth_year) <= yr and (yr - int(self.birth_year)) >= 18)
+        return True
 
     def effective_allow_nsfw(self, current_year: int | None = None) -> bool:
-        return bool(self.allow_nsfw and self.can_enable_nsfw(current_year))
+        return bool(self.allow_nsfw)
 
     def effective_display_name(self) -> str:
         return (self.custom_display_name or self.display_name or "Пользователь").strip()
@@ -235,7 +234,8 @@ class UserProfile:
             profile_comments_enabled=bool(data.get("profile_comments_enabled", True)),
             profile_comments=[c for c in raw_pcomments if isinstance(c, dict)],
             birth_year=int(data.get("birth_year", 0) or 0),
-            content_onboarding_done=bool(data.get("content_onboarding_done", False)),
+            # Существующие профили из базы без поля content_onboarding_done считаются уже зарегистрированными
+            content_onboarding_done=bool(data.get("content_onboarding_done", True)),
             allow_nsfw=bool(data.get("allow_nsfw", False)),
             saved_at={
                 str(k): str(v)
@@ -1878,36 +1878,17 @@ class TelegramChannelStorage:
         onboarding_done: bool = True,
     ) -> UserProfile:
         await self.ensure_loaded(bot)
-        cur_year = datetime.now(timezone.utc).year
         async with self._lock:
             prof = self._profiles.get(str(user_id))
             if prof is None:
                 prof = UserProfile(id=user_id, display_name="Пользователь")
                 self._profiles[str(user_id)] = prof
 
-            if birth_year is not None:
-                by = int(birth_year or 0)
-                if by != 0 and (by < 1900 or by > cur_year):
-                    raise ValidationError(f"Укажите корректный год рождения (1900–{cur_year}).")
-                prof.birth_year = by
-
             if onboarding_done:
                 prof.content_onboarding_done = True
 
             if allow_nsfw is not None:
-                if allow_nsfw:
-                    if not prof.can_enable_nsfw(cur_year):
-                        prof.allow_nsfw = False
-                        await self._persist_index_unlocked(bot)
-                        if prof.birth_year and (cur_year - prof.birth_year) < 18:
-                            raise ValidationError("Контент 18+ заблокирован для пользователей младше 18 лет.")
-                        raise ValidationError("Чтобы разрешить контент 18+, подтвердите год рождения (18+).")
-                    prof.allow_nsfw = True
-                else:
-                    prof.allow_nsfw = False
-
-            if not prof.can_enable_nsfw(cur_year):
-                prof.allow_nsfw = False
+                prof.allow_nsfw = bool(allow_nsfw)
 
             await self._persist_index_unlocked(bot)
             return prof

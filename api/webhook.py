@@ -1392,16 +1392,9 @@ class handler(BaseHTTPRequestHandler):
                         self._send_json(404, {"ok": False, "error": "Альбом не найден или удалён."})
                         return
                     v_id = viewer.id if viewer else None
-                    v_nsfw = _RUNTIME.run(storage.viewer_allows_nsfw(bot, v_id)) if v_id else False
-                    if not rec.is_visible_for_viewer(viewer_allow_nsfw=v_nsfw, viewer_id=v_id):
-                        self._send_json(
-                            403,
-                            {
-                                "ok": False,
-                                "code": "nsfw_restricted",
-                                "error": "Материал 18+ скрыт настройками контента или возрастными ограничениями.",
-                            },
-                        )
+                    # Прямая ссылка открывает публикацию в рамках её доступа независимо от глобального фильтра 18+ в ленте
+                    if rec.moderated_hidden and (not v_id or int(v_id) != int(rec.owner_id)):
+                        self._send_json(404, {"ok": False, "error": "Публикация недоступна."})
                         return
                     self._send_json(200, _album_to_detail(rec, v_id))
                     return

@@ -4109,6 +4109,32 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       pointer-events: none;
     }}
 
+    /* ===== v61: Настоящий Immersive Fullscreen (скрытие системных панелей и баров приложения, плавное открытие/закрытие) ===== */
+    body.lightbox-open .header,
+    body.lightbox-open .tabbar {{
+      display: none !important;
+    }}
+    body.lightbox-open {{
+      overflow: hidden !important;
+      padding-bottom: 0 !important;
+      background: #000 !important;
+    }}
+    #lightbox {{
+      opacity: 0;
+      transform: scale(0.985);
+      transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }}
+    #lightbox.open {{
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+      background: #000 !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: 100dvh !important;
+    }}
+
     /* ===== v60: Полноценный зум фото (pinch + double-tap + pan), 18+ настройки и Сохранённые в профиле ===== */
     #lightboxTrack.is-photo-zoomed {{
       overflow-y: hidden !important;
@@ -4506,7 +4532,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v60</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v61</div>
       </div>
     </section>
   </main>
@@ -4805,9 +4831,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     </div>
   </div>
 
-  <!-- Окно настроек контента 18+ (регистрация и настройки профиля) -->
+  <!-- Компактное окно настроек контента 18+ (показывается один раз при регистрации или из Настроек) -->
   <div id="contentSettingsModal" class="modal-backdrop" style="z-index:280;">
-    <div class="modal-card" style="max-width:400px;">
+    <div class="modal-card" style="max-width:380px;">
       <div style="display:flex;align-items:center;justify-content:space-between;">
         <h3 style="margin:0;font-size:17px;">Настройки контента</h3>
         <button id="csCloseBtn" class="icon-btn" type="button" aria-label="Закрыть">{ic_close}</button>
@@ -4815,12 +4841,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div style="font-size:13.5px;line-height:1.45;color:var(--text);">
         В боте могут встречаться материалы для взрослых. Вы можете отключить их отображение в любое время в настройках профиля.
       </div>
-      <div>
-        <label class="field-label" for="csBirthYearInput">Год рождения (для проверки возрастных ограничений 18+)</label>
-        <input id="csBirthYearInput" class="input" type="number" min="1900" max="2026" inputmode="numeric" placeholder="Например: 2002 (необязательно для безопасного режима)" />
-        <div id="csAgeHint" style="font-size:12px;color:var(--muted);margin-top:4px;">По умолчанию включён безопасный режим (контент 18+ скрыт).</div>
-      </div>
-      <div class="actions-row" style="justify-content:space-between;margin-top:6px;">
+      <div class="actions-row" style="justify-content:space-between;margin-top:8px;">
         <button id="csDisableNsfwBtn" class="btn primary" type="button" style="flex:1;justify-content:center;">Не показывать 18+</button>
         <button id="csAllowNsfwBtn" class="btn" type="button" style="flex:1;justify-content:center;">Разрешить 18+</button>
       </div>
@@ -5085,6 +5106,54 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
           window.open(url, "_blank", "noopener");
         }}
+        function setImmersiveFullscreen(enable) {{
+          const on = Boolean(enable);
+          const app = tg();
+          const ah = androidHost();
+          if (on) {{
+            if (ah) {{
+              try {{
+                if (typeof ah.setImmersiveMode === "function") ah.setImmersiveMode(true);
+                else if (typeof ah.enterImmersiveFullscreen === "function") ah.enterImmersiveFullscreen();
+              }} catch (_) {{}}
+            }}
+            if (app) {{
+              try {{ if (typeof app.expand === "function") app.expand(); }} catch (_) {{}}
+              requestTelegramFullscreen(true);
+              syncVerticalSwipes(true);
+              applyChromeColors("#000000");
+            }}
+            const el = document.documentElement;
+            if (el && !document.fullscreenElement && !document.webkitFullscreenElement) {{
+              try {{
+                if (typeof el.requestFullscreen === "function") {{
+                  const p = el.requestFullscreen({{ navigationUI: "hide" }});
+                  if (p && typeof p.catch === "function") p.catch(() => {{}});
+                }} else if (typeof el.webkitRequestFullscreen === "function") {{
+                  el.webkitRequestFullscreen();
+                }}
+              }} catch (_) {{}}
+            }}
+          }} else {{
+            if (ah) {{
+              try {{
+                if (typeof ah.setImmersiveMode === "function") ah.setImmersiveMode(false);
+                else if (typeof ah.exitImmersiveFullscreen === "function") ah.exitImmersiveFullscreen();
+              }} catch (_) {{}}
+            }}
+            try {{
+              if (document.fullscreenElement && typeof document.exitFullscreen === "function") {{
+                const p = document.exitFullscreen();
+                if (p && typeof p.catch === "function") p.catch(() => {{}});
+              }} else if (document.webkitFullscreenElement && typeof document.webkitExitFullscreen === "function") {{
+                document.webkitExitFullscreen();
+              }}
+            }} catch (_) {{}}
+            syncVerticalSwipes(false);
+            syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
+          }}
+          syncViewportVars();
+        }}
         function getStartParam() {{
           const app = tg();
           if (app && app.initDataUnsafe && app.initDataUnsafe.start_param) {{
@@ -5100,6 +5169,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           syncThemeColors,
           applyChromeColors,
           requestTelegramFullscreen,
+          setImmersiveFullscreen,
           syncVerticalSwipes,
           hasApiVersion,
           extractInitData,
@@ -5684,7 +5754,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         renderFilteredFeed();
       }});
 
-      async function authenticateTelegram(showSuccessToast = false) {{
+      async function authenticateTelegram(showSuccessToast = false, opts = {{}}) {{
         const tgApp = getTelegramWebApp();
         if (tgApp) {{
           try {{ tgApp.ready(); tgApp.expand(); }} catch (_) {{}}
@@ -5729,7 +5799,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           updateNotifBadge(me.unread_notifications || 0);
           renderNotifToggle(state.user.notifications_enabled !== false);
           renderNsfwSettingBtn();
-          if (state.user && !state.user.content_onboarding_done) {{
+          const allowOnb = Boolean(opts && opts.allowOnboarding);
+          const localDoneKey = state.user ? `fp_content_onb_done_${{state.user.id}}` : "";
+          let localDone = false;
+          try {{ localDone = Boolean(localDoneKey && localStorage.getItem(localDoneKey) === "1"); }} catch (_) {{}}
+          if (state.user && state.user.content_onboarding_done && localDoneKey) {{
+            try {{ localStorage.setItem(localDoneKey, "1"); }} catch (_) {{}}
+          }} else if (allowOnb && state.user && !state.user.content_onboarding_done && !localDone && state.currentView !== "album") {{
             openContentSettingsModal(true);
           }}
           $("userName").textContent = state.user.display_name;
@@ -5758,7 +5834,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }});
 
       async function loadAuthAndFeed() {{
-        await authenticateTelegram(false);
+        await authenticateTelegram(false, {{ allowOnboarding: true }});
         await refreshLists();
       }}
 
@@ -9397,6 +9473,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           state.manualLightbox = true;
         }}
         if (!alreadyOpen) {{
+          state._preLightboxScrollY = window.scrollY || 0;
           attachVideoPlayersTo("lightbox");
           $("lightbox").classList.add("open");
           document.body.classList.add("lightbox-open");
@@ -9408,13 +9485,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         alignLightboxScrollInstant(targetIdx);
         syncTelegramBackButton();
-        PlatformBridge.syncVerticalSwipes(true);
-        PlatformBridge.applyChromeColors("#000000");
-        PlatformBridge.requestTelegramFullscreen(false);
-        PlatformBridge.syncViewportVars();
-        if (!autoLandscape && document.documentElement && typeof document.documentElement.requestFullscreen === "function" && !document.fullscreenElement) {{
-          try {{ document.documentElement.requestFullscreen().catch(() => {{}}); }} catch (_) {{}}
-        }}
+        PlatformBridge.setImmersiveFullscreen(true);
       }}
 
       function closeLightbox(opts = {{}}) {{
@@ -9426,20 +9497,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         attachVideoPlayersTo("stage");
         $("lightbox").classList.remove("open");
         document.body.classList.remove("lightbox-open", "landscape-video-fs", "yt-controls-hidden");
-        if (document.fullscreenElement && typeof document.exitFullscreen === "function") {{
-          try {{ document.exitFullscreen().catch(() => {{}}); }} catch (_) {{}}
-        }}
-        PlatformBridge.syncVerticalSwipes(false);
-        PlatformBridge.syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
-        PlatformBridge.syncViewportVars();
+        PlatformBridge.setImmersiveFullscreen(false);
         state.autoLandscapeFs = false;
         if (!fromOrientation) state.manualLightbox = false;
         syncStageSlidesInstant(targetIdx);
+        fitAlbumStageToActiveSlide(true);
         syncSlideState(targetIdx, false);
         syncTelegramBackButton();
         if (screen.orientation && typeof screen.orientation.unlock === "function") {{
           try {{ screen.orientation.unlock(); }} catch (_) {{}}
         }}
+        const savedScrollY = Number(state._preLightboxScrollY || 0);
+        requestAnimationFrame(() => window.scrollTo(0, savedScrollY));
       }}
 
       function toggleFullscreenMode() {{
@@ -11055,22 +11124,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }});
       $("myProfLoadMoreBtn").addEventListener("click", () => loadMyRichProfile(true, true));
 
-      // ===== Система контента 18+ (регистрация + возрастные ограничения + настройки профиля) =====
+      // ===== Система контента 18+ (только при первой регистрации + настройки профиля, без ввода года рождения) =====
       function renderNsfwSettingBtn() {{
         const btn = $("nsfwSettingBtn");
         if (!btn) return;
-        if (!state.user) {{
-          btn.textContent = "Выкл.";
-          btn.classList.remove("primary");
-          return;
-        }}
-        const by = Number(state.user.birth_year || 0);
-        const curY = new Date().getFullYear();
-        const isMinor = by > 1900 && (curY - by) < 18;
-        if (isMinor) {{
-          btn.textContent = "Заблокировано (<18)";
-          btn.classList.remove("primary");
-        }} else if (state.user.allow_nsfw) {{
+        if (state.user && state.user.allow_nsfw) {{
           btn.textContent = "Разрешён (18+)";
           btn.classList.add("primary");
         }} else {{
@@ -11079,25 +11137,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
       }}
 
-      function openContentSettingsModal(isOnboarding = false) {{
+      function openContentSettingsModal() {{
         const modal = $("contentSettingsModal");
         if (!modal) return;
-        const inp = $("csBirthYearInput");
-        const hint = $("csAgeHint");
-        const allowBtn = $("csAllowNsfwBtn");
-        const by = Number((state.user && state.user.birth_year) || 0);
-        inp.value = by > 1900 ? String(by) : "";
-        const curY = new Date().getFullYear();
-        const isMinor = by > 1900 && (curY - by) < 18;
-        if (isMinor) {{
-          hint.textContent = "Для пользователей младше 18 лет контент 18+ заблокирован независимо от настроек.";
-          allowBtn.disabled = true;
-        }} else {{
-          hint.textContent = isOnboarding
-            ? "По умолчанию выбран безопасный режим. Для включения 18+ укажите год рождения."
-            : "Изменения сохраняются в профиле и применяются ко всем разделам бота.";
-          allowBtn.disabled = false;
-        }}
+        const allowOn = Boolean(state.user && state.user.allow_nsfw);
+        $("csDisableNsfwBtn").classList.toggle("primary", !allowOn);
+        $("csAllowNsfwBtn").classList.toggle("primary", allowOn);
         modal.classList.add("open");
       }}
 
@@ -11106,21 +11151,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           showToast("Сначала войдите через Telegram");
           return;
         }}
-        const rawYear = ($("csBirthYearInput").value || "").trim();
-        const birthYear = rawYear ? parseInt(rawYear, 10) : (Number(state.user.birth_year || 0) || 0);
         try {{
           const res = await apiFetch("/api/settings/content", {{
             method: "POST",
             headers: {{ "Content-Type": "application/json" }},
             body: JSON.stringify({{
               allow_nsfw: Boolean(allowNsfw),
-              birth_year: birthYear,
               onboarding_done: true,
             }}),
           }});
           if (res && res.user) {{
             state.user = {{ ...state.user, ...res.user }};
           }}
+          try {{ localStorage.setItem(`fp_content_onb_done_${{state.user.id}}`, "1"); }} catch (_) {{}}
           renderNsfwSettingBtn();
           $("contentSettingsModal").classList.remove("open");
           showToast(state.user.allow_nsfw ? "Контент 18+ разрешён" : "Включён безопасный режим (без 18+)");
