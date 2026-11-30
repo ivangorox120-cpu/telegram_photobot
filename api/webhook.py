@@ -1513,6 +1513,30 @@ class handler(BaseHTTPRequestHandler):
                     self.wfile.write(p_data)
                     return
 
+                if raw_path.startswith("/static/editor/"):
+                    fname = raw_path.removeprefix("/static/editor/").strip("/")
+                    allowed_editor = {
+                        "editor.css": "text/css; charset=utf-8",
+                        "photo_editor.js": "application/javascript; charset=utf-8",
+                        "video_editor.js": "application/javascript; charset=utf-8",
+                        "editor_shell.js": "application/javascript; charset=utf-8",
+                    }
+                    if fname not in allowed_editor:
+                        self._send_json(404, {"ok": False, "error": "not_found"})
+                        return
+                    asset_path = Path(__file__).resolve().parent.parent / "bot" / "web" / "editor" / fname
+                    if not asset_path.is_file():
+                        self._send_json(404, {"ok": False, "error": "not_found"})
+                        return
+                    raw_bytes = asset_path.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", allowed_editor[fname])
+                    self.send_header("Content-Length", str(len(raw_bytes)))
+                    self.send_header("Cache-Control", "public, max-age=300")
+                    self.end_headers()
+                    self.wfile.write(raw_bytes)
+                    return
+
                 if raw_path.startswith("/media/"):
                     parts = raw_path.removeprefix("/media/").split("/")
                     if len(parts) != 2:
@@ -2255,6 +2279,77 @@ class handler(BaseHTTPRequestHandler):
                         "target_album": _album_to_detail(dst_rec, user.id),
                     },
                 )
+                return
+
+            if path == "/api/editor/ai/remove-bg":
+                from bot.services.ai_retouch import process_ai_remove_background
+                ct_ai = self.headers.get("Content-Type") or ""
+                _, files_ai = _parse_multipart(ct_ai, body)
+                if not files_ai:
+                    self._send_json(400, {"ok": False, "error": "Не передано изображение для обработки."})
+                    return
+                _, fname_ai, fdata_ai, fmime_ai = files_ai[0]
+                res_ai = process_ai_remove_background(fdata_ai, filename=fname_ai or "image.png", mime=fmime_ai or "image/png")
+                self._send_json(200, res_ai)
+                return
+
+            if path.startswith("/api/albums/") and "/media/" in path and path.endswith("/replace"):
+                rest_r = path.removeprefix("/api/albums/").removesuffix("/replace").strip("/")
+                parts_r = rest_r.split("/media/")
+                if len(parts_r) != 2 or not parts_r[1].isdigit():
+                    self._send_json(400, {"ok": False, "error": "Некорректный адрес медиафайла."})
+                    return
+                code_r, idx_r = parts_r[0].strip("/"), int(parts_r[1])
+                ct_r = self.headers.get("Content-Type") or ""
+                if "multipart/form-data" in ct_r.lower():
+                    fields_r, files_r = _parse_multipart(ct_r, body)
+                    main_f = next((f for f in files_r if f[0] == "file"), files_r[0] if files_r else None)
+                    thumb_f = next((f for f in files_r if f[0] == "thumb"), None)
+                    if not main_f:
+                        self._send_json(400, {"ok": False, "error": "Не передан файл для сохранения."})
+                        return
+                    _, fn_r, fbytes_r, fmime_r = main_f
+                    th_bytes_r = thumb_f[2] if thumb_f else None
+                    w_r = int(fields_r.get("width") or 0)
+                    h_r = int(fields_r.get("height") or 0)
+                    dur_r = float(fields_r.get("duration_sec") or 0.0)
+                else:
+                    payload_r = json.loads(body.decode("utf-8") or "{}")
+                    up_id = str(payload_r.get("upload_id") or "").strip()
+                    if not up_id:
+                        self._send_json(400, {"ok": False, "error": "Не указан upload_id."})
+                        return
+                    up_path = _RUNTIME.uploads.assemble_file(up_id, user.id)
+                    fbytes_r = up_path.read_bytes()
+                    sess_meta = _RUNTIME.uploads.get_session_meta(up_id)
+                    fn_r = str(sess_meta.get("filename") or "edited_video.mp4")
+                    fmime_r = str(sess_meta.get("mime_type") or "video/mp4")
+                    th_bytes_r = None
+                    th_up_id = str(payload_r.get("thumb_upload_id") or "").strip()
+                    if th_up_id:
+                        try:
+                            th_bytes_r = _RUNTIME.uploads.assemble_file(th_up_id, user.id).read_bytes()
+                        except Exception:
+                            th_bytes_r = None
+                    w_r = int(payload_r.get("width") or 0)
+                    h_r = int(payload_r.get("height") or 0)
+                    dur_r = float(payload_r.get("duration_sec") or 0.0)
+                updated_rec = _RUNTIME.run(
+                    storage.replace_media_in_publication(
+                        bot,
+                        user.id,
+                        code_r,
+                        idx_r,
+                        filename=fn_r,
+                        data=fbytes_r,
+                        mime_type=fmime_r,
+                        thumb_bytes=th_bytes_r,
+                        width=w_r,
+                        height=h_r,
+                        duration_sec=dur_r,
+                    )
+                )
+                self._send_json(200, {"ok": True, "album": _album_to_detail(updated_rec, viewer_id=user.id)})
                 return
 
             if path.startswith("/api/albums/") and path.endswith("/save"):

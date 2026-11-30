@@ -1,0 +1,448 @@
+/* FrankPhoto Pro Studio — модульный редактор фото и видео (v65) */
+.fpe-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  background: #090a0d;
+  color: #f4f6fb;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transform: translate3d(0, 18px, 0) scale(0.985);
+  pointer-events: none;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+.fpe-overlay.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+.fpe-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(8px + var(--fp-safe-top, env(safe-area-inset-top, 0px))) 12px 8px;
+  background: rgba(14, 16, 22, 0.96);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+.fpe-topbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fpe-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4f6fb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  font-size: 15px;
+  transition: transform 140ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+.fpe-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.fpe-icon-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.fpe-icon-btn.is-active {
+  background: #ffffff;
+  color: #090a0d;
+  border-color: #ffffff;
+}
+.fpe-save-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: none;
+  background: #ffffff;
+  color: #090a0d;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+.fpe-save-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.fpe-save-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+/* Центральная рабочая область */
+.fpe-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #161822 0%, #090a0d 80%);
+  touch-action: none;
+}
+.fpe-canvas-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 100%;
+  transform-origin: center center;
+  will-change: transform;
+}
+.fpe-canvas {
+  display: block;
+  max-width: calc(100vw - 16px);
+  max-height: 100%;
+  border-radius: 6px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  background: #11131a;
+}
+.fpe-stage-badge {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(9, 10, 13, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 11.5px;
+  color: #e2e8f0;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+.fpe-compare-btn {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(9, 10, 13, 0.76);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.fpe-compare-btn.is-active {
+  background: #ffffff;
+  color: #090a0d;
+}
+
+/* Нижняя панель настроек выбранного инструмента */
+.fpe-drawer {
+  flex-shrink: 0;
+  background: rgba(15, 17, 24, 0.98);
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  max-height: 36dvh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  animation: fpeDrawerIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fpe-drawer.is-hidden {
+  display: none;
+}
+@keyframes fpeDrawerIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fpe-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.fpe-row:last-child {
+  margin-bottom: 0;
+}
+.fpe-scroll-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.fpe-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+.fpe-chip {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+.fpe-chip:active {
+  transform: scale(0.95);
+}
+.fpe-chip.is-active {
+  background: #ffffff;
+  color: #090a0d;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+.fpe-slider-row {
+  display: grid;
+  grid-template-columns: 112px 1fr 44px 32px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.fpe-slider-row label {
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fpe-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: #ffffff;
+}
+.fpe-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.fpe-input,
+.fpe-select {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+.fpe-color {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Нижняя панель категорий инструментов */
+.fpe-dock {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 10px calc(10px + var(--fp-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  background: #0d0f15;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  scrollbar-width: none;
+}
+.fpe-dock::-webkit-scrollbar {
+  display: none;
+}
+.fpe-cat-btn {
+  flex-shrink: 0;
+  min-width: 66px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, transform 140ms ease;
+}
+.fpe-cat-btn:active {
+  transform: scale(0.94);
+}
+.fpe-cat-btn.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-weight: 600;
+}
+.fpe-cat-ic {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* Панель слоёв */
+.fpe-layer-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.fpe-layer-item.is-selected {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+/* Монтажная шкала видеоредактора (CapCut-стиль) */
+.fpe-timeline {
+  flex-shrink: 0;
+  background: #101219;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 8px 12px;
+}
+.fpe-tl-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.fpe-tl-tracks {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+  overflow-x: auto;
+}
+.fpe-tl-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.fpe-tl-clip {
+  position: relative;
+  height: 28px;
+  min-width: 54px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  white-space: nowrap;
+}
+.fpe-tl-clip.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+.fpe-tl-clip.is-audio {
+  background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+}
+.fpe-tl-clip.is-overlay {
+  background: linear-gradient(135deg, #d97706 0%, #ea580c 100%);
+}
+.fpe-progress-bar {
+  position: absolute;
+  inset: 0;
+  background: rgba(9, 10, 13, 0.84);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  z-index: 30;
+  font-size: 14px;
+  font-weight: 600;
+}
+.fpe-progress-bar.is-open {
+  display: flex;
+}
+
+/* Аккуратная кнопка карандаша на загруженных фото и видео */
+.fp-edit-media-btn {
+  position: absolute;
+  top: 10px;
+  left: 56px;
+  z-index: 14;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(11, 12, 16, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
+}
+.fp-edit-media-btn:active {
+  transform: scale(0.9);
+}
+.fp-edit-media-btn .ic {
+  width: 16px;
+  height: 16px;
+}
+.tiktok-tile-edit-btn {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(11, 12, 16, 0.74);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  backdrop-filter: blur(6px);
+  transition: transform 150ms ease;
+}
+.tiktok-tile-edit-btn:active {
+  transform: scale(0.9);
+}
+.tiktok-tile-edit-btn .ic {
+  width: 13px;
+  height: 13px;
+}

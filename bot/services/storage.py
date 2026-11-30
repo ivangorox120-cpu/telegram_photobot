@@ -2084,6 +2084,120 @@ class TelegramChannelStorage:
             await self._persist_index_unlocked(bot)
             return rec
 
+    async def replace_media_in_publication(
+        self,
+        bot: Bot,
+        user_id: int,
+        code: str,
+        media_index: int,
+        *,
+        filename: str,
+        data: bytes,
+        mime_type: str = "",
+        thumb_bytes: bytes | None = None,
+        width: int = 0,
+        height: int = 0,
+        duration_sec: float = 0.0,
+    ) -> PublicationRecord:
+        """Безопасно заменяет медиафайл в существующей публикации без создания дубликатов.
+        Если загрузка нового файла не удалась — исходный файл остаётся нетронутым.
+        """
+        if not data:
+            raise ValidationError("Пустой файл для сохранения.")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            if rec.owner_id != user_id:
+                raise PermissionDeniedError("Можно редактировать только собственные публикации.")
+            if media_index < 0 or media_index >= len(rec.items):
+                raise ValidationError("Некорректный индекс медиафайла.")
+            old_item = rec.items[media_index]
+
+        # Загружаем новый файл в канал ДО изменения записи (при ошибке исходник не пострадает)
+        safe_name = (filename or "edited.png").strip() or "edited.png"
+        low_mime = (mime_type or "").lower()
+        is_video = low_mime.startswith("video/") or safe_name.lower().endswith((".mp4", ".webm", ".mov", ".m4v", ".mkv"))
+        is_audio = low_mime.startswith("audio/") or safe_name.lower().endswith((".mp3", ".ogg", ".wav", ".m4a"))
+        media_type: Literal["photo", "video", "audio"] = "video" if is_video else ("audio" if is_audio else "photo")
+
+        inp = BufferedInputFile(data, filename=safe_name)
+        new_thumb_id = ""
+        if is_video and thumb_bytes:
+            try:
+                th_sent = await bot.send_photo(
+                    chat_id=self.channel_id,
+                    photo=BufferedInputFile(thumb_bytes, filename="thumb.jpg"),
+                )
+                if th_sent.photo:
+                    new_thumb_id = th_sent.photo[-1].file_id
+            except Exception:
+                new_thumb_id = ""
+
+        sent = await bot.send_document(
+            chat_id=self.channel_id,
+            document=inp,
+            caption=f"#edit {code}[{media_index}]",
+        )
+        doc = getattr(sent, "document", None)
+        vid = getattr(sent, "video", None)
+        ph = getattr(sent, "photo", None)
+        if doc is not None:
+            new_file_id = doc.file_id
+            new_mime = doc.mime_type or low_mime or ("video/mp4" if is_video else "image/png")
+            new_size = int(doc.file_size or len(data))
+        elif vid is not None:
+            new_file_id = vid.file_id
+            new_mime = vid.mime_type or low_mime or "video/mp4"
+            new_size = int(vid.file_size or len(data))
+            width = width or int(getattr(vid, "width", 0) or 0)
+            height = height or int(getattr(vid, "height", 0) or 0)
+            duration_sec = duration_sec or float(getattr(vid, "duration", 0) or 0)
+        elif ph:
+            new_file_id = ph[-1].file_id
+            new_mime = low_mime or "image/jpeg"
+            new_size = int(getattr(ph[-1], "file_size", 0) or len(data))
+            width = width or int(getattr(ph[-1], "width", 0) or 0)
+            height = height or int(getattr(ph[-1], "height", 0) or 0)
+        else:
+            raise StorageError("Не удалось сохранить отредактированный файл в хранилище.")
+
+        if not new_thumb_id:
+            new_thumb_id = _extract_sent_thumb_id(sent)
+
+        new_item = MediaItem(
+            file_id=new_file_id,
+            media_type=media_type,
+            msg_id=int(getattr(sent, "message_id", 0) or 0),
+            filename=safe_name,
+            mime_type=new_mime,
+            file_size=new_size,
+            thumb_file_id=new_thumb_id,
+            width=int(width or old_item.width or 0),
+            height=int(height or old_item.height or 0),
+            duration_sec=float(duration_sec or old_item.duration_sec or 0.0),
+        )
+
+        async with self._lock:
+            rec = self._by_code.get(code)
+            if rec is None or media_index >= len(rec.items):
+                raise StorageError("Альбом был удалён во время сохранения.")
+            prev = rec.items[media_index]
+            old_mid = prev.msg_id or (rec.msg_ids[media_index] if media_index < len(rec.msg_ids) else 0)
+            rec.items[media_index] = new_item
+            if media_index < len(rec.msg_ids) and new_item.msg_id:
+                rec.msg_ids[media_index] = new_item.msg_id
+            elif new_item.msg_id:
+                rec.msg_ids.append(new_item.msg_id)
+            if old_mid and old_mid != new_item.msg_id:
+                try:
+                    await bot.delete_message(chat_id=self.channel_id, message_id=old_mid)
+                except Exception:
+                    pass
+            await self._persist_index_unlocked(bot)
+            return rec
+
     async def delete_photo_from_publication(
         self, bot: Bot, user_id: int, code: str, photo_index: int
     ) -> tuple[bool, PublicationRecord | None]:
