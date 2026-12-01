@@ -5068,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v80</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v81</div>
       </div>
     </section>
   </main>
@@ -9130,7 +9130,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         let feedData;
         try {{
-          feedData = await apiFetch(`/api/feed?${{params.toString()}}`, {{ signal: ctrl.signal }});
+          feedData = await apiFetch(`/api/feed?${{params.toString()}}`, {{ signal: ctrl.signal, cache: "no-store" }});
         }} catch (err) {{
           if (err && err.name === "AbortError") return;
           throw err;

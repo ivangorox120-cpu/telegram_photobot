@@ -701,7 +701,7 @@ class PublicationRecord:
             moderated_hidden=bool(data.get("moderated_hidden", False)),
             content_rating=(
                 "safe"
-                if (str(data.get("content_rating", "safe")) == "needs_review" and (int(data.get("content_rating_frames", 0) or 0) == 0 or str(data.get("content_rating_version", "")) == "local-cv-v1"))
+                if (str(data.get("content_rating", "safe")) == "needs_review" and (int(data.get("content_rating_frames", 0) or 0) == 0 or str(data.get("content_rating_version", "")) in {"local_cv_v1", "local-cv-v1"}))
                 else (
                     str(data.get("content_rating", "safe"))
                     if str(data.get("content_rating", "safe")) in {"safe", "nsfw", "needs_review"}
