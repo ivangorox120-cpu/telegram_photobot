@@ -1517,6 +1517,7 @@ class handler(BaseHTTPRequestHandler):
                     fname = raw_path.removeprefix("/static/editor/").strip("/")
                     allowed_editor = {
                         "editor.css": "text/css; charset=utf-8",
+                        "editor_projects.js": "application/javascript; charset=utf-8",
                         "photo_editor.js": "application/javascript; charset=utf-8",
                         "video_editor.js": "application/javascript; charset=utf-8",
                         "editor_shell.js": "application/javascript; charset=utf-8",

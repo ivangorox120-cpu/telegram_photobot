@@ -22,7 +22,7 @@ def _load_inline_editor_assets() -> tuple[str, str]:
     ed_dir = Path(__file__).resolve().parent / "editor"
     css_text = (ed_dir / "editor.css").read_text(encoding="utf-8") if (ed_dir / "editor.css").is_file() else ""
     js_parts = []
-    for fname in ("photo_editor.js", "video_editor.js", "editor_shell.js"):
+    for fname in ("editor_projects.js", "photo_editor.js", "video_editor.js", "editor_shell.js"):
         fp = ed_dir / fname
         if fp.is_file():
             js_parts.append(fp.read_text(encoding="utf-8"))
@@ -5068,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v71</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v72</div>
       </div>
     </section>
   </main>
@@ -11031,6 +11031,8 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           albumCode: "upload_draft",
           mediaIndex: state.uploadFiles.indexOf(entry),
           mediaType: entry.isVideo ? "video" : "photo",
+          filename: (entry.file && entry.file.name) || (entry.isVideo ? "video.mp4" : "photo.png"),
+          projectId: `upload:${{(entry.file && entry.file.name) || "media"}}:${{(entry.file && entry.file.size) || 0}}`,
           mediaUrl: entry.url,
           thumbUrl: entry.thumbUrl || "",
           initData: state.initData || "",
