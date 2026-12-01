@@ -171,6 +171,20 @@
     let rafId = 0;
     let lastFrameTs = 0;
     let activeSrcUrl = ctx.mediaUrl;
+    let lastActiveClipId = null;
+    let pendingSeekTime = null;
+    let pendingSeekFast = false;
+    let lastReverseSeekMs = 0;
+    let lastTimecodeText = "";
+    let lastPlayheadPx = -1;
+    let lastActiveSubId = null;
+    let subStageEl = null;
+    const overlayNodes = new Map(); // id -> { el, type, item }
+    const styleCache = {
+      filter: "", transform: "", clipPath: "", opacity: "",
+      fxBg: "", fxShadow: "", veilBg: "", veilOp: "",
+      colorSig: "", baseCssFilter: "", effColor: null,
+    };
     let voiceRecorder = null;
     let voiceChunks = [];
     let voiceTimerId = 0;
@@ -192,6 +206,30 @@
     vid.preload = "metadata";
     vid.crossOrigin = "anonymous";
     vid.src = ctx.mediaUrl;
+
+    function requestVideoSeek(targetSec, useFastSeek) {
+      const clamped = Math.max(0, Number(targetSec) || 0);
+      if (vid.readyState < 1) return;
+      if (Math.abs(vid.currentTime - clamped) < 0.03) return;
+      if (vid.seeking) {
+        pendingSeekTime = clamped;
+        pendingSeekFast = Boolean(useFastSeek);
+        return;
+      }
+      try {
+        if (useFastSeek && typeof vid.fastSeek === "function") vid.fastSeek(clamped);
+        else vid.currentTime = clamped;
+      } catch (_) {}
+    }
+
+    vid.addEventListener("seeked", () => {
+      if (pendingSeekTime !== null && !destroyed) {
+        const nextT = pendingSeekTime;
+        const fast = pendingSeekFast;
+        pendingSeekTime = null;
+        requestVideoSeek(nextT, fast);
+      }
+    });
 
     const freezeImg = document.createElement("img");
     freezeImg.className = "fpe-video-freeze-img";
@@ -465,48 +503,40 @@
       frame.style.transform = `translate(${viewTransform.panX}px, ${viewTransform.panY}px) scale(${viewTransform.zoom})`;
     }
 
+    function getCachedBaseVisuals() {
+      const sig = `${JSON.stringify(state.color)}|${state.filterId}|${state.filterIntensity}|${state.effectId}|${state.effectStrength}`;
+      if (styleCache.colorSig !== sig) {
+        styleCache.colorSig = sig;
+        styleCache.effColor = core.computeEffectiveColor(state.color, state.filterId, state.filterIntensity);
+        styleCache.baseCssFilter = core.buildCssFilterFromColor(styleCache.effColor, state.effectId, state.effectStrength);
+      }
+      return styleCache;
+    }
+
     function applyVisualsAt(tlSec) {
       const loc = locateAt(tlSec);
       if (!loc) return;
       const { clip, index, localTl, dur } = loc;
 
-      if (compareOriginal) {
-        vid.style.filter = "none";
-        vid.style.transform = "none";
-        vid.style.clipPath = "none";
-        vid.style.opacity = "1";
-        freezeImg.style.filter = "none";
-        freezeImg.style.transform = "none";
-        freezeImg.style.clipPath = "none";
-        fxLayer.style.background = "none";
-        fxLayer.style.boxShadow = "none";
-        transVeil.style.opacity = "0";
-      } else {
-        const eff = core.computeEffectiveColor(state.color, state.filterId, state.filterIntensity);
-        let cssFilter = core.buildCssFilterFromColor(eff, state.effectId, state.effectStrength);
-        const tr = evalTransition(clip, index, localTl, dur);
-        if (tr.blurPx > 0.2) cssFilter += ` blur(${tr.blurPx.toFixed(1)}px)`;
+      let nextFilter = "none", nextTransform = "none", nextClipPath = "none", nextOp = "1";
+      let nextFxBg = "none", nextFxShadow = "none", nextVeilBg = "transparent", nextVeilOp = "0";
 
-        transVeil.style.background = tr.veilColor || "transparent";
-        transVeil.style.opacity = String(tr.veilOpacity);
+      if (!compareOriginal) {
+        const cached = getCachedBaseVisuals();
+        const eff = cached.effColor;
+        const tr = evalTransition(clip, index, localTl, dur);
+        nextFilter = tr.blurPx > 0.2 ? `${cached.baseCssFilter} blur(${tr.blurPx.toFixed(1)}px)` : cached.baseCssFilter;
+        nextVeilBg = tr.veilColor || "transparent";
+        nextVeilOp = String(tr.veilOpacity);
 
         const tf = evalClipTransform(clip, localTl, dur);
         const flipX = clip.flipH ? -1 : 1;
         const totalTx = tf.x + tr.tx;
         const totalScale = tf.scale * tr.scale;
         const totalRot = tf.rotate + tr.rotate;
-        const tStr = `translate(${totalTx.toFixed(1)}%, ${tf.y.toFixed(1)}%) scale(${(totalScale * flipX).toFixed(3)}, ${totalScale.toFixed(3)}) rotate(${totalRot.toFixed(1)}deg)`;
-        const finalOp = state.trackMuted.video ? 0 : Math.max(0, Math.min(1, tf.opacity * tr.opacity));
-
-        vid.style.filter = cssFilter;
-        vid.style.transform = tStr;
-        vid.style.clipPath = tr.clipPath || "none";
-        vid.style.opacity = String(finalOp);
-
-        freezeImg.style.filter = cssFilter;
-        freezeImg.style.transform = tStr;
-        freezeImg.style.clipPath = tr.clipPath || "none";
-        freezeImg.style.opacity = String(finalOp);
+        nextTransform = `translate3d(${totalTx.toFixed(1)}%, ${tf.y.toFixed(1)}%, 0) scale(${(totalScale * flipX).toFixed(3)}, ${totalScale.toFixed(3)}) rotate(${totalRot.toFixed(1)}deg)`;
+        nextClipPath = tr.clipPath || "none";
+        nextOp = state.trackMuted.video ? "0" : String(Math.max(0, Math.min(1, tf.opacity * tr.opacity)));
 
         const vig = Math.max(0, Math.min(100, eff.vignette || 0)) / 100;
         const st = Math.max(0, Math.min(100, state.effectStrength || 55)) / 100;
@@ -516,128 +546,156 @@
         if (state.effectId === "light_leak" && st > 0) layers.push(`radial-gradient(circle at 14% 18%, rgba(255,168,76,${(0.55 * st).toFixed(2)}), rgba(255,76,138,${(0.22 * st).toFixed(2)}) 45%, transparent 72%)`);
         if (state.effectId === "glitch" && st > 0) layers.push(`repeating-linear-gradient(0deg, rgba(255,0,90,${(0.16 * st).toFixed(2)}) 0px, transparent 3px, rgba(0,220,255,${(0.16 * st).toFixed(2)}) 6px)`);
         if ((state.effectId === "noise" || state.effectId === "grain") && st > 0) layers.push(`repeating-radial-gradient(circle at 20% 30%, rgba(255,255,255,${(0.09 * st).toFixed(2)}) 0 1px, transparent 1px 3px)`);
-        fxLayer.style.background = layers.join(", ") || "none";
-        fxLayer.style.boxShadow = (state.effectId === "cinema_bars" && st > 0)
+        nextFxBg = layers.join(", ") || "none";
+        nextFxShadow = (state.effectId === "cinema_bars" && st > 0)
           ? `inset 0 ${Math.round(12 * st)}px 0 #000, inset 0 -${Math.round(12 * st)}px 0 #000`
           : "none";
       }
 
+      /* Пишем в DOM только изменившиеся свойства — ноль лишних перерисовок GPU-текстуры */
+      if (styleCache.filter !== nextFilter) { styleCache.filter = nextFilter; vid.style.filter = nextFilter; freezeImg.style.filter = nextFilter; }
+      if (styleCache.transform !== nextTransform) { styleCache.transform = nextTransform; vid.style.transform = nextTransform; freezeImg.style.transform = nextTransform; }
+      if (styleCache.clipPath !== nextClipPath) { styleCache.clipPath = nextClipPath; vid.style.clipPath = nextClipPath; freezeImg.style.clipPath = nextClipPath; }
+      if (styleCache.opacity !== nextOp) { styleCache.opacity = nextOp; vid.style.opacity = nextOp; freezeImg.style.opacity = nextOp; }
+      if (styleCache.fxBg !== nextFxBg) { styleCache.fxBg = nextFxBg; fxLayer.style.background = nextFxBg; }
+      if (styleCache.fxShadow !== nextFxShadow) { styleCache.fxShadow = nextFxShadow; fxLayer.style.boxShadow = nextFxShadow; }
+      if (styleCache.veilBg !== nextVeilBg) { styleCache.veilBg = nextVeilBg; transVeil.style.background = nextVeilBg; }
+      if (styleCache.veilOp !== nextVeilOp) { styleCache.veilOp = nextVeilOp; transVeil.style.opacity = nextVeilOp; }
+
       if (clip.kind === "freeze" || clip.kind === "image") {
         if (freezeImg.src !== clip.srcUrl) freezeImg.src = clip.srcUrl;
-        freezeImg.style.display = "block";
-        vid.style.visibility = "hidden";
+        if (freezeImg.style.display !== "block") freezeImg.style.display = "block";
+        if (vid.style.visibility !== "hidden") vid.style.visibility = "hidden";
       } else {
-        freezeImg.style.display = "none";
-        vid.style.visibility = "visible";
+        if (freezeImg.style.display !== "none") freezeImg.style.display = "none";
+        if (vid.style.visibility !== "visible") vid.style.visibility = "visible";
         if (activeSrcUrl !== clip.srcUrl) {
           activeSrcUrl = clip.srcUrl;
           vid.src = clip.srcUrl;
         }
-        vid.muted = Boolean(clip.muted || state.trackMuted.video || clip.reversed);
-        vid.volume = Math.max(0, Math.min(1, Number(clip.volume ?? 1)));
+        const shouldMute = Boolean(clip.muted || state.trackMuted.video || clip.reversed);
+        if (vid.muted !== shouldMute) vid.muted = shouldMute;
+        const targetVol = Math.max(0, Math.min(1, Number(clip.volume ?? 1)));
+        if (Math.abs(vid.volume - targetVol) > 0.01) vid.volume = targetVol;
+      }
+    }
+
+    /* Полная сборка DOM оверлеев — вызывается ТОЛЬКО при правке/добавлении/удалении, НЕ на 60fps */
+    function rebuildOverlaysDOM() {
+      ovlLayer.innerHTML = "";
+      overlayNodes.clear();
+      subStageEl = null;
+      lastActiveSubId = null;
+
+      state.pips.forEach((p) => {
+        const el = document.createElement("div");
+        el.className = `fpe-stage-pip ${state.selectedItem && state.selectedItem.id === p.id ? "is-selected" : ""}`;
+        el.style.width = `${Math.round((p.scale || 0.34) * 100)}%`;
+        el.innerHTML = p.kind === "video"
+          ? `<video src="${p.srcUrl}" muted playsinline></video>`
+          : `<img src="${p.srcUrl}" alt="" />`;
+        attachStageDeleteBtn(el, () => {
+          state.pips = state.pips.filter((x) => x.id !== p.id);
+          state.selectedItem = null;
+          pushHistory("Удаление PIP"); renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+        });
+        bindDraggableOverlay(el, p, "pip");
+        ovlLayer.appendChild(el);
+        overlayNodes.set(p.id, { el, type: "pip", item: p });
+      });
+
+      state.texts.forEach((tx) => {
+        const el = document.createElement("div");
+        el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === tx.id ? "is-selected" : ""}`;
+        el.style.fontFamily = tx.font || "sans-serif";
+        el.style.fontSize = `${Math.max(12, Math.round((tx.fontSize || 28) * 0.72))}px`;
+        el.style.fontWeight = "800";
+        el.style.color = tx.color || "#ffffff";
+        el.style.textAlign = tx.align || "center";
+        if ((tx.bgOpacity || 0) > 0) {
+          el.style.background = hexToRgba(tx.bgColor || "#000000", tx.bgOpacity);
+          el.style.padding = "5px 10px";
+        }
+        if ((tx.strokeWidth || 0) > 0) el.style.webkitTextStroke = `${tx.strokeWidth}px ${tx.strokeColor || "#000"}`;
+        if (tx.shadow) el.style.textShadow = "0 2px 8px rgba(0,0,0,0.85)";
+        const span = document.createElement("span");
+        span.textContent = tx.text || "";
+        el.appendChild(span);
+        attachStageDeleteBtn(el, () => {
+          state.texts = state.texts.filter((x) => x.id !== tx.id);
+          state.selectedItem = null;
+          pushHistory("Удаление текста"); renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+        });
+        bindDraggableOverlay(el, tx, "text");
+        ovlLayer.appendChild(el);
+        overlayNodes.set(tx.id, { el, type: "text", item: tx });
+      });
+
+      state.stickers.forEach((st) => {
+        const el = document.createElement("div");
+        el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === st.id ? "is-selected" : ""}`;
+        el.style.fontSize = `${Math.max(20, Math.round((st.size || 48) * 0.85))}px`;
+        const span = document.createElement("span");
+        span.textContent = st.emoji || "✨";
+        el.appendChild(span);
+        attachStageDeleteBtn(el, () => {
+          state.stickers = state.stickers.filter((x) => x.id !== st.id);
+          state.selectedItem = null;
+          pushHistory("Удаление стикера"); renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+        });
+        bindDraggableOverlay(el, st, "sticker");
+        ovlLayer.appendChild(el);
+        overlayNodes.set(st.id, { el, type: "sticker", item: st });
+      });
+
+      subStageEl = document.createElement("div");
+      subStageEl.className = "fpe-subtitle-stage-box";
+      subStageEl.style.display = "none";
+      ovlLayer.appendChild(subStageEl);
+
+      updateOverlaysFrame(currentTl);
+    }
+
+    /* Быстрое обновление оверлеев на 60fps: 0 создания DOM, только GPU transform/opacity/display */
+    function updateOverlaysFrame(t) {
+      if (compareOriginal) {
+        if (ovlLayer.style.display !== "none") ovlLayer.style.display = "none";
+        return;
+      }
+      if (ovlLayer.style.display !== "") ovlLayer.style.display = "";
+
+      overlayNodes.forEach(({ el, type, item }) => {
+        const trackOff = (type === "pip" && state.trackMuted.pip) || (type === "text" && state.trackMuted.text) || (type === "sticker" && state.trackMuted.sticker);
+        const visible = !trackOff && item.visible !== false && t >= item.start && t <= item.end;
+        if (!visible) {
+          if (el.style.display !== "none") el.style.display = "none";
+          return;
+        }
+        if (el.style.display !== "") el.style.display = "";
+        const anim = core.evalObjectAnimation(item, t - item.start, Math.max(0.1, item.end - item.start));
+        el.style.left = `${((item.x + anim.dx / 100) * 100).toFixed(1)}%`;
+        el.style.top = `${((item.y + anim.dy / 100) * 100).toFixed(1)}%`;
+        el.style.opacity = String(((item.opacity ?? 1) * anim.opacity).toFixed(3));
+        el.style.transform = `translate3d(-50%, -50%, 0) scale(${anim.scale.toFixed(3)}) rotate(${((item.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
+      });
+
+      if (subStageEl) {
+        const activeSub = state.trackMuted.sub ? null : state.subtitles.find((sb) => t >= sb.start && t < sb.end);
+        const nextId = activeSub ? activeSub.id : null;
+        if (nextId !== lastActiveSubId) {
+          lastActiveSubId = nextId;
+          if (activeSub) {
+            subStageEl.textContent = activeSub.text;
+            subStageEl.style.display = "";
+          } else {
+            subStageEl.style.display = "none";
+          }
+        }
       }
     }
 
     function renderOverlays() {
-      ovlLayer.innerHTML = "";
-      if (compareOriginal) return;
-      const t = currentTl;
-
-      /* PIP слои с анимацией и кнопкой удаления на рамке */
-      if (!state.trackMuted.pip) {
-        state.pips.forEach((p) => {
-          if (p.visible === false || t < p.start || t > p.end) return;
-          const anim = core.evalObjectAnimation(p, t - p.start, Math.max(0.1, p.end - p.start));
-          const el = document.createElement("div");
-          el.className = `fpe-stage-pip ${state.selectedItem && state.selectedItem.id === p.id ? "is-selected" : ""}`;
-          el.style.left = `${((p.x + anim.dx / 100) * 100).toFixed(1)}%`;
-          el.style.top = `${((p.y + anim.dy / 100) * 100).toFixed(1)}%`;
-          el.style.width = `${Math.round((p.scale || 0.34) * 100)}%`;
-          el.style.opacity = String((p.opacity ?? 1) * anim.opacity);
-          el.style.transform = `translate(-50%, -50%) scale(${anim.scale.toFixed(3)}) rotate(${((p.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
-          el.innerHTML = p.kind === "video"
-            ? `<video src="${p.srcUrl}" muted playsinline></video>`
-            : `<img src="${p.srcUrl}" alt="" />`;
-          attachStageDeleteBtn(el, () => {
-            state.pips = state.pips.filter((x) => x.id !== p.id);
-            state.selectedItem = null;
-            pushHistory("Удаление PIP"); renderTimeline(); renderOverlays(); renderDrawer();
-          });
-          bindDraggableOverlay(el, p, "pip");
-          ovlLayer.appendChild(el);
-        });
-      }
-
-      /* Текст с фоном, обводкой, тенью и реальной анимацией */
-      if (!state.trackMuted.text) {
-        state.texts.forEach((tx) => {
-          if (tx.visible === false || t < tx.start || t > tx.end) return;
-          const anim = core.evalObjectAnimation(tx, t - tx.start, Math.max(0.1, tx.end - tx.start));
-          const el = document.createElement("div");
-          el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === tx.id ? "is-selected" : ""}`;
-          el.style.left = `${((tx.x + anim.dx / 100) * 100).toFixed(1)}%`;
-          el.style.top = `${((tx.y + anim.dy / 100) * 100).toFixed(1)}%`;
-          el.style.fontFamily = tx.font || "sans-serif";
-          el.style.fontSize = `${Math.max(12, Math.round((tx.fontSize || 28) * 0.72))}px`;
-          el.style.fontWeight = "800";
-          el.style.color = tx.color || "#ffffff";
-          el.style.textAlign = tx.align || "center";
-          el.style.opacity = String((tx.opacity ?? 1) * anim.opacity);
-          el.style.transform = `translate(-50%, -50%) scale(${anim.scale.toFixed(3)}) rotate(${((tx.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
-          if ((tx.bgOpacity || 0) > 0) {
-            el.style.background = hexToRgba(tx.bgColor || "#000000", tx.bgOpacity);
-            el.style.padding = "5px 10px";
-          }
-          if ((tx.strokeWidth || 0) > 0) el.style.webkitTextStroke = `${tx.strokeWidth}px ${tx.strokeColor || "#000"}`;
-          if (tx.shadow) el.style.textShadow = "0 2px 8px rgba(0,0,0,0.85)";
-          const span = document.createElement("span");
-          span.textContent = tx.text || "";
-          el.appendChild(span);
-          attachStageDeleteBtn(el, () => {
-            state.texts = state.texts.filter((x) => x.id !== tx.id);
-            state.selectedItem = null;
-            pushHistory("Удаление текста"); renderTimeline(); renderOverlays(); renderDrawer();
-          });
-          bindDraggableOverlay(el, tx, "text");
-          ovlLayer.appendChild(el);
-        });
-      }
-
-      /* Стикеры с анимацией */
-      if (!state.trackMuted.sticker) {
-        state.stickers.forEach((st) => {
-          if (st.visible === false || t < st.start || t > st.end) return;
-          const anim = core.evalObjectAnimation(st, t - st.start, Math.max(0.1, st.end - st.start));
-          const el = document.createElement("div");
-          el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === st.id ? "is-selected" : ""}`;
-          el.style.left = `${((st.x + anim.dx / 100) * 100).toFixed(1)}%`;
-          el.style.top = `${((st.y + anim.dy / 100) * 100).toFixed(1)}%`;
-          el.style.fontSize = `${Math.max(20, Math.round((st.size || 48) * 0.85))}px`;
-          el.style.opacity = String((st.opacity ?? 1) * anim.opacity);
-          el.style.transform = `translate(-50%, -50%) scale(${anim.scale.toFixed(3)}) rotate(${((st.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
-          const span = document.createElement("span");
-          span.textContent = st.emoji || "✨";
-          el.appendChild(span);
-          attachStageDeleteBtn(el, () => {
-            state.stickers = state.stickers.filter((x) => x.id !== st.id);
-            state.selectedItem = null;
-            pushHistory("Удаление стикера"); renderTimeline(); renderOverlays(); renderDrawer();
-          });
-          bindDraggableOverlay(el, st, "sticker");
-          ovlLayer.appendChild(el);
-        });
-      }
-
-      /* Субтитры: строго t >= s.start && t < s.end */
-      if (!state.trackMuted.sub) {
-        const activeSub = state.subtitles.find((s) => t >= s.start && t < s.end);
-        if (activeSub) {
-          const sb = document.createElement("div");
-          sb.className = "fpe-subtitle-stage-box";
-          sb.textContent = activeSub.text;
-          ovlLayer.appendChild(sb);
-        }
-      }
+      rebuildOverlaysDOM();
     }
 
     function attachStageDeleteBtn(parentEl, onDel) {
@@ -733,22 +791,22 @@
       updatePlayUI();
     }
 
-    function seekTimeline(tlSec) {
+    function seekTimeline(tlSec, isScrubbing) {
       const tot = totalDuration();
       currentTl = Math.max(0, Math.min(tot, Number(tlSec) || 0));
       const loc = locateAt(currentTl);
       if (loc && loc.clip.kind === "video") {
         if (activeSrcUrl !== loc.clip.srcUrl) { activeSrcUrl = loc.clip.srcUrl; vid.src = loc.clip.srcUrl; }
-        if (Math.abs(vid.currentTime - loc.srcTime) > 0.04) { try { vid.currentTime = loc.srcTime; } catch (_) {} }
+        requestVideoSeek(loc.srcTime, Boolean(isScrubbing));
       }
       applyVisualsAt(currentTl);
-      renderOverlays();
+      updateOverlaysFrame(currentTl);
       updatePlayheadDOM();
     }
 
     function playPreviewSnippet(startSec, durationSec) {
       stopPlayback();
-      seekTimeline(startSec);
+      seekTimeline(startSec, false);
       previewStopAt = Math.min(totalDuration(), startSec + durationSec);
       startPlayback(true);
     }
@@ -762,12 +820,15 @@
       }
       playing = true;
       lastFrameTs = performance.now();
+      lastActiveClipId = null;
       updatePlayUI();
 
       const loc = locateAt(currentTl);
       if (loc && loc.clip.kind === "video" && !loc.clip.reversed) {
+        lastActiveClipId = loc.clip.id;
+        if (activeSrcUrl !== loc.clip.srcUrl) { activeSrcUrl = loc.clip.srcUrl; vid.src = loc.clip.srcUrl; }
+        requestVideoSeek(loc.srcTime, false);
         try {
-          vid.currentTime = loc.srcTime;
           vid.playbackRate = loc.instantSpeed;
           vid.play().catch(() => {});
         } catch (_) {}
@@ -777,34 +838,61 @@
         if (!playing || destroyed) return;
         const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameTs) / 1000));
         lastFrameTs = now;
-        currentTl += dt;
+
+        const curBefore = locateAt(currentTl);
+        /* Ведущие часы = аппаратный <video> (при обычном воспроизведении видеоклипа без реверса) */
+        if (curBefore && curBefore.clip.kind === "video" && !curBefore.clip.reversed && !vid.paused && !vid.seeking && vid.readyState >= 2 && lastActiveClipId === curBefore.clip.id) {
+          const effSpd = clipEffectiveSpeed(curBefore.clip);
+          const vTime = vid.currentTime;
+          if (vTime >= curBefore.clip.end - 0.03) {
+            currentTl = curBefore.clipStartTl + curBefore.dur + 0.005;
+          } else {
+            const derivedTl = curBefore.clipStartTl + Math.max(0, (vTime - curBefore.clip.start) / effSpd);
+            if (derivedTl >= currentTl - 0.15) currentTl = derivedTl;
+            else currentTl += dt;
+          }
+        } else {
+          currentTl += dt;
+        }
+
         const limit = previewStopAt !== null ? previewStopAt : totalDuration();
         if (currentTl >= limit) {
           currentTl = limit;
           stopPlayback();
           applyVisualsAt(currentTl);
-          renderOverlays();
+          updateOverlaysFrame(currentTl);
           updatePlayheadDOM();
           return;
         }
+
         const cur = locateAt(currentTl);
         if (cur) {
           if (cur.clip.kind === "video") {
             if (activeSrcUrl !== cur.clip.srcUrl) { activeSrcUrl = cur.clip.srcUrl; vid.src = cur.clip.srcUrl; }
             if (cur.clip.reversed) {
               if (!vid.paused) vid.pause();
-              if (Math.abs(vid.currentTime - cur.srcTime) > 0.05) { try { vid.currentTime = cur.srcTime; } catch (_) {} }
+              if (now - lastReverseSeekMs >= 65) {
+                lastReverseSeekMs = now;
+                requestVideoSeek(cur.srcTime, true);
+              }
             } else {
-              if (Math.abs(vid.playbackRate - cur.instantSpeed) > 0.05) { try { vid.playbackRate = cur.instantSpeed; } catch (_) {} }
-              if (Math.abs(vid.currentTime - cur.srcTime) > 0.25) { try { vid.currentTime = cur.srcTime; } catch (_) {} }
-              if (vid.paused) vid.play().catch(() => {});
+              if (lastActiveClipId !== cur.clip.id) {
+                lastActiveClipId = cur.clip.id;
+                requestVideoSeek(cur.srcTime, false);
+              }
+              if (Math.abs(vid.playbackRate - cur.instantSpeed) > 0.08) {
+                try { vid.playbackRate = cur.instantSpeed; } catch (_) {}
+              }
+              if (vid.paused && vid.readyState >= 2) vid.play().catch(() => {});
             }
           } else {
+            lastActiveClipId = cur.clip.id;
             if (!vid.paused) vid.pause();
           }
         }
+
         applyVisualsAt(currentTl);
-        renderOverlays();
+        updateOverlaysFrame(currentTl);
         syncAudioTracks(currentTl, true);
         updatePlayheadDOM(true);
         rafId = requestAnimationFrame(tick);
@@ -820,10 +908,18 @@
     }
 
     function updatePlayheadDOM(autoScroll) {
-      if (tlTimeEl) tlTimeEl.innerHTML = `${fmtTimecode(currentTl)} <span>/ ${fmtTimecode(totalDuration())}</span>`;
+      const tcStr = `${fmtTimecode(currentTl)} / ${fmtTimecode(totalDuration())}`;
+      if (tlTimeEl && tcStr !== lastTimecodeText) {
+        lastTimecodeText = tcStr;
+        const parts = tcStr.split(" / ");
+        tlTimeEl.innerHTML = `${parts[0]} <span>/ ${parts[1]}</span>`;
+      }
       if (tlPlayheadEl) {
         const px = Math.round(currentTl * state.zoomPxPerSec);
-        tlPlayheadEl.style.left = `${px}px`;
+        if (px !== lastPlayheadPx) {
+          lastPlayheadPx = px;
+          tlPlayheadEl.style.transform = `translate3d(${px}px, 0, 0)`;
+        }
         if (autoScroll && tlScrollEl) {
           const vw = tlScrollEl.clientWidth;
           if (px > tlScrollEl.scrollLeft + vw - 36 || px < tlScrollEl.scrollLeft + 12) {
@@ -907,7 +1003,7 @@
             <div class="fpe-tl-scroll" id="fpeTlScroll">
               <div class="fpe-tl-canvas-inner" id="fpeTlInner" style="width:${canvasW}px;">
                 <div class="fpe-tl-ruler" id="fpeTlRuler"></div>
-                <div class="fpe-tl-playhead" id="fpeTlPlayhead" style="left:${Math.round(currentTl * pxPerSec)}px;"></div>
+                <div class="fpe-tl-playhead" id="fpeTlPlayhead" style="transform:translate3d(${Math.round(currentTl * pxPerSec)}px,0,0);"></div>
                 <div id="fpeTlTracks"></div>
               </div>
             </div>
@@ -969,11 +1065,11 @@
       let scrubbing = false;
       const seekFromEvent = (e) => {
         const rect = rulerEl.getBoundingClientRect();
-        seekTimeline(Math.max(0, e.clientX - rect.left) / pxPerSec);
+        seekTimeline(Math.max(0, e.clientX - rect.left) / pxPerSec, true);
       };
       rulerEl.addEventListener("pointerdown", (e) => { scrubbing = true; stopPlayback(); try { rulerEl.setPointerCapture(e.pointerId); } catch (_) {} seekFromEvent(e); });
       rulerEl.addEventListener("pointermove", (e) => { if (scrubbing) seekFromEvent(e); });
-      rulerEl.addEventListener("pointerup", () => { scrubbing = false; });
+      rulerEl.addEventListener("pointerup", () => { if (scrubbing) { scrubbing = false; seekTimeline(currentTl, false); } });
       rulerEl.addEventListener("pointercancel", () => { scrubbing = false; });
 
       const trackDefs = [
@@ -1833,7 +1929,9 @@
     });
 
     const onResize = () => resizeVideoBox();
+    const onVisibility = () => { if (document.visibilityState === "hidden") stopPlayback(); };
     window.addEventListener("resize", onResize);
+    document.addEventListener("visibilitychange", onVisibility);
 
     renderDock(); renderDrawer(); renderTimeline(); resizeVideoBox();
 
@@ -2053,6 +2151,7 @@
         clearTimeout(autosaveTimer);
         clearInterval(voiceTimerId);
         window.removeEventListener("resize", onResize);
+        document.removeEventListener("visibilitychange", onVisibility);
         audioRuntime.forEach((rt) => { try { rt.el.pause(); rt.el.src = ""; rt.ctx && rt.ctx.close(); } catch (_) {} });
         audioRuntime.clear();
         blobUrlsToRevoke.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) {} });

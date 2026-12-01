@@ -39,8 +39,8 @@
 }
 .fpe-preview-exit-btn {
   position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  right: 14px;
+  top: calc(14px + max(env(safe-area-inset-top, 0px), var(--fp-safe-top, 0px), var(--android-inset-top, 0px)));
+  right: calc(14px + max(env(safe-area-inset-right, 0px), var(--fp-safe-right, 0px), var(--android-inset-right, 0px)));
   z-index: 30;
   display: none;
   align-items: center;
@@ -66,11 +66,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: max(10px, env(safe-area-inset-top)) 10px 8px;
+  padding-top: calc(10px + max(env(safe-area-inset-top, 0px), var(--fp-safe-top, 0px), var(--android-inset-top, 0px)));
+  padding-right: calc(10px + max(env(safe-area-inset-right, 0px), var(--fp-safe-right, 0px), var(--android-inset-right, 0px)));
+  padding-left: calc(10px + max(env(safe-area-inset-left, 0px), var(--fp-safe-left, 0px), var(--android-inset-left, 0px)));
+  padding-bottom: 8px;
   background: rgba(14, 17, 24, 0.96);
   border-bottom: 1px solid var(--fpe-border);
   flex-shrink: 0;
   min-height: 54px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 .fpe-topbar-left,
 .fpe-topbar-right {
@@ -471,10 +478,12 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   width: 2px;
   background: #38bdf8;
   z-index: 12;
   pointer-events: none;
+  will-change: transform;
   box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
 }
 .fpe-tl-playhead::before {
@@ -808,7 +817,10 @@
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  padding-top: 8px;
+  padding-right: calc(10px + max(env(safe-area-inset-right, 0px), var(--fp-safe-right, 0px), var(--android-inset-right, 0px)));
+  padding-left: calc(10px + max(env(safe-area-inset-left, 0px), var(--fp-safe-left, 0px), var(--android-inset-left, 0px)));
+  padding-bottom: calc(10px + max(env(safe-area-inset-bottom, 0px), var(--fp-safe-bottom, 0px), var(--android-inset-bottom, 0px)));
   background: #0c0e14;
   border-top: 1px solid var(--fpe-border);
   flex-shrink: 0;
@@ -852,7 +864,7 @@
   display: none;
   align-items: flex-end;
   justify-content: center;
-  padding: 12px 12px max(14px, env(safe-area-inset-bottom));
+  padding: 12px 12px calc(14px + max(env(safe-area-inset-bottom, 0px), var(--fp-safe-bottom, 0px), var(--android-inset-bottom, 0px)));
 }
 .fpe-modal-backdrop.is-open {
   display: flex;
@@ -1040,5 +1052,27 @@
   }
   .fpe-dock {
     justify-content: center;
+  }
+}
+
+
+/* Адаптация верхней панели для узких Android-экранов без переполнения и наложений */
+@media (max-width: 390px) {
+  .fpe-topbar {
+    gap: 4px;
+  }
+  .fpe-icon-btn {
+    min-width: 34px;
+    height: 36px;
+    padding: 0 4px;
+  }
+  .fpe-export-btn {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .fpe-project-title-btn {
+    font-size: 12px;
+    padding: 2px 3px;
   }
 }

@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -12,9 +13,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 /**
  * Нативный мост Android WebView <-> FrankPhoto Mini App (window.FrankPhotoAndroid).
  *
- * Полностью скрывает системный статус-бар и нижнюю панель навигации Android
- * при открытии фото/видео в полноэкранном режиме и гарантированно восстанавливает их
- * при выходе из просмотра.
+ * 1. Пробрасывает реальные системные WindowInsets (статус-бар, панель навигации, вырез камеры)
+ *    в CSS-переменные --android-inset-top/right/bottom/left при любом размере и ориентации экрана.
+ * 2. Скрывает и восстанавливает системные панели при полноэкранном просмотре медиа.
  *
  * Подключение в Activity:
  *   val bridge = ImmersiveWebViewBridge(this, webView)
@@ -26,6 +27,29 @@ class ImmersiveWebViewBridge(
 ) {
     fun attach() {
         webView.addJavascriptInterface(this, "FrankPhotoAndroid")
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val density = v.resources.displayMetrics.density.coerceAtLeast(1f)
+            val topDp = (bars.top / density)
+            val rightDp = (bars.right / density)
+            val bottomDp = (bars.bottom / density)
+            val leftDp = (bars.left / density)
+            val js = """
+                (function(){
+                  var r = document.documentElement && document.documentElement.style;
+                  if (!r) return;
+                  r.setProperty('--android-inset-top', '${String.format(java.util.Locale.US, "%.1f", topDp)}px');
+                  r.setProperty('--android-inset-right', '${String.format(java.util.Locale.US, "%.1f", rightDp)}px');
+                  r.setProperty('--android-inset-bottom', '${String.format(java.util.Locale.US, "%.1f", bottomDp)}px');
+                  r.setProperty('--android-inset-left', '${String.format(java.util.Locale.US, "%.1f", leftDp)}px');
+                })();
+            """.trimIndent()
+            webView.post { webView.evaluateJavascript(js, null) }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(webView)
     }
 
     @JavascriptInterface
@@ -57,6 +81,7 @@ class ImmersiveWebViewBridge(
                     decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
                 }
             }
+            ViewCompat.requestApplyInsets(webView)
         }
     }
 
