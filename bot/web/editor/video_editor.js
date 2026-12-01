@@ -1,16 +1,6 @@
-/* FrankPhoto Studio Pro v72 — многодорожечный видеоредактор уровня CapCut */
+/* FrankPhoto Studio Pro v74 — многодорожечный видеоредактор уровня CapCut */
 (function () {
   "use strict";
-
-  const TRANSITIONS = [
-    { id: "none", name: "Нет" },
-    { id: "dissolve", name: "Растворение" },
-    { id: "fade_black", name: "Затемнение" },
-    { id: "fade_white", name: "Осветление" },
-    { id: "slide_left", name: "Сдвиг" },
-    { id: "blur", name: "Размытие" },
-    { id: "zoom", name: "Масштаб" },
-  ];
 
   const SPEED_CURVES = [
     { id: "linear", name: "Обычная", pts: [1, 1, 1, 1, 1] },
@@ -19,21 +9,6 @@
     { id: "bullet", name: "Пуля", pts: [2.2, 0.35, 0.35, 1.8, 2.0] },
     { id: "ramp_up", name: "Разгон", pts: [0.5, 0.8, 1.2, 1.8, 2.5] },
     { id: "ramp_down", name: "Замедление", pts: [2.2, 1.6, 1.1, 0.6, 0.4] },
-  ];
-
-  const ANIM_IN = [
-    { id: "none", name: "Нет" },
-    { id: "fade", name: "Проявление" },
-    { id: "zoom_in", name: "Приближение" },
-    { id: "slide_up", name: "Выезд снизу" },
-    { id: "slide_left", name: "Выезд слева" },
-  ];
-
-  const ANIM_OUT = [
-    { id: "none", name: "Нет" },
-    { id: "fade", name: "Исчезновение" },
-    { id: "zoom_out", name: "Отдаление" },
-    { id: "slide_down", name: "Уход вниз" },
   ];
 
   const FONTS = [
@@ -46,19 +21,19 @@
   const STICKERS = ["🔥", "✨", "❤️", "⚡", "🎬", "🎵", "👑", "🚀", "💥", "⭐", "🎯", "🦋"];
 
   const CATEGORIES = [
-    { id: "edit", icon: "✂", label: "Монтаж" },
-    { id: "speed", icon: "⚡", label: "Скорость" },
-    { id: "anim", icon: "◆", label: "Анимация" },
-    { id: "audio", icon: "🎵", label: "Аудио" },
-    { id: "text", icon: "T", label: "Текст" },
-    { id: "subs", icon: "CC", label: "Субтитры" },
-    { id: "stickers", icon: "★", label: "Стикеры" },
-    { id: "effects", icon: "✨", label: "Эффекты" },
-    { id: "filters", icon: "🎨", label: "Фильтры" },
-    { id: "color", icon: "☀", label: "Цвет" },
-    { id: "transitions", icon: "⇄", label: "Переходы" },
-    { id: "crop", icon: "▭", label: "Кадр" },
-    { id: "layers", icon: "☰", label: "Слои" },
+    { id: "edit", icon: "scissors", label: "Монтаж" },
+    { id: "speed", icon: "gauge", label: "Скорость" },
+    { id: "anim", icon: "diamond", label: "Анимация" },
+    { id: "transitions", icon: "transition", label: "Переходы" },
+    { id: "audio", icon: "music", label: "Аудио" },
+    { id: "text", icon: "type", label: "Текст" },
+    { id: "subs", icon: "captions", label: "Субтитры" },
+    { id: "stickers", icon: "smile", label: "Стикеры" },
+    { id: "effects", icon: "sparkles", label: "Эффекты" },
+    { id: "filters", icon: "palette", label: "Фильтры" },
+    { id: "color", icon: "sliders", label: "Цвет" },
+    { id: "crop", icon: "crop", label: "Кадр" },
+    { id: "layers", icon: "layers", label: "Слои" },
   ];
 
   function uid(p) {
@@ -116,8 +91,16 @@
     return cues;
   }
 
+  function hexToRgba(hex, alpha) {
+    const h = String(hex || "#000000").replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16) || 0;
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, Number(alpha) || 0)).toFixed(2)})`;
+  }
+
   function create(ctx, mount) {
     const core = window.FrankPhotoStudioCore;
+    const ic = (name, size) => (core && core.icon ? core.icon(name, size) : "");
     let destroyed = false;
     let activeCat = null;
     let compareOriginal = false;
@@ -125,13 +108,12 @@
     let viewTransform = { zoom: 1, panX: 0, panY: 0 };
     let projectSettings = mount.getProjectSettings ? mount.getProjectSettings() : { aspect: "orig", fps: 30, bgColor: "#000000" };
 
-    /* Основное состояние проекта */
     function makeInitialState(dur) {
       const d = Math.max(0.5, Number(dur) || 5);
       return {
         clips: [{
           id: uid("clip"),
-          kind: "video", // video | freeze | image
+          kind: "video",
           label: "Клип 1",
           srcUrl: ctx.mediaUrl,
           start: 0,
@@ -140,24 +122,32 @@
           speed: 1,
           speedCurveId: "linear",
           speedCurve: [1, 1, 1, 1, 1],
+          reversed: false,
+          stabilize: 0,
           volume: 1,
           muted: false,
+          opacity: 1,
           transition: "none",
-          transitionDur: 0.5,
+          transitionDur: 0.6,
           animIn: "none",
           animOut: "none",
+          animCombo: "none",
+          animDur: 0.6,
+          animDelay: 0,
+          animEasing: "easeOut",
+          comboSpeed: 1,
           rotate90: 0,
           flipH: false,
-          keyframes: [], // { t (0..1), x, y, scale, rotate, opacity }
+          keyframes: [],
         }],
         selectedClipId: null,
         clipboardClip: null,
-        pips: [], // { id, kind:'image'|'video', name, srcUrl, start, end, x, y, scale, opacity, visible, locked }
-        texts: [], // { id, text, start, end, x, y, font, fontSize, color, strokeColor, strokeWidth, shadow, align, rotate, opacity, anim, visible, locked }
-        stickers: [], // { id, emoji, start, end, x, y, size, rotate, opacity, visible, locked }
-        subtitles: [], // { id, text, start, end }
-        audioTracks: [], // { id, kind:'music'|'voice'|'sfx'|'extracted', name, srcUrl, offset, trimStart, trimEnd, srcDur, volume, fadeIn, fadeOut, pan, muted, peaks:[] }
-        selectedItem: null, // { type:'pip'|'text'|'sticker'|'sub'|'audio', id }
+        pips: [],
+        texts: [],
+        stickers: [],
+        subtitles: [],
+        audioTracks: [],
+        selectedItem: null,
         trackMuted: { video: false, pip: false, text: false, sticker: false, sub: false, audio: false },
         color: core ? core.defaultColorState() : { brightness: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, exposure: 0, highlights: 0, shadows: 0, sharpness: 0, vignette: 0 },
         filterId: "none",
@@ -176,6 +166,7 @@
     let historyIdx = 0;
 
     let playing = false;
+    let previewStopAt = null;
     let currentTl = 0;
     let rafId = 0;
     let lastFrameTs = 0;
@@ -184,12 +175,12 @@
     let voiceChunks = [];
     let voiceTimerId = 0;
     let voiceStartMs = 0;
-    let audioRuntime = new Map(); // id -> { el, ctx, src, gain, panner }
-    const thumbCache = new Map(); // key -> dataUrl
+    let audioRuntime = new Map();
+    const thumbCache = new Map();
     let thumbQueueBusy = false;
     const blobUrlsToRevoke = [];
 
-    /* DOM-структура сцены */
+    /* Сцена предпросмотра */
     const frame = document.createElement("div");
     frame.className = "fpe-viewport-frame";
     const videoBox = document.createElement("div");
@@ -220,7 +211,6 @@
     mount.canvasWrap.innerHTML = "";
     mount.canvasWrap.appendChild(frame);
 
-    /* Скрытые input'ы для добавления музыки, замены клипа и PIP */
     const hiddenFileInput = document.createElement("input");
     hiddenFileInput.type = "file";
     hiddenFileInput.style.display = "none";
@@ -240,73 +230,38 @@
         const dur = await probeMediaDuration(url, "audio");
         const peaks = core ? await core.extractWaveformPeaks(f, 48) : [];
         const tr = {
-          id: uid("aud"),
-          kind: "music",
-          name: f.name.slice(0, 22),
-          srcUrl: url,
-          offset: currentTl,
-          trimStart: 0,
-          trimEnd: Math.max(0.5, dur),
-          srcDur: Math.max(0.5, dur),
-          volume: 0.75,
-          fadeIn: 0.3,
-          fadeOut: 0.5,
-          pan: 0,
-          muted: false,
-          peaks,
+          id: uid("aud"), kind: "music", name: f.name.slice(0, 22), srcUrl: url,
+          offset: currentTl, trimStart: 0, trimEnd: Math.max(0.5, dur), srcDur: Math.max(0.5, dur),
+          volume: 0.75, fadeIn: 0.3, fadeOut: 0.5, pan: 0, muted: false, peaks,
         };
         state.audioTracks.push(tr);
         state.selectedItem = { type: "audio", id: tr.id };
         pushHistory("Добавлена музыка");
-        renderTimeline();
-        renderDrawer();
+        renderTimeline(); renderDrawer();
       } else if (purpose === "replace_clip") {
         const c = getSelectedClip();
         if (!c) return;
         const isImg = f.type.startsWith("image/");
-        if (isImg) {
-          c.kind = "image";
-          c.srcUrl = url;
-          c.start = 0;
-          c.end = 3;
-          c.srcDur = 3;
-          c.label = f.name.slice(0, 16);
-        } else {
-          const dur = await probeMediaDuration(url, "video");
-          c.kind = "video";
-          c.srcUrl = url;
-          c.start = 0;
-          c.end = Math.max(0.5, dur);
-          c.srcDur = Math.max(0.5, dur);
-          c.label = f.name.slice(0, 16);
-        }
+        const dur = isImg ? 3 : await probeMediaDuration(url, "video");
+        c.kind = isImg ? "image" : "video";
+        c.srcUrl = url; c.start = 0; c.end = Math.max(0.5, dur); c.srcDur = Math.max(0.5, dur);
+        c.label = f.name.slice(0, 16);
         pushHistory("Замена клипа");
-        seekTimeline(currentTl);
-        renderTimeline();
-        renderDrawer();
+        seekTimeline(currentTl); renderTimeline(); renderDrawer();
       } else if (purpose === "add_pip") {
         const isImg = f.type.startsWith("image/");
         const dur = isImg ? 3 : await probeMediaDuration(url, "video");
         const pip = {
-          id: uid("pip"),
-          kind: isImg ? "image" : "video",
-          name: f.name.slice(0, 18),
-          srcUrl: url,
-          start: currentTl,
-          end: Math.min(totalDuration(), currentTl + Math.min(4, dur)),
-          x: 0.74,
-          y: 0.24,
-          scale: 0.34,
-          opacity: 1,
-          visible: true,
-          locked: false,
+          id: uid("pip"), kind: isImg ? "image" : "video", name: f.name.slice(0, 18), srcUrl: url,
+          start: currentTl, end: Math.min(totalDuration(), currentTl + Math.min(4, dur)),
+          x: 0.72, y: 0.26, scale: 0.34, rotate: 0, opacity: 1,
+          animIn: "none", animOut: "none", animCombo: "none", animDur: 0.5, animDelay: 0, animEasing: "easeOut", comboSpeed: 1,
+          visible: true, locked: false,
         };
         state.pips.push(pip);
         state.selectedItem = { type: "pip", id: pip.id };
         pushHistory("Наложение (PIP)");
-        renderTimeline();
-        renderOverlays();
-        renderDrawer();
+        renderTimeline(); renderOverlays(); renderDrawer();
       }
     });
 
@@ -347,8 +302,7 @@
       mount.updateHistoryButtons(historyIdx > 0, historyIdx < history.length - 1);
       if (mount.setDirty) mount.setDirty(historyIdx > 0, "Отменено");
       seekTimeline(Math.min(currentTl, totalDuration()));
-      renderTimeline();
-      renderDrawer();
+      renderTimeline(); renderDrawer();
     }
 
     function redo() {
@@ -359,8 +313,7 @@
       mount.updateHistoryButtons(historyIdx > 0, historyIdx < history.length - 1);
       if (mount.setDirty) mount.setDirty(true, "Повторено");
       seekTimeline(Math.min(currentTl, totalDuration()));
-      renderTimeline();
-      renderDrawer();
+      renderTimeline(); renderDrawer();
     }
 
     function resetAll() {
@@ -370,9 +323,7 @@
       state.selectedClipId = state.clips[0].id;
       currentTl = 0;
       pushHistory("Сброс проекта");
-      seekTimeline(0);
-      renderTimeline();
-      renderDrawer();
+      seekTimeline(0); renderTimeline(); renderDrawer();
     }
 
     function clipEffectiveSpeed(clip) {
@@ -384,9 +335,7 @@
     }
 
     function clipDuration(clip) {
-      if (clip.kind === "freeze" || clip.kind === "image") {
-        return Math.max(0.2, (clip.end - clip.start));
-      }
+      if (clip.kind === "freeze" || clip.kind === "image") return Math.max(0.2, clip.end - clip.start);
       return Math.max(0.15, (clip.end - clip.start) / clipEffectiveSpeed(clip));
     }
 
@@ -400,6 +349,15 @@
       return state.clips.find((c) => c.id === state.selectedClipId) || state.clips[0] || null;
     }
 
+    function getClipStartTl(clipId) {
+      let acc = 0;
+      for (let i = 0; i < state.clips.length; i += 1) {
+        if (state.clips[i].id === clipId) return acc;
+        acc += clipDuration(state.clips[i]);
+      }
+      return 0;
+    }
+
     function locateAt(tlSec) {
       let acc = 0;
       for (let i = 0; i < state.clips.length; i += 1) {
@@ -409,8 +367,9 @@
           const localTl = Math.max(0, Math.min(dur, tlSec - acc));
           const u = dur > 0 ? localTl / dur : 0;
           const instantSpeed = Math.max(0.25, Math.min(4, (c.speed || 1) * evalCurveAt(c.speedCurve, u)));
+          const offsetSrc = localTl * clipEffectiveSpeed(c);
           const srcTime = c.kind === "video"
-            ? Math.min(c.end, c.start + localTl * clipEffectiveSpeed(c))
+            ? (c.reversed ? Math.max(c.start, c.end - offsetSrc) : Math.min(c.end, c.start + offsetSrc))
             : c.start;
           return { clip: c, index: i, clipStartTl: acc, localTl, dur, u, instantSpeed, srcTime };
         }
@@ -419,18 +378,18 @@
       return null;
     }
 
-    /* Интерполяция ключевых кадров (keyframes) + анимаций входа/выхода */
+    /* Единая оценка трансформации клипа: ключевые кадры + анимации входа/выхода/комбо + стабилизация */
     function evalClipTransform(clip, localTl, dur) {
-      let x = 0, y = 0, scale = 1, rotate = clip.rotate90 || 0, opacity = 1;
+      let x = 0, y = 0, scale = 1, rotate = clip.rotate90 || 0, opacity = Number(clip.opacity ?? 1);
       const u = dur > 0 ? localTl / dur : 0;
 
       if (clip.keyframes && clip.keyframes.length) {
         const kfs = clip.keyframes.slice().sort((a, b) => a.t - b.t);
         if (u <= kfs[0].t) {
-          x = kfs[0].x; y = kfs[0].y; scale = kfs[0].scale; rotate += kfs[0].rotate; opacity = kfs[0].opacity;
+          x = kfs[0].x; y = kfs[0].y; scale = kfs[0].scale; rotate += kfs[0].rotate; opacity *= kfs[0].opacity;
         } else if (u >= kfs[kfs.length - 1].t) {
           const last = kfs[kfs.length - 1];
-          x = last.x; y = last.y; scale = last.scale; rotate += last.rotate; opacity = last.opacity;
+          x = last.x; y = last.y; scale = last.scale; rotate += last.rotate; opacity *= last.opacity;
         } else {
           for (let i = 0; i < kfs.length - 1; i += 1) {
             const a = kfs[i], b = kfs[i + 1];
@@ -440,28 +399,51 @@
               y = a.y + (b.y - a.y) * f;
               scale = a.scale + (b.scale - a.scale) * f;
               rotate += a.rotate + (b.rotate - a.rotate) * f;
-              opacity = a.opacity + (b.opacity - a.opacity) * f;
+              opacity *= (a.opacity + (b.opacity - a.opacity) * f);
               break;
             }
           }
         }
       }
 
-      const animWin = Math.min(0.6, dur * 0.35);
-      if (clip.animIn && clip.animIn !== "none" && localTl < animWin) {
-        const p = smoothstep(localTl / Math.max(0.05, animWin));
-        if (clip.animIn === "fade") opacity *= p;
-        else if (clip.animIn === "zoom_in") scale *= (0.72 + 0.28 * p);
-        else if (clip.animIn === "slide_up") y += (1 - p) * 28;
-        else if (clip.animIn === "slide_left") x += (1 - p) * 28;
+      if (core && core.evalObjectAnimation) {
+        const anim = core.evalObjectAnimation(clip, localTl, dur);
+        x += anim.dx;
+        y += anim.dy;
+        scale *= anim.scale;
+        rotate += anim.rotate;
+        opacity *= anim.opacity;
       }
-      if (clip.animOut && clip.animOut !== "none" && localTl > dur - animWin) {
-        const p = smoothstep((dur - localTl) / Math.max(0.05, animWin));
-        if (clip.animOut === "fade") opacity *= p;
-        else if (clip.animOut === "zoom_out") scale *= (0.75 + 0.25 * p);
-        else if (clip.animOut === "slide_down") y += (1 - p) * 28;
+
+      /* Стабилизация: адаптивный зум-кроп для компенсации дрожания */
+      if ((clip.stabilize || 0) > 0) {
+        const stab = Math.min(1, clip.stabilize / 100);
+        scale *= (1 + 0.18 * stab);
       }
-      return { x, y, scale, rotate, opacity };
+
+      return { x, y, scale, rotate, opacity: Math.max(0, Math.min(1, opacity)) };
+    }
+
+    /* Расчёт параметров любого из 11 переходов */
+    function evalTransition(clip, index, localTl, dur) {
+      const res = { tx: 0, scale: 1, rotate: 0, opacity: 1, blurPx: 0, clipPath: "", veilColor: "", veilOpacity: 0 };
+      const tr = clip.transition || "none";
+      if (tr === "none" || index <= 0) return res;
+      const trDur = Math.min(dur * 0.6, Math.max(0.15, Number(clip.transitionDur) || 0.6));
+      if (localTl >= trDur) return res;
+      const p = smoothstep(localTl / trDur);
+
+      if (tr === "dissolve") res.opacity = p;
+      else if (tr === "fade_black") { res.veilColor = "#000000"; res.veilOpacity = 1 - p; }
+      else if (tr === "fade_white") { res.veilColor = "#ffffff"; res.veilOpacity = 1 - p; }
+      else if (tr === "flash") { res.veilColor = "#ffffff"; res.veilOpacity = Math.sin(p * Math.PI); }
+      else if (tr === "slide_left") { res.tx = (1 - p) * 100; }
+      else if (tr === "slide_right") { res.tx = -(1 - p) * 100; }
+      else if (tr === "wipe_left") { res.clipPath = `inset(0 0 0 ${Math.round((1 - p) * 100)}%)`; }
+      else if (tr === "zoom") { res.scale = 1 + (1 - p) * 0.45; res.opacity = Math.min(1, p * 1.4); }
+      else if (tr === "blur") { res.blurPx = (1 - p) * 14; res.opacity = Math.min(1, 0.35 + p * 0.65); }
+      else if (tr === "spin") { res.rotate = (1 - p) * 90; res.scale = 0.65 + 0.35 * p; res.opacity = p; }
+      return res;
     }
 
     function resizeVideoBox() {
@@ -486,66 +468,62 @@
     function applyVisualsAt(tlSec) {
       const loc = locateAt(tlSec);
       if (!loc) return;
-      const { clip, localTl, dur } = loc;
+      const { clip, index, localTl, dur } = loc;
 
-      /* Фильтр и цветокоррекция */
       if (compareOriginal) {
         vid.style.filter = "none";
+        vid.style.transform = "none";
+        vid.style.clipPath = "none";
+        vid.style.opacity = "1";
         freezeImg.style.filter = "none";
-        fxLayer.innerHTML = "";
+        freezeImg.style.transform = "none";
+        freezeImg.style.clipPath = "none";
         fxLayer.style.background = "none";
+        fxLayer.style.boxShadow = "none";
+        transVeil.style.opacity = "0";
       } else {
         const eff = core.computeEffectiveColor(state.color, state.filterId, state.filterIntensity);
         let cssFilter = core.buildCssFilterFromColor(eff, state.effectId, state.effectStrength);
+        const tr = evalTransition(clip, index, localTl, dur);
+        if (tr.blurPx > 0.2) cssFilter += ` blur(${tr.blurPx.toFixed(1)}px)`;
 
-        /* Переход на границе клипа */
-        const tr = clip.transition || "none";
-        const trDur = Math.min(dur * 0.45, Number(clip.transitionDur) || 0.5);
-        transVeil.style.opacity = "0";
-        transVeil.style.background = "transparent";
-        let trTx = 0, trScale = 1, trOp = 1;
-        if (tr !== "none" && localTl < trDur && loc.index > 0) {
-          const p = smoothstep(localTl / Math.max(0.05, trDur));
-          if (tr === "dissolve") trOp = p;
-          else if (tr === "fade_black") { transVeil.style.background = "#000"; transVeil.style.opacity = String(1 - p); }
-          else if (tr === "fade_white") { transVeil.style.background = "#fff"; transVeil.style.opacity = String(1 - p); }
-          else if (tr === "slide_left") trTx = (1 - p) * 100;
-          else if (tr === "blur") cssFilter += ` blur(${((1 - p) * 10).toFixed(1)}px)`;
-          else if (tr === "zoom") trScale = 1 + (1 - p) * 0.35;
-        }
+        transVeil.style.background = tr.veilColor || "transparent";
+        transVeil.style.opacity = String(tr.veilOpacity);
 
         const tf = evalClipTransform(clip, localTl, dur);
         const flipX = clip.flipH ? -1 : 1;
-        const tStr = `translate(${(tf.x + trTx).toFixed(1)}%, ${tf.y.toFixed(1)}%) scale(${(tf.scale * trScale * flipX).toFixed(3)}, ${(tf.scale * trScale).toFixed(3)}) rotate(${tf.rotate.toFixed(1)}deg)`;
-        const finalOp = Math.max(0, Math.min(1, tf.opacity * trOp));
+        const totalTx = tf.x + tr.tx;
+        const totalScale = tf.scale * tr.scale;
+        const totalRot = tf.rotate + tr.rotate;
+        const tStr = `translate(${totalTx.toFixed(1)}%, ${tf.y.toFixed(1)}%) scale(${(totalScale * flipX).toFixed(3)}, ${totalScale.toFixed(3)}) rotate(${totalRot.toFixed(1)}deg)`;
+        const finalOp = state.trackMuted.video ? 0 : Math.max(0, Math.min(1, tf.opacity * tr.opacity));
 
         vid.style.filter = cssFilter;
         vid.style.transform = tStr;
-        vid.style.opacity = state.trackMuted.video ? "0" : String(finalOp);
+        vid.style.clipPath = tr.clipPath || "none";
+        vid.style.opacity = String(finalOp);
+
         freezeImg.style.filter = cssFilter;
         freezeImg.style.transform = tStr;
-        freezeImg.style.opacity = state.trackMuted.video ? "0" : String(finalOp);
+        freezeImg.style.clipPath = tr.clipPath || "none";
+        freezeImg.style.opacity = String(finalOp);
 
-        /* Виньетка и визуальные оверлеи эффектов */
         const vig = Math.max(0, Math.min(100, eff.vignette || 0)) / 100;
         const st = Math.max(0, Math.min(100, state.effectStrength || 55)) / 100;
         const layers = [];
         if (vig > 0.02) layers.push(`radial-gradient(circle, transparent 42%, rgba(0,0,0,${(vig * 0.85).toFixed(2)}) 100%)`);
+        if (state.effectId === "glow" && st > 0) layers.push(`radial-gradient(circle, rgba(255,255,255,${(0.22 * st).toFixed(2)}), transparent 68%)`);
         if (state.effectId === "light_leak" && st > 0) layers.push(`radial-gradient(circle at 14% 18%, rgba(255,168,76,${(0.55 * st).toFixed(2)}), rgba(255,76,138,${(0.22 * st).toFixed(2)}) 45%, transparent 72%)`);
-        if (state.effectId === "glitch" && st > 0) layers.push(`repeating-linear-gradient(0deg, rgba(255,0,90,${(0.14 * st).toFixed(2)}) 0px, transparent 3px, rgba(0,220,255,${(0.14 * st).toFixed(2)}) 6px)`);
-        if ((state.effectId === "noise" || state.effectId === "grain") && st > 0) layers.push(`repeating-radial-gradient(circle at 20% 30%, rgba(255,255,255,${(0.08 * st).toFixed(2)}) 0 1px, transparent 1px 3px)`);
+        if (state.effectId === "glitch" && st > 0) layers.push(`repeating-linear-gradient(0deg, rgba(255,0,90,${(0.16 * st).toFixed(2)}) 0px, transparent 3px, rgba(0,220,255,${(0.16 * st).toFixed(2)}) 6px)`);
+        if ((state.effectId === "noise" || state.effectId === "grain") && st > 0) layers.push(`repeating-radial-gradient(circle at 20% 30%, rgba(255,255,255,${(0.09 * st).toFixed(2)}) 0 1px, transparent 1px 3px)`);
         fxLayer.style.background = layers.join(", ") || "none";
-        if (state.effectId === "cinema_bars" && st > 0) {
-          const bh = Math.round(12 * st);
-          fxLayer.style.boxShadow = `inset 0 ${bh}px 0 #000, inset 0 -${bh}px 0 #000`;
-        } else {
-          fxLayer.style.boxShadow = "none";
-        }
+        fxLayer.style.boxShadow = (state.effectId === "cinema_bars" && st > 0)
+          ? `inset 0 ${Math.round(12 * st)}px 0 #000, inset 0 -${Math.round(12 * st)}px 0 #000`
+          : "none";
       }
 
-      /* Переключение видео vs замороженный кадр/фото */
       if (clip.kind === "freeze" || clip.kind === "image") {
-        freezeImg.src = clip.srcUrl;
+        if (freezeImg.src !== clip.srcUrl) freezeImg.src = clip.srcUrl;
         freezeImg.style.display = "block";
         vid.style.visibility = "hidden";
       } else {
@@ -555,78 +533,102 @@
           activeSrcUrl = clip.srcUrl;
           vid.src = clip.srcUrl;
         }
-        vid.muted = Boolean(clip.muted || state.trackMuted.video);
+        vid.muted = Boolean(clip.muted || state.trackMuted.video || clip.reversed);
         vid.volume = Math.max(0, Math.min(1, Number(clip.volume ?? 1)));
       }
     }
 
-    /* Отрисовка оверлеев (PIP, текст, стикеры, субтитры) с перетаскиванием пальцем */
     function renderOverlays() {
       ovlLayer.innerHTML = "";
       if (compareOriginal) return;
       const t = currentTl;
 
-      /* PIP слои */
+      /* PIP слои с анимацией и кнопкой удаления на рамке */
       if (!state.trackMuted.pip) {
         state.pips.forEach((p) => {
           if (p.visible === false || t < p.start || t > p.end) return;
+          const anim = core.evalObjectAnimation(p, t - p.start, Math.max(0.1, p.end - p.start));
           const el = document.createElement("div");
           el.className = `fpe-stage-pip ${state.selectedItem && state.selectedItem.id === p.id ? "is-selected" : ""}`;
-          el.style.left = `${(p.x * 100).toFixed(1)}%`;
-          el.style.top = `${(p.y * 100).toFixed(1)}%`;
+          el.style.left = `${((p.x + anim.dx / 100) * 100).toFixed(1)}%`;
+          el.style.top = `${((p.y + anim.dy / 100) * 100).toFixed(1)}%`;
           el.style.width = `${Math.round((p.scale || 0.34) * 100)}%`;
-          el.style.opacity = String(p.opacity ?? 1);
+          el.style.opacity = String((p.opacity ?? 1) * anim.opacity);
+          el.style.transform = `translate(-50%, -50%) scale(${anim.scale.toFixed(3)}) rotate(${((p.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
           el.innerHTML = p.kind === "video"
             ? `<video src="${p.srcUrl}" muted playsinline></video>`
             : `<img src="${p.srcUrl}" alt="" />`;
+          attachStageDeleteBtn(el, () => {
+            state.pips = state.pips.filter((x) => x.id !== p.id);
+            state.selectedItem = null;
+            pushHistory("Удаление PIP"); renderTimeline(); renderOverlays(); renderDrawer();
+          });
           bindDraggableOverlay(el, p, "pip");
           ovlLayer.appendChild(el);
         });
       }
 
-      /* Текст */
+      /* Текст с фоном, обводкой, тенью и реальной анимацией */
       if (!state.trackMuted.text) {
         state.texts.forEach((tx) => {
           if (tx.visible === false || t < tx.start || t > tx.end) return;
+          const anim = core.evalObjectAnimation(tx, t - tx.start, Math.max(0.1, tx.end - tx.start));
           const el = document.createElement("div");
           el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === tx.id ? "is-selected" : ""}`;
-          el.style.left = `${(tx.x * 100).toFixed(1)}%`;
-          el.style.top = `${(tx.y * 100).toFixed(1)}%`;
+          el.style.left = `${((tx.x + anim.dx / 100) * 100).toFixed(1)}%`;
+          el.style.top = `${((tx.y + anim.dy / 100) * 100).toFixed(1)}%`;
           el.style.fontFamily = tx.font || "sans-serif";
-          el.style.fontSize = `${Math.max(12, Math.round((tx.fontSize || 26) * 0.72))}px`;
+          el.style.fontSize = `${Math.max(12, Math.round((tx.fontSize || 28) * 0.72))}px`;
           el.style.fontWeight = "800";
           el.style.color = tx.color || "#ffffff";
           el.style.textAlign = tx.align || "center";
-          el.style.opacity = String(tx.opacity ?? 1);
-          el.style.transform = `translate(-50%, -50%) rotate(${tx.rotate || 0}deg)`;
-          if ((tx.strokeWidth || 0) > 0) {
-            el.style.webkitTextStroke = `${tx.strokeWidth}px ${tx.strokeColor || "#000"}`;
+          el.style.opacity = String((tx.opacity ?? 1) * anim.opacity);
+          el.style.transform = `translate(-50%, -50%) scale(${anim.scale.toFixed(3)}) rotate(${((tx.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
+          if ((tx.bgOpacity || 0) > 0) {
+            el.style.background = hexToRgba(tx.bgColor || "#000000", tx.bgOpacity);
+            el.style.padding = "5px 10px";
           }
+          if ((tx.strokeWidth || 0) > 0) el.style.webkitTextStroke = `${tx.strokeWidth}px ${tx.strokeColor || "#000"}`;
           if (tx.shadow) el.style.textShadow = "0 2px 8px rgba(0,0,0,0.85)";
-          el.textContent = tx.text || "";
+          const span = document.createElement("span");
+          span.textContent = tx.text || "";
+          el.appendChild(span);
+          attachStageDeleteBtn(el, () => {
+            state.texts = state.texts.filter((x) => x.id !== tx.id);
+            state.selectedItem = null;
+            pushHistory("Удаление текста"); renderTimeline(); renderOverlays(); renderDrawer();
+          });
           bindDraggableOverlay(el, tx, "text");
           ovlLayer.appendChild(el);
         });
       }
 
-      /* Стикеры */
+      /* Стикеры с анимацией */
       if (!state.trackMuted.sticker) {
         state.stickers.forEach((st) => {
           if (st.visible === false || t < st.start || t > st.end) return;
+          const anim = core.evalObjectAnimation(st, t - st.start, Math.max(0.1, st.end - st.start));
           const el = document.createElement("div");
           el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === st.id ? "is-selected" : ""}`;
-          el.style.left = `${(st.x * 100).toFixed(1)}%`;
-          el.style.top = `${(st.y * 100).toFixed(1)}%`;
+          el.style.left = `${((st.x + anim.dx / 100) * 100).toFixed(1)}%`;
+          el.style.top = `${((st.y + anim.dy / 100) * 100).toFixed(1)}%`;
           el.style.fontSize = `${Math.max(20, Math.round((st.size || 48) * 0.85))}px`;
-          el.style.opacity = String(st.opacity ?? 1);
-          el.style.transform = `translate(-50%, -50%) rotate(${st.rotate || 0}deg)`;
-          el.textContent = st.emoji || "✨";
+          el.style.opacity = String((st.opacity ?? 1) * anim.opacity);
+          el.style.transform = `translate(-50%, -50%) scale(${anim.scale.toFixed(3)}) rotate(${((st.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
+          const span = document.createElement("span");
+          span.textContent = st.emoji || "✨";
+          el.appendChild(span);
+          attachStageDeleteBtn(el, () => {
+            state.stickers = state.stickers.filter((x) => x.id !== st.id);
+            state.selectedItem = null;
+            pushHistory("Удаление стикера"); renderTimeline(); renderOverlays(); renderDrawer();
+          });
           bindDraggableOverlay(el, st, "sticker");
           ovlLayer.appendChild(el);
         });
       }
 
-      /* Субтитры: строго t >= s.start && t < s.end (никакого раннего появления) */
+      /* Субтитры: строго t >= s.start && t < s.end */
       if (!state.trackMuted.sub) {
         const activeSub = state.subtitles.find((s) => t >= s.start && t < s.end);
         if (activeSub) {
@@ -638,10 +640,21 @@
       }
     }
 
+    function attachStageDeleteBtn(parentEl, onDel) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fpe-stage-item-del";
+      btn.innerHTML = ic("x", 12);
+      btn.title = "Удалить";
+      btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => { e.stopPropagation(); onDel(); });
+      parentEl.appendChild(btn);
+    }
+
     function bindDraggableOverlay(el, item, type) {
-      let ptrId = null;
-      let startX = 0, startY = 0, origX = 0, origY = 0;
+      let ptrId = null, startX = 0, startY = 0, origX = 0, origY = 0;
       el.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".fpe-stage-item-del")) return;
         e.stopPropagation();
         state.selectedItem = { type, id: item.id };
         if (item.locked) { mount.showToast("Слой заблокирован"); return; }
@@ -662,23 +675,19 @@
         if (e.pointerId !== ptrId) return;
         ptrId = null;
         pushHistory("Позиция слоя");
-        renderDrawer();
+        renderOverlays(); renderDrawer();
       };
       el.addEventListener("pointerup", finish);
       el.addEventListener("pointercancel", finish);
     }
 
-    /* Синхронизация Web Audio для аудиодорожек (громкость, fade-in/out, панорама L/R) */
+    /* Web Audio синхронизация */
     function ensureAudioNode(tr) {
       let rt = audioRuntime.get(tr.id);
       if (rt && rt.srcUrl === tr.srcUrl) return rt;
-      if (rt) {
-        try { rt.el.pause(); rt.ctx && rt.ctx.close(); } catch (_) {}
-      }
+      if (rt) { try { rt.el.pause(); rt.ctx && rt.ctx.close(); } catch (_) {} }
       const el = document.createElement("audio");
-      el.src = tr.srcUrl;
-      el.preload = "auto";
-      el.crossOrigin = "anonymous";
+      el.src = tr.srcUrl; el.preload = "auto"; el.crossOrigin = "anonymous";
       rt = { el, srcUrl: tr.srcUrl, ctx: null, gain: null, panner: null };
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -701,21 +710,15 @@
         const rt = ensureAudioNode(tr);
         const dur = Math.max(0.1, tr.trimEnd - tr.trimStart);
         const inRange = !tr.muted && !state.trackMuted.audio && tlSec >= tr.offset && tlSec < tr.offset + dur;
-        if (!inRange || !isPlayingNow) {
-          if (!rt.el.paused) rt.el.pause();
-          return;
-        }
+        if (!inRange || !isPlayingNow) { if (!rt.el.paused) rt.el.pause(); return; }
         const local = tlSec - tr.offset;
         const targetTime = tr.trimStart + local;
-        if (Math.abs(rt.el.currentTime - targetTime) > 0.22) {
-          try { rt.el.currentTime = targetTime; } catch (_) {}
-        }
+        if (Math.abs(rt.el.currentTime - targetTime) > 0.22) { try { rt.el.currentTime = targetTime; } catch (_) {} }
         let vol = Math.max(0, Math.min(1, Number(tr.volume ?? 0.8)));
         if (tr.fadeIn > 0 && local < tr.fadeIn) vol *= (local / tr.fadeIn);
         if (tr.fadeOut > 0 && local > dur - tr.fadeOut) vol *= Math.max(0, (dur - local) / tr.fadeOut);
         if (rt.ctx && rt.ctx.state === "suspended") rt.ctx.resume().catch(() => {});
-        if (rt.gain) rt.gain.gain.value = vol;
-        else rt.el.volume = vol;
+        if (rt.gain) rt.gain.gain.value = vol; else rt.el.volume = vol;
         if (rt.panner) rt.panner.pan.value = Math.max(-1, Math.min(1, Number(tr.pan) || 0));
         if (rt.el.paused) rt.el.play().catch(() => {});
       });
@@ -723,6 +726,7 @@
 
     function stopPlayback() {
       playing = false;
+      previewStopAt = null;
       cancelAnimationFrame(rafId);
       try { vid.pause(); } catch (_) {}
       syncAudioTracks(currentTl, false);
@@ -734,29 +738,34 @@
       currentTl = Math.max(0, Math.min(tot, Number(tlSec) || 0));
       const loc = locateAt(currentTl);
       if (loc && loc.clip.kind === "video") {
-        if (activeSrcUrl !== loc.clip.srcUrl) {
-          activeSrcUrl = loc.clip.srcUrl;
-          vid.src = loc.clip.srcUrl;
-        }
-        if (Math.abs(vid.currentTime - loc.srcTime) > 0.04) {
-          try { vid.currentTime = loc.srcTime; } catch (_) {}
-        }
+        if (activeSrcUrl !== loc.clip.srcUrl) { activeSrcUrl = loc.clip.srcUrl; vid.src = loc.clip.srcUrl; }
+        if (Math.abs(vid.currentTime - loc.srcTime) > 0.04) { try { vid.currentTime = loc.srcTime; } catch (_) {} }
       }
       applyVisualsAt(currentTl);
       renderOverlays();
       updatePlayheadDOM();
     }
 
-    function startPlayback() {
-      if (playing) { stopPlayback(); return; }
+    function playPreviewSnippet(startSec, durationSec) {
+      stopPlayback();
+      seekTimeline(startSec);
+      previewStopAt = Math.min(totalDuration(), startSec + durationSec);
+      startPlayback(true);
+    }
+
+    function startPlayback(isSnippet) {
+      if (playing && !isSnippet) { stopPlayback(); return; }
       const tot = totalDuration();
-      if (currentTl >= tot - 0.05) currentTl = 0;
+      if (!isSnippet) {
+        previewStopAt = null;
+        if (currentTl >= tot - 0.05) currentTl = 0;
+      }
       playing = true;
       lastFrameTs = performance.now();
       updatePlayUI();
 
       const loc = locateAt(currentTl);
-      if (loc && loc.clip.kind === "video") {
+      if (loc && loc.clip.kind === "video" && !loc.clip.reversed) {
         try {
           vid.currentTime = loc.srcTime;
           vid.playbackRate = loc.instantSpeed;
@@ -769,9 +778,9 @@
         const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameTs) / 1000));
         lastFrameTs = now;
         currentTl += dt;
-        const total = totalDuration();
-        if (currentTl >= total) {
-          currentTl = total;
+        const limit = previewStopAt !== null ? previewStopAt : totalDuration();
+        if (currentTl >= limit) {
+          currentTl = limit;
           stopPlayback();
           applyVisualsAt(currentTl);
           renderOverlays();
@@ -781,17 +790,15 @@
         const cur = locateAt(currentTl);
         if (cur) {
           if (cur.clip.kind === "video") {
-            if (activeSrcUrl !== cur.clip.srcUrl) {
-              activeSrcUrl = cur.clip.srcUrl;
-              vid.src = cur.clip.srcUrl;
+            if (activeSrcUrl !== cur.clip.srcUrl) { activeSrcUrl = cur.clip.srcUrl; vid.src = cur.clip.srcUrl; }
+            if (cur.clip.reversed) {
+              if (!vid.paused) vid.pause();
+              if (Math.abs(vid.currentTime - cur.srcTime) > 0.05) { try { vid.currentTime = cur.srcTime; } catch (_) {} }
+            } else {
+              if (Math.abs(vid.playbackRate - cur.instantSpeed) > 0.05) { try { vid.playbackRate = cur.instantSpeed; } catch (_) {} }
+              if (Math.abs(vid.currentTime - cur.srcTime) > 0.25) { try { vid.currentTime = cur.srcTime; } catch (_) {} }
+              if (vid.paused) vid.play().catch(() => {});
             }
-            if (Math.abs(vid.playbackRate - cur.instantSpeed) > 0.05) {
-              try { vid.playbackRate = cur.instantSpeed; } catch (_) {}
-            }
-            if (Math.abs(vid.currentTime - cur.srcTime) > 0.25) {
-              try { vid.currentTime = cur.srcTime; } catch (_) {}
-            }
-            if (vid.paused) vid.play().catch(() => {});
           } else {
             if (!vid.paused) vid.pause();
           }
@@ -805,14 +812,11 @@
       rafId = requestAnimationFrame(tick);
     }
 
-    /* Таймлайн DOM и ленивые миниатюры */
-    let tlPlayBtn = null;
-    let tlTimeEl = null;
-    let tlPlayheadEl = null;
-    let tlScrollEl = null;
+    /* Таймлайн */
+    let tlPlayBtn = null, tlTimeEl = null, tlPlayheadEl = null, tlScrollEl = null;
 
     function updatePlayUI() {
-      if (tlPlayBtn) tlPlayBtn.textContent = playing ? "⏸" : "▶";
+      if (tlPlayBtn) tlPlayBtn.innerHTML = ic(playing ? "pause" : "play", 16);
     }
 
     function updatePlayheadDOM(autoScroll) {
@@ -832,50 +836,32 @@
     async function lazyGenerateClipThumb(clip, containerEl) {
       if (!clip || clip.kind !== "video") return;
       const key = `${clip.srcUrl}|${clip.start.toFixed(1)}`;
-      if (thumbCache.has(key)) {
-        containerEl.innerHTML = `<img src="${thumbCache.get(key)}" alt="" />`;
-        return;
-      }
+      if (thumbCache.has(key)) { containerEl.innerHTML = `<img src="${thumbCache.get(key)}" alt="" />`; return; }
       if (thumbQueueBusy) return;
       thumbQueueBusy = true;
       try {
         const tv = document.createElement("video");
         tv.muted = true; tv.playsInline = true; tv.crossOrigin = "anonymous"; tv.preload = "auto";
         tv.src = clip.srcUrl;
-        await new Promise((res) => {
-          const tm = setTimeout(res, 1200);
-          tv.onloadeddata = () => { clearTimeout(tm); res(); };
-          tv.onerror = () => { clearTimeout(tm); res(); };
-        });
+        await new Promise((res) => { const tm = setTimeout(res, 1100); tv.onloadeddata = () => { clearTimeout(tm); res(); }; tv.onerror = () => { clearTimeout(tm); res(); }; });
         try { tv.currentTime = Math.min(clip.srcDur - 0.05, clip.start + 0.1); } catch (_) {}
-        await new Promise((res) => {
-          const tm = setTimeout(res, 600);
-          tv.onseeked = () => { clearTimeout(tm); res(); };
-        });
+        await new Promise((res) => { const tm = setTimeout(res, 500); tv.onseeked = () => { clearTimeout(tm); res(); }; });
         if (tv.videoWidth > 0) {
-          const c = document.createElement("canvas");
-          c.width = 96; c.height = 54;
+          const c = document.createElement("canvas"); c.width = 96; c.height = 54;
           c.getContext("2d").drawImage(tv, 0, 0, 96, 54);
           const url = c.toDataURL("image/jpeg", 0.55);
           thumbCache.set(key, url);
           if (containerEl.isConnected) containerEl.innerHTML = `<img src="${url}" alt="" />`;
         }
         tv.src = "";
-      } catch (_) {
-      } finally {
-        thumbQueueBusy = false;
-      }
+      } catch (_) {} finally { thumbQueueBusy = false; }
     }
 
-    function snapTime(val, excludeId) {
+    function snapTime(val) {
       if (!state.magneticSnap) return Math.max(0, val);
       const targets = [0, currentTl];
       let acc = 0;
-      state.clips.forEach((c) => {
-        targets.push(acc);
-        acc += clipDuration(c);
-        targets.push(acc);
-      });
+      state.clips.forEach((c) => { targets.push(acc); acc += clipDuration(c); targets.push(acc); });
       const thresh = 10 / state.zoomPxPerSec;
       for (let i = 0; i < targets.length; i += 1) {
         if (Math.abs(val - targets[i]) < thresh) return Math.max(0, targets[i]);
@@ -884,8 +870,7 @@
     }
 
     function drawWaveformCanvas(cv, peaks) {
-      const w = cv.width = 120;
-      const h = cv.height = 30;
+      const w = cv.width = 120, h = cv.height = 30;
       const g = cv.getContext("2d");
       g.clearRect(0, 0, w, h);
       g.fillStyle = "rgba(110, 231, 183, 0.85)";
@@ -907,14 +892,14 @@
         <div class="fpe-timeline-wrap">
           <div class="fpe-tl-transport">
             <div class="fpe-tl-transport-group">
-              <button id="fpeTlPlay" class="fpe-play-btn" type="button" title="Воспроизвести/пауза">${playing ? "⏸" : "▶"}</button>
+              <button id="fpeTlPlay" class="fpe-play-btn" type="button" title="Воспроизвести/пауза">${ic(playing ? "pause" : "play", 16)}</button>
               <div id="fpeTlTime" class="fpe-timecode">${fmtTimecode(currentTl)} <span>/ ${fmtTimecode(tot)}</span></div>
             </div>
             <div class="fpe-tl-transport-group">
-              <button id="fpeTlQuickSplit" class="fpe-icon-btn" type="button" title="Разделить в точке курсора">✂</button>
-              <button id="fpeTlSnapBtn" class="fpe-icon-btn ${state.magneticSnap ? "is-active" : ""}" type="button" title="Магнитное примагничивание">🧲</button>
-              <button id="fpeTlZoomOut" class="fpe-icon-btn" type="button" title="Отдалить таймлайн">−</button>
-              <button id="fpeTlZoomIn" class="fpe-icon-btn" type="button" title="Приблизить таймлайн">+</button>
+              <button id="fpeTlQuickSplit" class="fpe-icon-btn" type="button" title="Разделить в точке курсора">${ic("scissors", 16)}</button>
+              <button id="fpeTlSnapBtn" class="fpe-icon-btn ${state.magneticSnap ? "is-active" : ""}" type="button" title="Магнитное примагничивание">${ic("magnet", 16)}</button>
+              <button id="fpeTlZoomOut" class="fpe-icon-btn" type="button" title="Отдалить таймлайн">${ic("minus", 16)}</button>
+              <button id="fpeTlZoomIn" class="fpe-icon-btn" type="button" title="Приблизить таймлайн">${ic("plus", 16)}</button>
             </div>
           </div>
           <div class="fpe-tl-body">
@@ -938,22 +923,40 @@
       const rulerEl = mount.timelineMount.querySelector("#fpeTlRuler");
       const tracksEl = mount.timelineMount.querySelector("#fpeTlTracks");
 
-      tlPlayBtn.addEventListener("click", startPlayback);
+      tlPlayBtn.addEventListener("click", () => startPlayback(false));
       mount.timelineMount.querySelector("#fpeTlQuickSplit").addEventListener("click", splitAtPlayhead);
-      mount.timelineMount.querySelector("#fpeTlSnapBtn").addEventListener("click", () => {
-        state.magneticSnap = !state.magneticSnap;
-        renderTimeline();
-      });
-      mount.timelineMount.querySelector("#fpeTlZoomOut").addEventListener("click", () => {
-        state.zoomPxPerSec = Math.max(24, Math.round(state.zoomPxPerSec * 0.78));
-        renderTimeline();
-      });
-      mount.timelineMount.querySelector("#fpeTlZoomIn").addEventListener("click", () => {
-        state.zoomPxPerSec = Math.min(160, Math.round(state.zoomPxPerSec * 1.28));
-        renderTimeline();
-      });
+      mount.timelineMount.querySelector("#fpeTlSnapBtn").addEventListener("click", () => { state.magneticSnap = !state.magneticSnap; renderTimeline(); });
+      mount.timelineMount.querySelector("#fpeTlZoomOut").addEventListener("click", () => { state.zoomPxPerSec = Math.max(24, Math.round(state.zoomPxPerSec * 0.78)); renderTimeline(); });
+      mount.timelineMount.querySelector("#fpeTlZoomIn").addEventListener("click", () => { state.zoomPxPerSec = Math.min(160, Math.round(state.zoomPxPerSec * 1.28)); renderTimeline(); });
 
-      /* Линейка времени и перетаскивание плейхеда */
+      /* Жест масштабирования таймлайна двумя пальцами (pinch-to-zoom) */
+      const tlPtrs = new Map();
+      let tlPinchStartDist = 0, tlPinchStartZoom = state.zoomPxPerSec;
+      tlScrollEl.addEventListener("pointerdown", (e) => {
+        tlPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (tlPtrs.size === 2) {
+          const pts = Array.from(tlPtrs.values());
+          tlPinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          tlPinchStartZoom = state.zoomPxPerSec;
+        }
+      });
+      tlScrollEl.addEventListener("pointermove", (e) => {
+        if (!tlPtrs.has(e.pointerId)) return;
+        tlPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (tlPtrs.size === 2 && tlPinchStartDist > 0) {
+          const pts = Array.from(tlPtrs.values());
+          const d = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+          const nextZ = Math.max(24, Math.min(160, Math.round(tlPinchStartZoom * (d / tlPinchStartDist))));
+          if (Math.abs(nextZ - state.zoomPxPerSec) >= 4) {
+            state.zoomPxPerSec = nextZ;
+            renderTimeline();
+          }
+        }
+      });
+      const tlEndPtr = (e) => { tlPtrs.delete(e.pointerId); if (tlPtrs.size < 2) tlPinchStartDist = 0; };
+      tlScrollEl.addEventListener("pointerup", tlEndPtr);
+      tlScrollEl.addEventListener("pointercancel", tlEndPtr);
+
       const stepSec = pxPerSec >= 80 ? 1 : (pxPerSec >= 40 ? 2 : 5);
       for (let s = 0; s <= Math.ceil(tot) + 1; s += stepSec) {
         const tk = document.createElement("div");
@@ -966,40 +969,31 @@
       let scrubbing = false;
       const seekFromEvent = (e) => {
         const rect = rulerEl.getBoundingClientRect();
-        const x = Math.max(0, e.clientX - rect.left);
-        seekTimeline(x / pxPerSec);
+        seekTimeline(Math.max(0, e.clientX - rect.left) / pxPerSec);
       };
-      rulerEl.addEventListener("pointerdown", (e) => {
-        scrubbing = true;
-        stopPlayback();
-        try { rulerEl.setPointerCapture(e.pointerId); } catch (_) {}
-        seekFromEvent(e);
-      });
+      rulerEl.addEventListener("pointerdown", (e) => { scrubbing = true; stopPlayback(); try { rulerEl.setPointerCapture(e.pointerId); } catch (_) {} seekFromEvent(e); });
       rulerEl.addEventListener("pointermove", (e) => { if (scrubbing) seekFromEvent(e); });
       rulerEl.addEventListener("pointerup", () => { scrubbing = false; });
       rulerEl.addEventListener("pointercancel", () => { scrubbing = false; });
 
-      /* Строки дорожек */
       const trackDefs = [
-        { key: "video", icon: "🎬", title: "Основное видео" },
-        { key: "pip", icon: "▣", title: "Наложение (PIP)" },
-        { key: "text", icon: "T", title: "Текст" },
-        { key: "sticker", icon: "✨", title: "Стикеры" },
-        { key: "sub", icon: "CC", title: "Субтитры" },
-        { key: "audio", icon: "🎵", title: "Аудио" },
+        { key: "video", icon: "film", title: "Основное видео" },
+        { key: "pip", icon: "image-plus", title: "Наложение (PIP)" },
+        { key: "text", icon: "type", title: "Текст" },
+        { key: "sticker", icon: "smile", title: "Стикеры" },
+        { key: "sub", icon: "captions", title: "Субтитры" },
+        { key: "audio", icon: "music", title: "Аудио" },
       ];
 
       trackDefs.forEach((td) => {
         const lb = document.createElement("div");
         lb.className = `fpe-tl-label-row ${state.trackMuted[td.key] ? "is-muted" : ""}`;
-        lb.textContent = td.icon;
+        lb.innerHTML = ic(td.icon, 15);
         lb.title = `${td.title} (нажмите чтобы скрыть/отключить)`;
         lb.addEventListener("click", () => {
           state.trackMuted[td.key] = !state.trackMuted[td.key];
           pushHistory(`Дорожка: ${td.title}`);
-          applyVisualsAt(currentTl);
-          renderOverlays();
-          renderTimeline();
+          applyVisualsAt(currentTl); renderOverlays(); renderTimeline();
         });
         labelsEl.appendChild(lb);
 
@@ -1019,25 +1013,17 @@
 
             const thumbs = document.createElement("div");
             thumbs.className = "fpe-tl-clip-thumbs";
-            if (c.kind === "freeze" || c.kind === "image") {
-              thumbs.innerHTML = `<img src="${c.srcUrl}" alt="" />`;
-            } else {
-              lazyGenerateClipThumb(c, thumbs);
-            }
+            if (c.kind === "freeze" || c.kind === "image") thumbs.innerHTML = `<img src="${c.srcUrl}" alt="" />`;
+            else lazyGenerateClipThumb(c, thumbs);
+
             const meta = document.createElement("div");
             meta.className = "fpe-tl-clip-meta";
-            meta.textContent = `${c.label || `Клип ${idx + 1}`} · ${dur.toFixed(1)}s${c.speed !== 1 ? ` · ${c.speed}×` : ""}`;
+            meta.textContent = `${c.label || `Клип ${idx + 1}`} · ${dur.toFixed(1)}s${c.reversed ? " · REV" : ""}${c.speed !== 1 ? ` · ${c.speed}×` : ""}`;
 
-            const hL = document.createElement("div");
-            hL.className = "fpe-tl-trim-handle left";
-            hL.textContent = "‹";
-            const hR = document.createElement("div");
-            hR.className = "fpe-tl-trim-handle right";
-            hR.textContent = "›";
-
+            const hL = document.createElement("div"); hL.className = "fpe-tl-trim-handle left"; hL.innerHTML = ic("chevron-left", 10);
+            const hR = document.createElement("div"); hR.className = "fpe-tl-trim-handle right"; hR.innerHTML = ic("chevron-right", 10);
             el.append(thumbs, meta, hL, hR);
 
-            /* Ключевые кадры клипа на таймлайне */
             (c.keyframes || []).forEach((kf) => {
               const dot = document.createElement("div");
               dot.className = "fpe-tl-kf-dot";
@@ -1048,30 +1034,29 @@
             el.addEventListener("click", (ev) => {
               ev.stopPropagation();
               state.selectedClipId = c.id;
-              renderTimeline();
-              renderDrawer();
+              state.selectedItem = null;
+              renderTimeline(); renderDrawer();
             });
 
-            /* Реальная обрезка начала/конца клипа за ручки */
             bindClipTrim(hL, c, "left", pxPerSec);
             bindClipTrim(hR, c, "right", pxPerSec);
             row.appendChild(el);
 
-            /* Индикатор перехода между клипами */
             if (idx > 0) {
               const tBtn = document.createElement("button");
               tBtn.type = "button";
-              tBtn.className = `fpe-tl-trans-dot ${c.transition && c.transition !== "none" ? "has-trans" : ""}`;
+              const hasTr = c.transition && c.transition !== "none";
+              tBtn.className = `fpe-tl-trans-dot ${hasTr ? "has-trans" : ""}`;
               tBtn.style.left = `${left}px`;
-              tBtn.textContent = "⇄";
+              tBtn.innerHTML = hasTr ? `${ic("transition", 11)}<span>${Number(c.transitionDur || 0.6).toFixed(1)}s</span>` : ic("transition", 11);
               tBtn.title = "Переход между клипами";
               tBtn.addEventListener("click", (ev) => {
                 ev.stopPropagation();
                 state.selectedClipId = c.id;
+                state.selectedItem = null;
                 activeCat = "transitions";
-                renderDock();
-                renderDrawer();
-                renderTimeline();
+                seekTimeline(Math.max(0, acc - 0.15));
+                renderDock(); renderDrawer(); renderTimeline();
               });
               row.appendChild(tBtn);
             }
@@ -1082,14 +1067,15 @@
         } else if (td.key === "text") {
           state.texts.forEach((tx) => row.appendChild(makeRangeBlock(tx, "text", "type-text", tx.text || "Текст", pxPerSec)));
         } else if (td.key === "sticker") {
-          state.stickers.forEach((st) => row.appendChild(makeRangeBlock(st, "sticker", "type-sticker", st.emoji || "✨", pxPerSec)));
+          state.stickers.forEach((st) => row.appendChild(makeRangeBlock(st, "sticker", "type-sticker", st.emoji || "Стикер", pxPerSec)));
         } else if (td.key === "sub") {
           state.subtitles.forEach((sb) => row.appendChild(makeRangeBlock(sb, "sub", "type-sub", sb.text || "Субтитр", pxPerSec)));
         } else if (td.key === "audio") {
           state.audioTracks.forEach((tr) => {
             const dur = Math.max(0.2, tr.trimEnd - tr.trimStart);
+            const isSel = state.selectedItem && state.selectedItem.id === tr.id;
             const el = document.createElement("div");
-            el.className = `fpe-tl-clip type-audio ${state.selectedItem && state.selectedItem.id === tr.id ? "is-active" : ""}`;
+            el.className = `fpe-tl-clip type-audio ${isSel ? "is-active" : ""}`;
             el.style.left = `${Math.round(tr.offset * pxPerSec)}px`;
             el.style.width = `${Math.max(26, Math.round(dur * pxPerSec))}px`;
             const cv = document.createElement("canvas");
@@ -1097,16 +1083,15 @@
             drawWaveformCanvas(cv, tr.peaks);
             const meta = document.createElement("div");
             meta.className = "fpe-tl-clip-meta";
-            meta.textContent = `${tr.muted ? "🔇 " : ""}${tr.name}`;
+            meta.textContent = `${tr.muted ? "[выкл] " : ""}${tr.name}`;
             el.append(cv, meta);
             el.addEventListener("click", (ev) => {
               ev.stopPropagation();
               state.selectedItem = { type: "audio", id: tr.id };
               activeCat = "audio";
-              renderDock();
-              renderDrawer();
-              renderTimeline();
+              renderDock(); renderDrawer(); renderTimeline();
             });
+            if (isSel) bindHorizontalTimelineDrag(el, tr, "offset", pxPerSec);
             row.appendChild(el);
           });
         }
@@ -1116,35 +1101,59 @@
       tlScrollEl.scrollLeft = prevScroll;
     }
 
+    function bindHorizontalTimelineDrag(el, item, mode, pxPerSec) {
+      let ptrId = null, startX = 0, origStart = 0, origDur = 0, moved = false;
+      el.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".fpe-tl-trim-handle")) return;
+        ptrId = e.pointerId;
+        startX = e.clientX;
+        moved = false;
+        if (mode === "offset") { origStart = item.offset; }
+        else { origStart = item.start; origDur = item.end - item.start; }
+        try { el.setPointerCapture(ptrId); } catch (_) {}
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== ptrId) return;
+        const dx = e.clientX - startX;
+        if (Math.abs(dx) < 5 && !moved) return;
+        moved = true;
+        const nextStart = snapTime(Math.max(0, origStart + dx / pxPerSec));
+        if (mode === "offset") {
+          item.offset = nextStart;
+          el.style.left = `${Math.round(item.offset * pxPerSec)}px`;
+        } else {
+          item.start = nextStart;
+          item.end = nextStart + origDur;
+          el.style.left = `${Math.round(item.start * pxPerSec)}px`;
+          renderOverlays();
+        }
+      });
+      const end = (e) => {
+        if (e.pointerId !== ptrId) return;
+        ptrId = null;
+        if (moved) { pushHistory("Перемещение на таймлайне"); renderTimeline(); renderDrawer(); }
+      };
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+    }
+
     function bindClipTrim(handle, clip, side, pxPerSec) {
       let ptrId = null, startX = 0, origStart = 0, origEnd = 0;
       handle.addEventListener("pointerdown", (e) => {
-        e.stopPropagation();
-        stopPlayback();
-        ptrId = e.pointerId;
-        startX = e.clientX;
-        origStart = clip.start;
-        origEnd = clip.end;
+        e.stopPropagation(); stopPlayback();
+        ptrId = e.pointerId; startX = e.clientX; origStart = clip.start; origEnd = clip.end;
         try { handle.setPointerCapture(ptrId); } catch (_) {}
       });
       handle.addEventListener("pointermove", (e) => {
         if (e.pointerId !== ptrId) return;
         const dSec = ((e.clientX - startX) / pxPerSec) * clipEffectiveSpeed(clip);
-        if (side === "left") {
-          clip.start = Math.max(0, Math.min(origEnd - 0.25, origStart + dSec));
-        } else {
-          const maxEnd = clip.kind === "video" ? clip.srcDur : 30;
-          clip.end = Math.max(origStart + 0.25, Math.min(maxEnd, origEnd + dSec));
-        }
-        applyVisualsAt(currentTl);
-        updatePlayheadDOM();
+        if (side === "left") clip.start = Math.max(0, Math.min(origEnd - 0.25, origStart + dSec));
+        else clip.end = Math.max(origStart + 0.25, Math.min(clip.kind === "video" ? clip.srcDur : 30, origEnd + dSec));
+        applyVisualsAt(currentTl); updatePlayheadDOM();
       });
       const finish = (e) => {
         if (e.pointerId !== ptrId) return;
-        ptrId = null;
-        pushHistory("Обрезка клипа");
-        renderTimeline();
-        renderDrawer();
+        ptrId = null; pushHistory("Обрезка клипа"); renderTimeline(); renderDrawer();
       };
       handle.addEventListener("pointerup", finish);
       handle.addEventListener("pointercancel", finish);
@@ -1160,15 +1169,16 @@
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         state.selectedItem = { type, id: item.id };
-        activeCat = type === "sub" ? "subs" : (type === "pip" ? "crop" : (type === "sticker" ? "stickers" : "text"));
-        renderDock();
-        renderDrawer();
-        renderTimeline();
+        if (activeCat !== "anim") {
+          activeCat = type === "sub" ? "subs" : (type === "pip" ? "crop" : (type === "sticker" ? "stickers" : "text"));
+        }
+        renderDock(); renderDrawer(); renderTimeline();
       });
+      if (isSel) bindHorizontalTimelineDrag(el, item, "range", pxPerSec);
       return el;
     }
 
-    /* Основные операции монтажа */
+    /* Операции монтажа */
     function splitAtPlayhead() {
       stopPlayback();
       const loc = locateAt(currentTl);
@@ -1178,108 +1188,61 @@
         mount.showToast("Сдвиньте курсор внутрь клипа для разделения");
         return;
       }
-      const left = clone(clip);
-      const right = clone(clip);
+      const left = clone(clip), right = clone(clip);
       right.id = uid("clip");
       right.label = `${clip.label || "Клип"} (2)`;
       right.transition = "none";
-      if (clip.kind === "video") {
-        left.end = srcTime;
-        right.start = srcTime;
-      } else {
-        left.end = left.start + localTl;
-        right.start = 0;
-        right.end = dur - localTl;
-      }
+      if (clip.kind === "video") { left.end = srcTime; right.start = srcTime; }
+      else { left.end = left.start + localTl; right.start = 0; right.end = dur - localTl; }
       state.clips.splice(index, 1, left, right);
       state.selectedClipId = right.id;
       pushHistory("Разделение клипа");
-      renderTimeline();
-      renderDrawer();
+      renderTimeline(); renderDrawer();
     }
 
     function freezeFrameAtPlayhead() {
       stopPlayback();
       const loc = locateAt(currentTl);
-      if (!loc || !vid.videoWidth) {
-        mount.showToast("Дождитесь загрузки кадра видео");
-        return;
-      }
+      if (!loc || !vid.videoWidth) { mount.showToast("Дождитесь загрузки кадра видео"); return; }
       const c = document.createElement("canvas");
       c.width = Math.min(1280, vid.videoWidth);
       c.height = Math.round(c.width * (vid.videoHeight / vid.videoWidth));
       c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height);
-      const dataUrl = c.toDataURL("image/jpeg", 0.9);
       const freezeClip = {
-        id: uid("frz"),
-        kind: "freeze",
-        label: "Стоп-кадр",
-        srcUrl: dataUrl,
-        start: 0,
-        end: 2.0,
-        srcDur: 2.0,
-        speed: 1,
-        speedCurveId: "linear",
-        speedCurve: [1, 1, 1, 1, 1],
-        volume: 0,
-        muted: true,
-        transition: "none",
-        transitionDur: 0.4,
-        animIn: "none",
-        animOut: "none",
-        rotate90: loc.clip.rotate90 || 0,
-        flipH: loc.clip.flipH || false,
-        keyframes: [],
+        id: uid("frz"), kind: "freeze", label: "Стоп-кадр", srcUrl: c.toDataURL("image/jpeg", 0.9),
+        start: 0, end: 2.0, srcDur: 2.0, speed: 1, speedCurveId: "linear", speedCurve: [1, 1, 1, 1, 1],
+        reversed: false, stabilize: 0, volume: 0, muted: true, opacity: 1,
+        transition: "none", transitionDur: 0.5, animIn: "none", animOut: "none", animCombo: "none",
+        animDur: 0.6, animDelay: 0, animEasing: "easeOut", comboSpeed: 1,
+        rotate90: loc.clip.rotate90 || 0, flipH: loc.clip.flipH || false, keyframes: [],
       };
       state.clips.splice(loc.index + 1, 0, freezeClip);
       state.selectedClipId = freezeClip.id;
       pushHistory("Заморозка кадра");
-      renderTimeline();
-      renderDrawer();
+      renderTimeline(); renderDrawer();
       mount.showToast("Добавлен стоп-кадр (2 сек)");
     }
 
     async function extractAudioFromSelectedClip() {
       const c = getSelectedClip();
-      if (!c || c.kind !== "video") {
-        mount.showToast("Выберите видеоклип для извлечения аудио");
-        return;
-      }
+      if (!c || c.kind !== "video") { mount.showToast("Выберите видеоклип для извлечения аудио"); return; }
       const peaks = core ? await core.extractWaveformPeaks(c.srcUrl, 48) : [];
       const tr = {
-        id: uid("ext"),
-        kind: "extracted",
-        name: `Аудио: ${c.label || "Видео"}`,
-        srcUrl: c.srcUrl,
-        offset: 0,
-        trimStart: c.start,
-        trimEnd: c.end,
-        srcDur: c.srcDur,
-        volume: c.volume ?? 1,
-        fadeIn: 0,
-        fadeOut: 0,
-        pan: 0,
-        muted: false,
-        peaks,
+        id: uid("ext"), kind: "extracted", name: `Аудио: ${c.label || "Видео"}`, srcUrl: c.srcUrl,
+        offset: getClipStartTl(c.id), trimStart: c.start, trimEnd: c.end, srcDur: c.srcDur,
+        volume: c.volume ?? 1, fadeIn: 0, fadeOut: 0, pan: 0, muted: false, peaks,
       };
       c.muted = true;
       state.audioTracks.push(tr);
       state.selectedItem = { type: "audio", id: tr.id };
       pushHistory("Извлечение аудио");
-      renderTimeline();
-      renderDrawer();
+      renderTimeline(); renderDrawer();
       mount.showToast("Аудио перенесено на отдельную дорожку");
     }
 
     async function toggleVoiceRecording() {
-      if (voiceRecorder && voiceRecorder.state === "recording") {
-        voiceRecorder.stop();
-        return;
-      }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        mount.showToast("Запись с микрофона недоступна в этом браузере");
-        return;
-      }
+      if (voiceRecorder && voiceRecorder.state === "recording") { voiceRecorder.stop(); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { mount.showToast("Запись с микрофона недоступна"); return; }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         voiceChunks = [];
@@ -1295,61 +1258,32 @@
           const dur = Math.max(0.4, (Date.now() - voiceStartMs) / 1000);
           const peaks = core ? await core.extractWaveformPeaks(blob, 48) : [];
           const tr = {
-            id: uid("voc"),
-            kind: "voice",
-            name: `Голос ${new Date().toLocaleTimeString("ru-RU", { minute: "2-digit", second: "2-digit" })}`,
-            srcUrl: url,
-            offset: currentTl,
-            trimStart: 0,
-            trimEnd: dur,
-            srcDur: dur,
-            volume: 1,
-            fadeIn: 0.1,
-            fadeOut: 0.1,
-            pan: 0,
-            muted: false,
-            peaks,
+            id: uid("voc"), kind: "voice", name: `Голос ${new Date().toLocaleTimeString("ru-RU", { minute: "2-digit", second: "2-digit" })}`,
+            srcUrl: url, offset: currentTl, trimStart: 0, trimEnd: dur, srcDur: dur,
+            volume: 1, fadeIn: 0.1, fadeOut: 0.1, pan: 0, muted: false, peaks,
           };
           state.audioTracks.push(tr);
           state.selectedItem = { type: "audio", id: tr.id };
           voiceRecorder = null;
           pushHistory("Запись голоса");
-          renderTimeline();
-          renderDrawer();
+          renderTimeline(); renderDrawer();
           mount.showToast("Голосовая дорожка добавлена");
         };
         voiceRecorder.start();
         renderDrawer();
         voiceTimerId = setInterval(() => { if (!destroyed && activeCat === "audio") renderDrawer(); }, 500);
-      } catch (_) {
-        mount.showToast("Нет доступа к микрофону");
-      }
+      } catch (_) { mount.showToast("Нет доступа к микрофону"); }
     }
 
-    /* Вспомогательный слайдер */
     function addSlider(parent, label, min, max, value, onInput, onCommit, onReset, step) {
       const row = document.createElement("div");
       row.className = "fpe-slider-row";
-      const lbl = document.createElement("label");
-      lbl.textContent = label;
+      const lbl = document.createElement("label"); lbl.textContent = label;
       const inp = document.createElement("input");
-      inp.type = "range";
-      inp.min = String(min);
-      inp.max = String(max);
-      inp.step = String(step || 1);
-      inp.value = String(value);
-      const val = document.createElement("span");
-      val.className = "fpe-slider-val";
-      val.textContent = String(Math.round(Number(value) * 100) / 100);
-      const rst = document.createElement("button");
-      rst.type = "button";
-      rst.className = "fpe-mini-reset";
-      rst.textContent = "↺";
-      inp.addEventListener("input", () => {
-        const v = Number(inp.value);
-        val.textContent = String(Math.round(v * 100) / 100);
-        onInput(v);
-      });
+      inp.type = "range"; inp.min = String(min); inp.max = String(max); inp.step = String(step || 1); inp.value = String(value);
+      const val = document.createElement("span"); val.className = "fpe-slider-val"; val.textContent = String(Math.round(Number(value) * 100) / 100);
+      const rst = document.createElement("button"); rst.type = "button"; rst.className = "fpe-mini-reset"; rst.innerHTML = ic("rotate-ccw", 13); rst.title = "Сбросить";
+      inp.addEventListener("input", () => { const v = Number(inp.value); val.textContent = String(Math.round(v * 100) / 100); onInput(v); });
       inp.addEventListener("change", () => { if (onCommit) onCommit(Number(inp.value)); });
       rst.addEventListener("click", () => { if (onReset) onReset(); });
       row.append(lbl, inp, val, rst);
@@ -1362,32 +1296,45 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = `fpe-tool-tab ${activeCat === cat.id ? "is-active" : ""}`;
-        b.innerHTML = `<span class="fpe-ico">${cat.icon}</span><span>${cat.label}</span>`;
+        b.innerHTML = `<span class="fpe-ico">${ic(cat.icon, 19)}</span><span>${cat.label}</span>`;
         b.addEventListener("click", () => {
           activeCat = activeCat === cat.id ? null : cat.id;
-          renderDock();
-          renderDrawer();
+          renderDock(); renderDrawer();
         });
         mount.dock.appendChild(b);
       });
     }
 
+    function getSelectedAnimTarget() {
+      if (state.selectedItem) {
+        if (state.selectedItem.type === "text") {
+          const tx = state.texts.find((x) => x.id === state.selectedItem.id);
+          if (tx) return { kind: "text", label: `Текст «${tx.text.slice(0, 14)}»`, obj: tx, startSec: tx.start };
+        }
+        if (state.selectedItem.type === "sticker") {
+          const st = state.stickers.find((x) => x.id === state.selectedItem.id);
+          if (st) return { kind: "sticker", label: `Стикер ${st.emoji}`, obj: st, startSec: st.start };
+        }
+        if (state.selectedItem.type === "pip") {
+          const p = state.pips.find((x) => x.id === state.selectedItem.id);
+          if (p) return { kind: "pip", label: `PIP «${p.name}»`, obj: p, startSec: p.start };
+        }
+      }
+      const c = getSelectedClip();
+      return c ? { kind: "clip", label: c.label || "Видеоклип", obj: c, startSec: getClipStartTl(c.id) } : null;
+    }
+
     function renderDrawer() {
       const dr = mount.drawer;
       dr.innerHTML = "";
-      if (!activeCat) {
-        dr.classList.add("is-hidden");
-        return;
-      }
+      if (!activeCat) { dr.classList.add("is-hidden"); return; }
       dr.classList.remove("is-hidden");
       const meta = CATEGORIES.find((c) => c.id === activeCat);
       const head = document.createElement("div");
       head.className = "fpe-drawer-head";
       head.innerHTML = `<div class="fpe-drawer-title">${meta ? meta.label : "Инструмент"}</div>`;
       const done = document.createElement("button");
-      done.type = "button";
-      done.className = "fpe-drawer-close";
-      done.textContent = "Готово";
+      done.type = "button"; done.className = "fpe-drawer-close"; done.textContent = "Готово";
       done.addEventListener("click", () => { activeCat = null; renderDock(); renderDrawer(); });
       head.appendChild(done);
       dr.appendChild(head);
@@ -1398,63 +1345,56 @@
       if (activeCat === "edit" && selClip) {
         const row = document.createElement("div");
         row.className = "fpe-row-wrap";
-        const mk = (l, fn, cls) => {
+        const mk = (icName, label, fn, cls) => {
           const b = document.createElement("button");
-          b.type = "button"; b.className = `fpe-chip ${cls || ""}`; b.textContent = l;
+          b.type = "button"; b.className = `fpe-chip ${cls || ""}`;
+          b.innerHTML = `${ic(icName, 14)}<span>${label}</span>`;
           b.addEventListener("click", fn);
           row.appendChild(b);
         };
-        mk("✂ Разделить", splitAtPlayhead, "is-accent");
-        mk("⧉ Дублировать", () => {
+        mk("scissors", "Разделить", splitAtPlayhead, "is-accent");
+        mk("copy", "Дублировать", () => {
           const cp = clone(selClip); cp.id = uid("clip"); cp.label = `${selClip.label} (копия)`;
-          state.clips.splice(selIdx + 1, 0, cp);
-          state.selectedClipId = cp.id;
+          state.clips.splice(selIdx + 1, 0, cp); state.selectedClipId = cp.id;
           pushHistory("Дублирование клипа"); renderTimeline(); renderDrawer();
         });
-        mk("📋 Копировать", () => { state.clipboardClip = clone(selClip); mount.showToast("Клип скопирован"); renderDrawer(); });
-        if (state.clipboardClip) {
-          mk("📥 Вставить", () => {
-            const cp = clone(state.clipboardClip); cp.id = uid("clip");
-            state.clips.splice(selIdx + 1, 0, cp);
-            state.selectedClipId = cp.id;
-            pushHistory("Вставка клипа"); renderTimeline(); renderDrawer();
+        mk("rewind", selClip.reversed ? "Реверс: вкл" : "Реверс", () => {
+          selClip.reversed = !selClip.reversed;
+          pushHistory(selClip.reversed ? "Реверс видео" : "Обычное воспроизведение");
+          seekTimeline(currentTl); renderTimeline(); renderDrawer();
+          mount.showToast(selClip.reversed ? "Включён реверс клипа" : "Реверс отключён");
+        }, selClip.reversed ? "is-active" : "");
+        mk("snowflake", "Стоп-кадр", freezeFrameAtPlayhead);
+        mk("music", "Извлечь аудио", extractAudioFromSelectedClip);
+        mk("replace", "Заменить", () => { pendingFilePurpose = "replace_clip"; hiddenFileInput.accept = "video/*,image/*"; hiddenFileInput.click(); });
+        mk("chevron-left", "Влево", () => {
+          if (selIdx > 0) { [state.clips[selIdx - 1], state.clips[selIdx]] = [state.clips[selIdx], state.clips[selIdx - 1]]; pushHistory("Порядок клипов"); renderTimeline(); renderDrawer(); }
+        });
+        mk("chevron-right", "Вправо", () => {
+          if (selIdx < state.clips.length - 1) { [state.clips[selIdx + 1], state.clips[selIdx]] = [state.clips[selIdx], state.clips[selIdx + 1]]; pushHistory("Порядок клипов"); renderTimeline(); renderDrawer(); }
+        });
+        if (state.clips.length > 1) {
+          mk("layers", "На дорожку PIP", () => {
+            const pip = {
+              id: uid("pip"), kind: selClip.kind === "video" ? "video" : "image", name: selClip.label || "Клип",
+              srcUrl: selClip.srcUrl, start: currentTl, end: Math.min(totalDuration(), currentTl + clipDuration(selClip)),
+              x: 0.72, y: 0.28, scale: 0.36, rotate: 0, opacity: 1,
+              animIn: "none", animOut: "none", animCombo: "none", animDur: 0.5, animDelay: 0, animEasing: "easeOut", comboSpeed: 1,
+              visible: true, locked: false,
+            };
+            state.pips.push(pip);
+            state.clips.splice(selIdx, 1);
+            state.selectedClipId = state.clips[Math.max(0, selIdx - 1)].id;
+            state.selectedItem = { type: "pip", id: pip.id };
+            pushHistory("Перенос на дорожку PIP"); seekTimeline(0); renderTimeline(); renderOverlays(); renderDrawer();
           });
         }
-        mk("← Влево", () => {
-          if (selIdx > 0) {
-            [state.clips[selIdx - 1], state.clips[selIdx]] = [state.clips[selIdx], state.clips[selIdx - 1]];
-            pushHistory("Порядок клипов"); renderTimeline(); renderDrawer();
-          }
-        });
-        mk("→ Вправо", () => {
-          if (selIdx < state.clips.length - 1) {
-            [state.clips[selIdx + 1], state.clips[selIdx]] = [state.clips[selIdx], state.clips[selIdx + 1]];
-            pushHistory("Порядок клипов"); renderTimeline(); renderDrawer();
-          }
-        });
-        mk("🔗 Объединить со след.", () => {
-          const next = state.clips[selIdx + 1];
-          if (!next) { mount.showToast("Нет следующего клипа для объединения"); return; }
-          if (next.srcUrl === selClip.srcUrl && selClip.kind === "video" && next.kind === "video") {
-            selClip.start = Math.min(selClip.start, next.start);
-            selClip.end = Math.max(selClip.end, next.end);
-            state.clips.splice(selIdx + 1, 1);
-            pushHistory("Объединение клипов"); renderTimeline(); renderDrawer();
-          } else {
-            mount.showToast("Объединение доступно для смежных сегментов одного видео");
-          }
-        });
-        mk("❄ Стоп-кадр", freezeFrameAtPlayhead);
-        mk("🎵 Извлечь аудио", extractAudioFromSelectedClip);
-        mk("🔄 Заменить клип", () => { pendingFilePurpose = "replace_clip"; hiddenFileInput.accept = "video/*,image/*"; hiddenFileInput.click(); });
-        mk(selClip.muted ? "🔇 Звук выкл" : "🔊 Звук вкл", () => {
-          selClip.muted = !selClip.muted;
-          pushHistory("Звук клипа"); applyVisualsAt(currentTl); renderDrawer();
+        mk(selClip.muted ? "volume-x" : "volume", selClip.muted ? "Звук выкл" : "Звук вкл", () => {
+          selClip.muted = !selClip.muted; pushHistory("Звук клипа"); applyVisualsAt(currentTl); renderDrawer();
         }, selClip.muted ? "is-active" : "");
-        mk("🗑 Удалить", () => {
+        mk("trash", "Удалить", () => {
           if (state.clips.length <= 1) { mount.showToast("Нельзя удалить последний клип"); return; }
-          state.clips.splice(selIdx, 1);
-          state.selectedClipId = state.clips[Math.max(0, selIdx - 1)].id;
+          state.clips.splice(selIdx, 1); state.selectedClipId = state.clips[Math.max(0, selIdx - 1)].id;
           pushHistory("Удаление клипа"); seekTimeline(0); renderTimeline(); renderDrawer();
         }, "is-danger");
         dr.appendChild(row);
@@ -1462,258 +1402,239 @@
         addSlider(dr, "Начало (сек)", 0, Math.max(0.2, selClip.end - 0.2), selClip.start, (v) => { selClip.start = v; applyVisualsAt(currentTl); renderTimeline(); }, () => pushHistory("Обрезка начала"), () => { selClip.start = 0; pushHistory("Сброс начала"); renderTimeline(); renderDrawer(); }, 0.1);
         addSlider(dr, "Конец (сек)", Math.min(selClip.srcDur, selClip.start + 0.2), selClip.kind === "video" ? selClip.srcDur : 30, selClip.end, (v) => { selClip.end = v; applyVisualsAt(currentTl); renderTimeline(); }, () => pushHistory("Обрезка конца"), () => { selClip.end = selClip.srcDur; pushHistory("Сброс конца"); renderTimeline(); renderDrawer(); }, 0.1);
         addSlider(dr, "Громкость (%)", 0, 100, Math.round((selClip.volume ?? 1) * 100), (v) => { selClip.volume = v / 100; applyVisualsAt(currentTl); }, () => pushHistory("Громкость клипа"), () => { selClip.volume = 1; applyVisualsAt(currentTl); renderDrawer(); });
+        addSlider(dr, "Прозрачность (%)", 10, 100, Math.round((selClip.opacity ?? 1) * 100), (v) => { selClip.opacity = v / 100; applyVisualsAt(currentTl); }, () => pushHistory("Прозрачность клипа"), () => { selClip.opacity = 1; applyVisualsAt(currentTl); renderDrawer(); });
+        addSlider(dr, "Стабилизация (%)", 0, 100, selClip.stabilize || 0, (v) => { selClip.stabilize = v; applyVisualsAt(currentTl); }, () => pushHistory("Стабилизация"), () => { selClip.stabilize = 0; applyVisualsAt(currentTl); renderDrawer(); });
       } else if (activeCat === "speed" && selClip) {
-        const pRow = document.createElement("div");
-        pRow.className = "fpe-row";
+        const pRow = document.createElement("div"); pRow.className = "fpe-row";
         [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4].forEach((sp) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `fpe-chip ${Math.abs((selClip.speed || 1) - sp) < 0.02 ? "is-active" : ""}`;
-          b.textContent = `${sp}×`;
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${Math.abs((selClip.speed || 1) - sp) < 0.02 ? "is-active" : ""}`; b.textContent = `${sp}×`;
           b.addEventListener("click", () => { selClip.speed = sp; pushHistory(`Скорость ${sp}×`); renderTimeline(); renderDrawer(); });
           pRow.appendChild(b);
         });
         dr.appendChild(pRow);
         addSlider(dr, "Плавная скорость", 0.25, 4, selClip.speed || 1, (v) => { selClip.speed = v; renderTimeline(); }, () => pushHistory("Скорость"), () => { selClip.speed = 1; renderTimeline(); renderDrawer(); }, 0.05);
 
-        const cTitle = document.createElement("div");
-        cTitle.className = "fpe-hint";
-        cTitle.textContent = "Кривая скорости (пресеты и 5 опорных точек):";
-        dr.appendChild(cTitle);
-
-        const cRow = document.createElement("div");
-        cRow.className = "fpe-row";
+        const cRow = document.createElement("div"); cRow.className = "fpe-row";
         SPEED_CURVES.forEach((sc) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `fpe-chip ${selClip.speedCurveId === sc.id ? "is-active" : ""}`;
-          b.textContent = sc.name;
-          b.addEventListener("click", () => {
-            selClip.speedCurveId = sc.id;
-            selClip.speedCurve = sc.pts.slice();
-            pushHistory(`Кривая: ${sc.name}`);
-            renderTimeline();
-            renderDrawer();
-          });
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${selClip.speedCurveId === sc.id ? "is-active" : ""}`; b.textContent = sc.name;
+          b.addEventListener("click", () => { selClip.speedCurveId = sc.id; selClip.speedCurve = sc.pts.slice(); pushHistory(`Кривая: ${sc.name}`); renderTimeline(); renderDrawer(); });
           cRow.appendChild(b);
         });
         dr.appendChild(cRow);
 
-        /* SVG-визуализация кривой скорости */
         const pts = selClip.speedCurve || [1, 1, 1, 1, 1];
         const svgNS = "http://www.w3.org/2000/svg";
         const svg = document.createElementNS(svgNS, "svg");
-        svg.setAttribute("viewBox", "0 0 300 100");
-        svg.classList.add("fpe-curve-svg");
+        svg.setAttribute("viewBox", "0 0 300 100"); svg.classList.add("fpe-curve-svg");
         const coords = pts.map((v, i) => [20 + i * 65, Math.max(10, Math.min(90, 95 - (v / 3) * 85))]);
         const path = document.createElementNS(svgNS, "polyline");
-        path.setAttribute("fill", "none");
-        path.setAttribute("stroke", "#38bdf8");
-        path.setAttribute("stroke-width", "3");
+        path.setAttribute("fill", "none"); path.setAttribute("stroke", "#38bdf8"); path.setAttribute("stroke-width", "3");
         path.setAttribute("points", coords.map((p) => p.join(",")).join(" "));
         svg.appendChild(path);
-        coords.forEach(([cx, cy], idx) => {
+        coords.forEach(([cx, cy]) => {
           const circ = document.createElementNS(svgNS, "circle");
-          circ.setAttribute("cx", String(cx));
-          circ.setAttribute("cy", String(cy));
-          circ.setAttribute("r", "7");
-          circ.setAttribute("fill", "#6366f1");
-          circ.setAttribute("stroke", "#fff");
-          circ.setAttribute("stroke-width", "2");
+          circ.setAttribute("cx", String(cx)); circ.setAttribute("cy", String(cy)); circ.setAttribute("r", "7");
+          circ.setAttribute("fill", "#6366f1"); circ.setAttribute("stroke", "#fff"); circ.setAttribute("stroke-width", "2");
           svg.appendChild(circ);
         });
         dr.appendChild(svg);
-
         pts.forEach((val, idx) => {
-          addSlider(dr, `Точка ${idx + 1} (×)`, 0.25, 3, val, (v) => {
-            selClip.speedCurveId = "custom";
-            selClip.speedCurve[idx] = v;
-            renderTimeline();
-          }, () => { pushHistory("Кривая скорости"); renderDrawer(); }, () => { selClip.speedCurve[idx] = 1; renderTimeline(); renderDrawer(); }, 0.05);
+          addSlider(dr, `Точка ${idx + 1} (×)`, 0.25, 3, val, (v) => { selClip.speedCurveId = "custom"; selClip.speedCurve[idx] = v; renderTimeline(); }, () => { pushHistory("Кривая скорости"); renderDrawer(); }, () => { selClip.speedCurve[idx] = 1; renderTimeline(); renderDrawer(); }, 0.05);
         });
-      } else if (activeCat === "anim" && selClip) {
-        const inRow = document.createElement("div");
-        inRow.className = "fpe-row";
-        ANIM_IN.forEach((a) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `fpe-chip ${selClip.animIn === a.id ? "is-active" : ""}`;
-          b.textContent = `Вход: ${a.name}`;
-          b.addEventListener("click", () => { selClip.animIn = a.id; pushHistory("Анимация входа"); applyVisualsAt(currentTl); renderDrawer(); });
+      } else if (activeCat === "anim") {
+        const target = getSelectedAnimTarget();
+        if (!target) return;
+        const obj = target.obj;
+        const info = document.createElement("div");
+        info.className = "fpe-hint";
+        info.textContent = `Анимация для: ${target.label}. Выберите эффект — предпросмотр запустится автоматически.`;
+        dr.appendChild(info);
+
+        const inRow = document.createElement("div"); inRow.className = "fpe-row";
+        core.ANIM_IN.forEach((a) => {
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${obj.animIn === a.id ? "is-active" : ""}`; b.textContent = `Вход: ${a.name}`;
+          b.addEventListener("click", () => {
+            obj.animIn = a.id; pushHistory(`Анимация входа: ${a.name}`);
+            renderDrawer(); playPreviewSnippet(target.startSec, Math.max(1.2, (obj.animDur || 0.6) + (obj.animDelay || 0) + 0.5));
+          });
           inRow.appendChild(b);
         });
         dr.appendChild(inRow);
 
-        const outRow = document.createElement("div");
-        outRow.className = "fpe-row";
-        ANIM_OUT.forEach((a) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `fpe-chip ${selClip.animOut === a.id ? "is-active" : ""}`;
-          b.textContent = `Выход: ${a.name}`;
-          b.addEventListener("click", () => { selClip.animOut = a.id; pushHistory("Анимация выхода"); applyVisualsAt(currentTl); renderDrawer(); });
+        const outRow = document.createElement("div"); outRow.className = "fpe-row";
+        core.ANIM_OUT.forEach((a) => {
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${obj.animOut === a.id ? "is-active" : ""}`; b.textContent = `Выход: ${a.name}`;
+          b.addEventListener("click", () => {
+            obj.animOut = a.id; pushHistory(`Анимация выхода: ${a.name}`);
+            renderDrawer();
+            const objEnd = target.kind === "clip" ? (target.startSec + clipDuration(obj)) : obj.end;
+            playPreviewSnippet(Math.max(0, objEnd - (obj.animDur || 0.6) - 0.3), (obj.animDur || 0.6) + 0.4);
+          });
           outRow.appendChild(b);
         });
         dr.appendChild(outRow);
 
-        /* Ключевые кадры */
-        const loc = locateAt(currentTl);
-        const curU = (loc && loc.clip.id === selClip.id) ? Number(loc.u.toFixed(3)) : 0;
-        const kfList = selClip.keyframes || [];
-        const existingKf = kfList.find((k) => Math.abs(k.t - curU) < 0.04);
-
-        const kfRow = document.createElement("div");
-        kfRow.className = "fpe-row-wrap";
-        const addKfBtn = document.createElement("button");
-        addKfBtn.type = "button";
-        addKfBtn.className = "fpe-chip is-accent";
-        addKfBtn.textContent = existingKf ? "◆ Обновить ключевой кадр" : "◆ Добавить ключевой кадр";
-        addKfBtn.addEventListener("click", () => {
-          if (!selClip.keyframes) selClip.keyframes = [];
-          if (!existingKf) {
-            const tf = evalClipTransform(selClip, loc ? loc.localTl : 0, loc ? loc.dur : 1);
-            selClip.keyframes.push({ t: curU, x: tf.x, y: tf.y, scale: tf.scale, rotate: 0, opacity: tf.opacity });
-          }
-          pushHistory("Ключевой кадр");
-          renderTimeline();
-          renderDrawer();
-        });
-        kfRow.appendChild(addKfBtn);
-        if (existingKf) {
-          const delKf = document.createElement("button");
-          delKf.type = "button";
-          delKf.className = "fpe-chip is-danger";
-          delKf.textContent = "Удалить ключ";
-          delKf.addEventListener("click", () => {
-            selClip.keyframes = selClip.keyframes.filter((k) => k !== existingKf);
-            pushHistory("Удалён ключевой кадр");
-            applyVisualsAt(currentTl);
-            renderTimeline();
-            renderDrawer();
+        const comboRow = document.createElement("div"); comboRow.className = "fpe-row";
+        core.ANIM_COMBO.forEach((a) => {
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${obj.animCombo === a.id ? "is-active" : ""}`; b.textContent = `Комбо: ${a.name}`;
+          b.addEventListener("click", () => {
+            obj.animCombo = a.id; pushHistory(`Комбо-анимация: ${a.name}`);
+            renderDrawer(); playPreviewSnippet(target.startSec, 1.8);
           });
-          kfRow.appendChild(delKf);
-        }
-        dr.appendChild(kfRow);
+          comboRow.appendChild(b);
+        });
+        dr.appendChild(comboRow);
 
-        const editKf = existingKf || kfList[kfList.length - 1];
-        if (editKf) {
-          addSlider(dr, "Сдвиг X (%)", -50, 50, editKf.x, (v) => { editKf.x = v; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр X"), () => { editKf.x = 0; applyVisualsAt(currentTl); renderDrawer(); });
-          addSlider(dr, "Сдвиг Y (%)", -50, 50, editKf.y, (v) => { editKf.y = v; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр Y"), () => { editKf.y = 0; applyVisualsAt(currentTl); renderDrawer(); });
-          addSlider(dr, "Масштаб (%)", 50, 250, Math.round(editKf.scale * 100), (v) => { editKf.scale = v / 100; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр масштаб"), () => { editKf.scale = 1; applyVisualsAt(currentTl); renderDrawer(); });
-          addSlider(dr, "Поворот (°)", -180, 180, editKf.rotate, (v) => { editKf.rotate = v; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр поворот"), () => { editKf.rotate = 0; applyVisualsAt(currentTl); renderDrawer(); });
-          addSlider(dr, "Прозрачность", 0, 100, Math.round(editKf.opacity * 100), (v) => { editKf.opacity = v / 100; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр прозрачность"), () => { editKf.opacity = 1; applyVisualsAt(currentTl); renderDrawer(); });
-        } else {
-          const h = document.createElement("div");
-          h.className = "fpe-hint";
-          h.textContent = "Переместите курсор на нужный момент и нажмите «Добавить ключевой кадр» для плавной анимации движения, масштаба или поворота.";
-          dr.appendChild(h);
+        const easeRow = document.createElement("div"); easeRow.className = "fpe-row";
+        core.EASINGS.forEach((es) => {
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${(obj.animEasing || "easeOut") === es.id ? "is-active" : ""}`; b.textContent = `Плавность: ${es.name}`;
+          b.addEventListener("click", () => { obj.animEasing = es.id; pushHistory("Плавность анимации"); renderDrawer(); playPreviewSnippet(target.startSec, 1.3); });
+          easeRow.appendChild(b);
+        });
+        dr.appendChild(easeRow);
+
+        addSlider(dr, "Длительность (с)", 0.2, 2.5, obj.animDur || 0.6, (v) => { obj.animDur = v; applyVisualsAt(currentTl); renderOverlays(); }, () => pushHistory("Длительность анимации"), () => { obj.animDur = 0.6; renderDrawer(); }, 0.1);
+        addSlider(dr, "Задержка (с)", 0, 2.0, obj.animDelay || 0, (v) => { obj.animDelay = v; applyVisualsAt(currentTl); renderOverlays(); }, () => pushHistory("Задержка анимации"), () => { obj.animDelay = 0; renderDrawer(); }, 0.1);
+        if (obj.animCombo && obj.animCombo !== "none") {
+          addSlider(dr, "Скорость комбо", 0.3, 3.0, obj.comboSpeed || 1, (v) => { obj.comboSpeed = v; applyVisualsAt(currentTl); renderOverlays(); }, () => pushHistory("Скорость комбо"), () => { obj.comboSpeed = 1; renderDrawer(); }, 0.1);
+        }
+
+        /* Ключевые кадры для видеоклипа */
+        if (target.kind === "clip") {
+          const loc = locateAt(currentTl);
+          const curU = (loc && loc.clip.id === obj.id) ? Number(loc.u.toFixed(3)) : 0;
+          const kfList = obj.keyframes || [];
+          const existingKf = kfList.find((k) => Math.abs(k.t - curU) < 0.04);
+
+          const kfRow = document.createElement("div"); kfRow.className = "fpe-row-wrap";
+          const addKfBtn = document.createElement("button"); addKfBtn.type = "button"; addKfBtn.className = "fpe-chip is-accent";
+          addKfBtn.innerHTML = `${ic("diamond", 14)}<span>${existingKf ? "Обновить ключевой кадр" : "Добавить ключевой кадр"}</span>`;
+          addKfBtn.addEventListener("click", () => {
+            if (!obj.keyframes) obj.keyframes = [];
+            if (!existingKf) {
+              const tf = evalClipTransform(obj, loc ? loc.localTl : 0, loc ? loc.dur : 1);
+              obj.keyframes.push({ t: curU, x: tf.x, y: tf.y, scale: tf.scale, rotate: 0, opacity: tf.opacity });
+            }
+            pushHistory("Ключевой кадр"); renderTimeline(); renderDrawer();
+          });
+          kfRow.appendChild(addKfBtn);
+          if (existingKf) {
+            const delKf = document.createElement("button"); delKf.type = "button"; delKf.className = "fpe-chip is-danger";
+            delKf.innerHTML = `${ic("trash", 14)}<span>Удалить ключ</span>`;
+            delKf.addEventListener("click", () => {
+              obj.keyframes = obj.keyframes.filter((k) => k !== existingKf);
+              pushHistory("Удалён ключевой кадр"); applyVisualsAt(currentTl); renderTimeline(); renderDrawer();
+            });
+            kfRow.appendChild(delKf);
+          }
+          dr.appendChild(kfRow);
+
+          const editKf = existingKf || kfList[kfList.length - 1];
+          if (editKf) {
+            addSlider(dr, "Ключ X (%)", -50, 50, editKf.x, (v) => { editKf.x = v; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр X"), () => { editKf.x = 0; applyVisualsAt(currentTl); renderDrawer(); });
+            addSlider(dr, "Ключ Y (%)", -50, 50, editKf.y, (v) => { editKf.y = v; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр Y"), () => { editKf.y = 0; applyVisualsAt(currentTl); renderDrawer(); });
+            addSlider(dr, "Ключ масштаб (%)", 50, 250, Math.round(editKf.scale * 100), (v) => { editKf.scale = v / 100; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр масштаб"), () => { editKf.scale = 1; applyVisualsAt(currentTl); renderDrawer(); });
+            addSlider(dr, "Ключ поворот (°)", -180, 180, editKf.rotate, (v) => { editKf.rotate = v; applyVisualsAt(currentTl); }, () => pushHistory("Ключевой кадр поворот"), () => { editKf.rotate = 0; applyVisualsAt(currentTl); renderDrawer(); });
+          }
         }
       } else if (activeCat === "transitions" && selClip) {
-        const hint = document.createElement("div");
-        hint.className = "fpe-hint";
-        hint.textContent = selIdx === 0
-          ? "Разделите видео на 2 клипа и выберите второй клип, чтобы добавить переход на стыке."
-          : `Переход перед «${selClip.label}»:`;
-        dr.appendChild(hint);
-
-        const row = document.createElement("div");
-        row.className = "fpe-row";
-        TRANSITIONS.forEach((tr) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `fpe-chip ${selClip.transition === tr.id ? "is-active" : ""}`;
-          b.textContent = tr.name;
-          b.addEventListener("click", () => {
-            selClip.transition = tr.id;
-            pushHistory(`Переход: ${tr.name}`);
-            applyVisualsAt(currentTl);
-            renderTimeline();
-            renderDrawer();
+        if (state.clips.length < 2) {
+          const hint = document.createElement("div"); hint.className = "fpe-hint";
+          hint.textContent = "Переход ставится на границе между двумя клипами. Разделите видео, чтобы создать стык:";
+          dr.appendChild(hint);
+          const spBtn = document.createElement("button"); spBtn.type = "button"; spBtn.className = "fpe-chip is-accent";
+          spBtn.innerHTML = `${ic("scissors", 14)}<span>Разделить клип в центре</span>`;
+          spBtn.addEventListener("click", () => {
+            seekTimeline(totalDuration() * 0.5);
+            splitAtPlayhead();
           });
-          row.appendChild(b);
-        });
-        dr.appendChild(row);
-        if (selClip.transition !== "none") {
-          addSlider(dr, "Длительность (с)", 0.2, 1.5, selClip.transitionDur || 0.5, (v) => { selClip.transitionDur = v; }, () => pushHistory("Длительность перехода"), () => { selClip.transitionDur = 0.5; renderDrawer(); }, 0.1);
+          dr.appendChild(spBtn);
+        } else {
+          /* Если выбран первый клип, автоматически настраиваем стык со вторым */
+          const targetClip = selIdx === 0 ? state.clips[1] : selClip;
+          const cutTl = getClipStartTl(targetClip.id);
+          const hint = document.createElement("div"); hint.className = "fpe-hint";
+          hint.textContent = `Стык перед «${targetClip.label}» (${fmtTimecode(cutTl)}). При выборе перехода предпросмотр запустится на стыке.`;
+          dr.appendChild(hint);
+
+          const row = document.createElement("div"); row.className = "fpe-row";
+          core.TRANSITIONS.forEach((tr) => {
+            const b = document.createElement("button"); b.type = "button";
+            b.className = `fpe-chip ${targetClip.transition === tr.id ? "is-active" : ""}`; b.textContent = tr.name;
+            b.addEventListener("click", () => {
+              targetClip.transition = tr.id;
+              state.selectedClipId = targetClip.id;
+              pushHistory(`Переход: ${tr.name}`);
+              renderTimeline(); renderDrawer();
+              playPreviewSnippet(Math.max(0, cutTl - 0.25), (targetClip.transitionDur || 0.6) + 0.65);
+            });
+            row.appendChild(b);
+          });
+          dr.appendChild(row);
+          if (targetClip.transition !== "none") {
+            addSlider(dr, "Длительность (с)", 0.2, 1.5, targetClip.transitionDur || 0.6, (v) => { targetClip.transitionDur = v; renderTimeline(); }, () => {
+              pushHistory("Длительность перехода");
+              playPreviewSnippet(Math.max(0, cutTl - 0.25), targetClip.transitionDur + 0.6);
+            }, () => { targetClip.transitionDur = 0.6; renderTimeline(); renderDrawer(); }, 0.1);
+          }
         }
       } else if (activeCat === "audio") {
-        const topRow = document.createElement("div");
-        topRow.className = "fpe-row-wrap";
-        const addMus = document.createElement("button");
-        addMus.type = "button"; addMus.className = "fpe-chip is-accent"; addMus.textContent = "+ Музыка (файл)";
+        const topRow = document.createElement("div"); topRow.className = "fpe-row-wrap";
+        const addMus = document.createElement("button"); addMus.type = "button"; addMus.className = "fpe-chip is-accent";
+        addMus.innerHTML = `${ic("music", 14)}<span>Музыка (файл)</span>`;
         addMus.addEventListener("click", () => { pendingFilePurpose = "music"; hiddenFileInput.accept = "audio/*"; hiddenFileInput.click(); });
 
-        const recBtn = document.createElement("button");
-        recBtn.type = "button";
+        const recBtn = document.createElement("button"); recBtn.type = "button";
         const isRec = voiceRecorder && voiceRecorder.state === "recording";
         recBtn.className = `fpe-chip ${isRec ? "is-danger" : ""}`;
-        recBtn.textContent = isRec ? `⏹ Стоп (${Math.floor((Date.now() - voiceStartMs) / 1000)}с)` : "🎙 Записать голос";
+        recBtn.innerHTML = `${ic("mic", 14)}<span>${isRec ? `Стоп (${Math.floor((Date.now() - voiceStartMs) / 1000)}с)` : "Записать голос"}</span>`;
         recBtn.addEventListener("click", toggleVoiceRecording);
 
-        const extBtn = document.createElement("button");
-        extBtn.type = "button"; extBtn.className = "fpe-chip"; extBtn.textContent = "Извлечь из видео";
+        const extBtn = document.createElement("button"); extBtn.type = "button"; extBtn.className = "fpe-chip";
+        extBtn.innerHTML = `${ic("scissors", 14)}<span>Извлечь из видео</span>`;
         extBtn.addEventListener("click", extractAudioFromSelectedClip);
         topRow.append(addMus, recBtn, extBtn);
         dr.appendChild(topRow);
 
-        /* Звуковые эффекты (SFX) */
-        const sfxRow = document.createElement("div");
-        sfxRow.className = "fpe-row";
+        const sfxRow = document.createElement("div"); sfxRow.className = "fpe-row";
         (core ? core.BUILTIN_SFX : []).forEach((sfx) => {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = "fpe-chip"; b.textContent = `🔊 ${sfx.name}`;
+          const b = document.createElement("button"); b.type = "button"; b.className = "fpe-chip";
+          b.innerHTML = `${ic("volume", 13)}<span>${sfx.name}</span>`;
           b.addEventListener("click", async () => {
             const gen = core.synthesizeSfxBlob(sfx.id);
-            const url = URL.createObjectURL(gen.blob);
-            blobUrlsToRevoke.push(url);
+            const url = URL.createObjectURL(gen.blob); blobUrlsToRevoke.push(url);
             const peaks = await core.extractWaveformPeaks(gen.blob, 36);
             const tr = {
-              id: uid("sfx"),
-              kind: "sfx",
-              name: `SFX: ${gen.name}`,
-              srcUrl: url,
-              offset: currentTl,
-              trimStart: 0,
-              trimEnd: gen.duration,
-              srcDur: gen.duration,
-              volume: 0.9,
-              fadeIn: 0,
-              fadeOut: 0.05,
-              pan: 0,
-              muted: false,
-              peaks,
+              id: uid("sfx"), kind: "sfx", name: `SFX: ${gen.name}`, srcUrl: url,
+              offset: currentTl, trimStart: 0, trimEnd: gen.duration, srcDur: gen.duration,
+              volume: 0.9, fadeIn: 0, fadeOut: 0.05, pan: 0, muted: false, peaks,
             };
-            state.audioTracks.push(tr);
-            state.selectedItem = { type: "audio", id: tr.id };
-            pushHistory(`SFX: ${gen.name}`);
-            renderTimeline();
-            renderDrawer();
+            state.audioTracks.push(tr); state.selectedItem = { type: "audio", id: tr.id };
+            pushHistory(`SFX: ${gen.name}`); renderTimeline(); renderDrawer();
           });
           sfxRow.appendChild(b);
         });
         dr.appendChild(sfxRow);
 
-        /* Настройки выбранной аудиодорожки */
         const selAud = state.audioTracks.find((a) => state.selectedItem && state.selectedItem.id === a.id) || state.audioTracks[0];
         if (selAud) {
-          const aHead = document.createElement("div");
-          aHead.className = "fpe-row-wrap";
-          const mBtn = document.createElement("button");
-          mBtn.type = "button"; mBtn.className = `fpe-chip ${selAud.muted ? "is-active" : ""}`;
-          mBtn.textContent = selAud.muted ? "🔇 Вкл. звук" : "🔊 Заглушить";
+          const aHead = document.createElement("div"); aHead.className = "fpe-row-wrap";
+          const mBtn = document.createElement("button"); mBtn.type = "button"; mBtn.className = `fpe-chip ${selAud.muted ? "is-active" : ""}`;
+          mBtn.innerHTML = `${ic(selAud.muted ? "volume-x" : "volume", 14)}<span>${selAud.muted ? "Вкл. звук" : "Заглушить"}</span>`;
           mBtn.addEventListener("click", () => { selAud.muted = !selAud.muted; pushHistory("Mute аудио"); renderTimeline(); renderDrawer(); });
-          const dBtn = document.createElement("button");
-          dBtn.type = "button"; dBtn.className = "fpe-chip is-danger"; dBtn.textContent = "Удалить дорожку";
-          dBtn.addEventListener("click", () => {
-            state.audioTracks = state.audioTracks.filter((x) => x.id !== selAud.id);
-            state.selectedItem = null;
-            pushHistory("Удаление аудио"); renderTimeline(); renderDrawer();
-          });
-          aHead.append(mBtn, dBtn);
-          dr.appendChild(aHead);
+          const dBtn = document.createElement("button"); dBtn.type = "button"; dBtn.className = "fpe-chip is-danger";
+          dBtn.innerHTML = `${ic("trash", 14)}<span>Удалить</span>`;
+          dBtn.addEventListener("click", () => { state.audioTracks = state.audioTracks.filter((x) => x.id !== selAud.id); state.selectedItem = null; pushHistory("Удаление аудио"); renderTimeline(); renderDrawer(); });
+          aHead.append(mBtn, dBtn); dr.appendChild(aHead);
 
           addSlider(dr, "Громкость (%)", 0, 100, Math.round(selAud.volume * 100), (v) => { selAud.volume = v / 100; }, () => pushHistory("Громкость аудио"), () => { selAud.volume = 0.8; renderDrawer(); });
-          addSlider(dr, "Позиция (сек)", 0, Math.max(1, totalDuration()), selAud.offset, (v) => { selAud.offset = snapTime(v, selAud.id); renderTimeline(); }, () => pushHistory("Сдвиг аудио"), () => { selAud.offset = 0; renderTimeline(); renderDrawer(); }, 0.1);
+          addSlider(dr, "Позиция (сек)", 0, Math.max(1, totalDuration()), selAud.offset, (v) => { selAud.offset = snapTime(v); renderTimeline(); }, () => pushHistory("Сдвиг аудио"), () => { selAud.offset = 0; renderTimeline(); renderDrawer(); }, 0.1);
           addSlider(dr, "Обрезка начало", 0, Math.max(0.1, selAud.trimEnd - 0.1), selAud.trimStart, (v) => { selAud.trimStart = v; renderTimeline(); }, () => pushHistory("Обрезка аудио"), () => { selAud.trimStart = 0; renderTimeline(); renderDrawer(); }, 0.1);
           addSlider(dr, "Обрезка конец", Math.min(selAud.srcDur, selAud.trimStart + 0.1), selAud.srcDur, selAud.trimEnd, (v) => { selAud.trimEnd = v; renderTimeline(); }, () => pushHistory("Обрезка аудио"), () => { selAud.trimEnd = selAud.srcDur; renderTimeline(); renderDrawer(); }, 0.1);
           addSlider(dr, "Плавный вход (с)", 0, 3, selAud.fadeIn || 0, (v) => { selAud.fadeIn = v; }, () => pushHistory("Fade-in"), () => { selAud.fadeIn = 0; renderDrawer(); }, 0.1);
@@ -1722,130 +1643,95 @@
         }
       } else if (activeCat === "text") {
         const selTx = state.texts.find((t) => state.selectedItem && state.selectedItem.id === t.id);
-        const row = document.createElement("div");
-        row.className = "fpe-row-wrap";
-        const inp = document.createElement("input");
-        inp.className = "fpe-input"; inp.placeholder = "Текст на видео…";
-        inp.value = selTx ? selTx.text : "";
-        const addBtn = document.createElement("button");
-        addBtn.type = "button"; addBtn.className = "fpe-chip is-accent";
-        addBtn.textContent = "+ Добавить текст";
+        const row = document.createElement("div"); row.className = "fpe-row-wrap";
+        const inp = document.createElement("input"); inp.className = "fpe-input"; inp.placeholder = "Текст на видео…"; inp.value = selTx ? selTx.text : "";
+        const addBtn = document.createElement("button"); addBtn.type = "button"; addBtn.className = "fpe-chip is-accent";
+        addBtn.innerHTML = `${ic("plus", 14)}<span>Добавить текст</span>`;
         addBtn.addEventListener("click", () => {
           const tx = {
-            id: uid("tx"),
-            text: inp.value || "Заголовок",
-            start: currentTl,
-            end: Math.min(totalDuration(), currentTl + 2.5),
-            x: 0.5, y: 0.5,
-            font: FONTS[0].id, fontSize: 32,
-            color: "#ffffff", strokeColor: "#000000", strokeWidth: 2,
-            shadow: true, align: "center", rotate: 0, opacity: 1,
+            id: uid("tx"), text: inp.value || "Заголовок", start: currentTl, end: Math.min(totalDuration(), currentTl + 2.5),
+            x: 0.5, y: 0.5, font: FONTS[0].id, fontSize: 32, color: "#ffffff", strokeColor: "#000000", strokeWidth: 2,
+            bgColor: "#000000", bgOpacity: 0, shadow: true, align: "center", rotate: 0, opacity: 1,
+            animIn: "fade", animOut: "none", animCombo: "none", animDur: 0.5, animDelay: 0, animEasing: "easeOut", comboSpeed: 1,
             visible: true, locked: false,
           };
-          state.texts.push(tx);
-          state.selectedItem = { type: "text", id: tx.id };
-          pushHistory("Добавлен текст");
-          renderTimeline(); renderOverlays(); renderDrawer();
+          state.texts.push(tx); state.selectedItem = { type: "text", id: tx.id };
+          pushHistory("Добавлен текст"); renderTimeline(); renderOverlays(); renderDrawer();
         });
         inp.addEventListener("input", () => { if (selTx) { selTx.text = inp.value; renderOverlays(); renderTimeline(); } });
         inp.addEventListener("change", () => { if (selTx) pushHistory("Редактирование текста"); });
-        row.append(inp, addBtn);
-        dr.appendChild(row);
+        row.append(inp, addBtn); dr.appendChild(row);
 
         if (selTx) {
-          const fRow = document.createElement("div");
-          fRow.className = "fpe-row";
+          const fRow = document.createElement("div"); fRow.className = "fpe-row";
           FONTS.forEach((f) => {
-            const b = document.createElement("button");
-            b.type = "button"; b.className = `fpe-chip ${selTx.font === f.id ? "is-active" : ""}`; b.textContent = f.name;
+            const b = document.createElement("button"); b.type = "button";
+            b.className = `fpe-chip ${selTx.font === f.id ? "is-active" : ""}`; b.textContent = f.name;
             b.addEventListener("click", () => { selTx.font = f.id; pushHistory("Шрифт"); renderOverlays(); renderDrawer(); });
             fRow.appendChild(b);
           });
-          const colIn = document.createElement("input");
-          colIn.type = "color"; colIn.className = "fpe-input"; colIn.style.maxWidth = "52px"; colIn.value = selTx.color;
+          const colIn = document.createElement("input"); colIn.type = "color"; colIn.className = "fpe-input"; colIn.style.maxWidth = "48px"; colIn.value = selTx.color; colIn.title = "Цвет текста";
           colIn.addEventListener("input", () => { selTx.color = colIn.value; renderOverlays(); });
-          const delBtn = document.createElement("button");
-          delBtn.type = "button"; delBtn.className = "fpe-chip is-danger"; delBtn.textContent = "Удалить";
-          delBtn.addEventListener("click", () => {
-            state.texts = state.texts.filter((x) => x.id !== selTx.id);
-            state.selectedItem = null;
-            pushHistory("Удаление текста"); renderTimeline(); renderOverlays(); renderDrawer();
-          });
-          fRow.append(colIn, delBtn);
-          dr.appendChild(fRow);
+          const bgIn = document.createElement("input"); bgIn.type = "color"; bgIn.className = "fpe-input"; bgIn.style.maxWidth = "48px"; bgIn.value = selTx.bgColor || "#000000"; bgIn.title = "Цвет фона";
+          bgIn.addEventListener("input", () => { selTx.bgColor = bgIn.value; if (!selTx.bgOpacity) selTx.bgOpacity = 0.65; renderOverlays(); });
+          const animBtn = document.createElement("button"); animBtn.type = "button"; animBtn.className = "fpe-chip";
+          animBtn.innerHTML = `${ic("diamond", 13)}<span>Анимация</span>`;
+          animBtn.addEventListener("click", () => { activeCat = "anim"; renderDock(); renderDrawer(); });
+          fRow.append(colIn, bgIn, animBtn); dr.appendChild(fRow);
 
           addSlider(dr, "Размер", 14, 72, selTx.fontSize, (v) => { selTx.fontSize = v; renderOverlays(); }, () => pushHistory("Размер текста"), () => { selTx.fontSize = 32; renderOverlays(); renderDrawer(); });
+          addSlider(dr, "Фон (%)", 0, 100, Math.round((selTx.bgOpacity || 0) * 100), (v) => { selTx.bgOpacity = v / 100; renderOverlays(); }, () => pushHistory("Фон текста"), () => { selTx.bgOpacity = 0; renderOverlays(); renderDrawer(); });
           addSlider(dr, "Поворот (°)", -180, 180, selTx.rotate || 0, (v) => { selTx.rotate = v; renderOverlays(); }, () => pushHistory("Поворот текста"), () => { selTx.rotate = 0; renderOverlays(); renderDrawer(); });
-          addSlider(dr, "Прозрачность", 10, 100, Math.round((selTx.opacity ?? 1) * 100), (v) => { selTx.opacity = v / 100; renderOverlays(); }, () => pushHistory("Прозрачность"), () => { selTx.opacity = 1; renderOverlays(); renderDrawer(); });
           addSlider(dr, "Начало (сек)", 0, Math.max(0.1, selTx.end - 0.1), selTx.start, (v) => { selTx.start = v; renderTimeline(); renderOverlays(); }, () => pushHistory("Тайминг текста"), () => { selTx.start = 0; renderTimeline(); renderDrawer(); }, 0.1);
           addSlider(dr, "Конец (сек)", Math.min(totalDuration(), selTx.start + 0.2), totalDuration(), selTx.end, (v) => { selTx.end = v; renderTimeline(); renderOverlays(); }, () => pushHistory("Тайминг текста"), () => { selTx.end = totalDuration(); renderTimeline(); renderDrawer(); }, 0.1);
         }
       } else if (activeCat === "subs") {
-        const addRow = document.createElement("div");
-        addRow.className = "fpe-row-wrap";
-        const inp = document.createElement("input");
-        inp.className = "fpe-input"; inp.placeholder = "Текст субтитра в текущей точке…";
-        const addBtn = document.createElement("button");
-        addBtn.type = "button"; addBtn.className = "fpe-chip is-accent"; addBtn.textContent = "+ Субтитр";
+        const addRow = document.createElement("div"); addRow.className = "fpe-row-wrap";
+        const inp = document.createElement("input"); inp.className = "fpe-input"; inp.placeholder = "Текст субтитра в текущей точке…";
+        const addBtn = document.createElement("button"); addBtn.type = "button"; addBtn.className = "fpe-chip is-accent";
+        addBtn.innerHTML = `${ic("plus", 14)}<span>Субтитр</span>`;
         addBtn.addEventListener("click", () => {
-          const sb = {
-            id: uid("sub"),
-            text: inp.value.trim() || "Новый субтитр",
-            start: Number(currentTl.toFixed(2)),
-            end: Number(Math.min(totalDuration(), currentTl + 2.0).toFixed(2)),
-          };
-          state.subtitles.push(sb);
-          state.subtitles.sort((a, b) => a.start - b.start);
+          const sb = { id: uid("sub"), text: inp.value.trim() || "Новый субтитр", start: Number(currentTl.toFixed(2)), end: Number(Math.min(totalDuration(), currentTl + 2.0).toFixed(2)) };
+          state.subtitles.push(sb); state.subtitles.sort((a, b) => a.start - b.start);
           state.selectedItem = { type: "sub", id: sb.id };
-          pushHistory("Добавлен субтитр");
-          renderTimeline(); renderOverlays(); renderDrawer();
+          pushHistory("Добавлен субтитр"); renderTimeline(); renderOverlays(); renderDrawer();
         });
-        const impBtn = document.createElement("button");
-        impBtn.type = "button"; impBtn.className = "fpe-chip"; impBtn.textContent = "Импорт SRT";
+        const impBtn = document.createElement("button"); impBtn.type = "button"; impBtn.className = "fpe-chip"; impBtn.textContent = "Импорт SRT";
         impBtn.addEventListener("click", () => {
           const raw = window.prompt("Вставьте текст субтитров в формате SRT или VTT:");
           if (!raw) return;
           const parsed = parseSrtOrVtt(raw);
           if (!parsed.length) { mount.showToast("Не удалось распознать тайминги SRT/VTT"); return; }
-          state.subtitles = parsed;
-          pushHistory("Импорт субтитров");
-          renderTimeline(); renderOverlays(); renderDrawer();
+          state.subtitles = parsed; pushHistory("Импорт субтитров"); renderTimeline(); renderOverlays(); renderDrawer();
         });
-        addRow.append(inp, addBtn, impBtn);
-        dr.appendChild(addRow);
+        addRow.append(inp, addBtn, impBtn); dr.appendChild(addRow);
 
         const selSub = state.subtitles.find((s) => state.selectedItem && state.selectedItem.id === s.id) || state.subtitles[0];
         if (selSub) {
-          const edRow = document.createElement("div");
-          edRow.className = "fpe-row-wrap";
-          const edInp = document.createElement("input");
-          edInp.className = "fpe-input"; edInp.value = selSub.text;
+          const edRow = document.createElement("div"); edRow.className = "fpe-row-wrap";
+          const edInp = document.createElement("input"); edInp.className = "fpe-input"; edInp.value = selSub.text;
           edInp.addEventListener("input", () => { selSub.text = edInp.value; renderOverlays(); renderTimeline(); });
           edInp.addEventListener("change", () => pushHistory("Правка субтитра"));
-          const delSub = document.createElement("button");
-          delSub.type = "button"; delSub.className = "fpe-chip is-danger"; delSub.textContent = "Удалить";
-          delSub.addEventListener("click", () => {
-            state.subtitles = state.subtitles.filter((x) => x.id !== selSub.id);
-            state.selectedItem = null;
-            pushHistory("Удаление субтитра"); renderTimeline(); renderOverlays(); renderDrawer();
-          });
-          edRow.append(edInp, delSub);
-          dr.appendChild(edRow);
+          const delSub = document.createElement("button"); delSub.type = "button"; delSub.className = "fpe-chip is-danger";
+          delSub.innerHTML = `${ic("trash", 14)}<span>Удалить</span>`;
+          delSub.addEventListener("click", () => { state.subtitles = state.subtitles.filter((x) => x.id !== selSub.id); state.selectedItem = null; pushHistory("Удаление субтитра"); renderTimeline(); renderOverlays(); renderDrawer(); });
+          edRow.append(edInp, delSub); dr.appendChild(edRow);
           addSlider(dr, "Начало (сек)", 0, Math.max(0.05, selSub.end - 0.05), selSub.start, (v) => { selSub.start = v; renderTimeline(); renderOverlays(); }, () => pushHistory("Тайминг субтитра"), () => { selSub.start = 0; renderTimeline(); renderDrawer(); }, 0.05);
           addSlider(dr, "Конец (сек)", Math.min(totalDuration(), selSub.start + 0.05), totalDuration(), selSub.end, (v) => { selSub.end = v; renderTimeline(); renderOverlays(); }, () => pushHistory("Тайминг субтитра"), () => { selSub.end = Math.min(totalDuration(), selSub.start + 2); renderTimeline(); renderDrawer(); }, 0.05);
         }
       } else if (activeCat === "stickers") {
-        const row = document.createElement("div");
-        row.className = "fpe-row";
+        const row = document.createElement("div"); row.className = "fpe-row";
         STICKERS.forEach((em) => {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = "fpe-chip"; b.style.fontSize = "18px"; b.textContent = em;
+          const b = document.createElement("button"); b.type = "button"; b.className = "fpe-chip"; b.style.fontSize = "18px"; b.textContent = em;
           b.addEventListener("click", () => {
-            const st = { id: uid("stk"), emoji: em, start: currentTl, end: Math.min(totalDuration(), currentTl + 2.5), x: 0.5, y: 0.5, size: 54, rotate: 0, opacity: 1, visible: true, locked: false };
-            state.stickers.push(st);
-            state.selectedItem = { type: "sticker", id: st.id };
-            pushHistory("Стикер");
-            renderTimeline(); renderOverlays(); renderDrawer();
+            const st = {
+              id: uid("stk"), emoji: em, start: currentTl, end: Math.min(totalDuration(), currentTl + 2.5),
+              x: 0.5, y: 0.5, size: 54, rotate: 0, opacity: 1,
+              animIn: "bounce", animOut: "none", animCombo: "none", animDur: 0.5, animDelay: 0, animEasing: "easeOut", comboSpeed: 1,
+              visible: true, locked: false,
+            };
+            state.stickers.push(st); state.selectedItem = { type: "sticker", id: st.id };
+            pushHistory("Стикер"); renderTimeline(); renderOverlays(); renderDrawer();
           });
           row.appendChild(b);
         });
@@ -1854,21 +1740,12 @@
         if (selSt) {
           addSlider(dr, "Размер", 24, 120, selSt.size, (v) => { selSt.size = v; renderOverlays(); }, () => pushHistory("Размер стикера"), () => { selSt.size = 54; renderOverlays(); renderDrawer(); });
           addSlider(dr, "Поворот (°)", -180, 180, selSt.rotate || 0, (v) => { selSt.rotate = v; renderOverlays(); }, () => pushHistory("Поворот стикера"), () => { selSt.rotate = 0; renderOverlays(); renderDrawer(); });
-          const delSt = document.createElement("button");
-          delSt.type = "button"; delSt.className = "fpe-chip is-danger"; delSt.textContent = "Удалить стикер";
-          delSt.addEventListener("click", () => {
-            state.stickers = state.stickers.filter((x) => x.id !== selSt.id);
-            state.selectedItem = null;
-            pushHistory("Удаление стикера"); renderTimeline(); renderOverlays(); renderDrawer();
-          });
-          dr.appendChild(delSt);
         }
       } else if (activeCat === "effects") {
-        const row = document.createElement("div");
-        row.className = "fpe-row";
+        const row = document.createElement("div"); row.className = "fpe-row";
         core.EFFECTS.forEach((ef) => {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = `fpe-chip ${state.effectId === ef.id ? "is-active" : ""}`; b.textContent = ef.name;
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${state.effectId === ef.id ? "is-active" : ""}`; b.textContent = ef.name;
           b.addEventListener("click", () => { state.effectId = ef.id; pushHistory(`Эффект: ${ef.name}`); applyVisualsAt(currentTl); renderDrawer(); });
           row.appendChild(b);
         });
@@ -1877,11 +1754,10 @@
           addSlider(dr, "Сила эффекта", 0, 100, state.effectStrength, (v) => { state.effectStrength = v; applyVisualsAt(currentTl); }, () => pushHistory("Сила эффекта"), () => { state.effectStrength = 55; applyVisualsAt(currentTl); renderDrawer(); });
         }
       } else if (activeCat === "filters") {
-        const row = document.createElement("div");
-        row.className = "fpe-row";
+        const row = document.createElement("div"); row.className = "fpe-row";
         core.FILTERS.forEach((flt) => {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = `fpe-chip ${state.filterId === flt.id ? "is-active" : ""}`; b.textContent = flt.name;
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${state.filterId === flt.id ? "is-active" : ""}`; b.textContent = flt.name;
           b.addEventListener("click", () => { state.filterId = flt.id; pushHistory(`Фильтр: ${flt.name}`); applyVisualsAt(currentTl); renderDrawer(); });
           row.appendChild(b);
         });
@@ -1890,95 +1766,78 @@
           addSlider(dr, "Интенсивность", 0, 100, state.filterIntensity, (v) => { state.filterIntensity = v; applyVisualsAt(currentTl); }, () => pushHistory("Интенсивность фильтра"), () => { state.filterIntensity = 100; applyVisualsAt(currentTl); renderDrawer(); });
         }
       } else if (activeCat === "color") {
-        const rst = document.createElement("button");
-        rst.type = "button"; rst.className = "fpe-chip is-danger"; rst.style.marginBottom = "8px"; rst.textContent = "Сбросить цветокоррекцию";
+        const rst = document.createElement("button"); rst.type = "button"; rst.className = "fpe-chip is-danger"; rst.style.marginBottom = "8px";
+        rst.innerHTML = `${ic("rotate-ccw", 14)}<span>Сбросить цветокоррекцию</span>`;
         rst.addEventListener("click", () => { state.color = core.defaultColorState(); pushHistory("Сброс цвета"); applyVisualsAt(currentTl); renderDrawer(); });
         dr.appendChild(rst);
         core.COLOR_CONTROLS.forEach((ctrl) => {
           addSlider(dr, ctrl.label, ctrl.min, ctrl.max, state.color[ctrl.key] || 0, (v) => { state.color[ctrl.key] = v; applyVisualsAt(currentTl); }, () => pushHistory(ctrl.label), () => { state.color[ctrl.key] = 0; applyVisualsAt(currentTl); renderDrawer(); });
         });
       } else if (activeCat === "crop" && selClip) {
-        const aRow = document.createElement("div");
-        aRow.className = "fpe-row";
+        const aRow = document.createElement("div"); aRow.className = "fpe-row";
         ["orig", "9:16", "16:9", "1:1", "4:5", "4:3"].forEach((a) => {
-          const b = document.createElement("button");
-          b.type = "button"; b.className = `fpe-chip ${state.aspect === a ? "is-active" : ""}`; b.textContent = a === "orig" ? "Оригинал" : a;
+          const b = document.createElement("button"); b.type = "button";
+          b.className = `fpe-chip ${state.aspect === a ? "is-active" : ""}`; b.textContent = a === "orig" ? "Оригинал" : a;
           b.addEventListener("click", () => { state.aspect = a; pushHistory(`Кадр ${a}`); resizeVideoBox(); renderDrawer(); });
           aRow.appendChild(b);
         });
         dr.appendChild(aRow);
-        const tRow = document.createElement("div");
-        tRow.className = "fpe-row-wrap";
-        const rBtn = document.createElement("button");
-        rBtn.type = "button"; rBtn.className = "fpe-chip"; rBtn.textContent = "↻ Поворот 90°";
+        const tRow = document.createElement("div"); tRow.className = "fpe-row-wrap";
+        const rBtn = document.createElement("button"); rBtn.type = "button"; rBtn.className = "fpe-chip"; rBtn.innerHTML = `${ic("rotate-cw", 14)}<span>Поворот 90°</span>`;
         rBtn.addEventListener("click", () => { selClip.rotate90 = ((selClip.rotate90 || 0) + 90) % 360; pushHistory("Поворот"); applyVisualsAt(currentTl); });
-        const fBtn = document.createElement("button");
-        fBtn.type = "button"; fBtn.className = "fpe-chip"; fBtn.textContent = "⇄ Отразить";
+        const fBtn = document.createElement("button"); fBtn.type = "button"; fBtn.className = "fpe-chip"; fBtn.innerHTML = `${ic("flip-h", 14)}<span>Отразить</span>`;
         fBtn.addEventListener("click", () => { selClip.flipH = !selClip.flipH; pushHistory("Отражение"); applyVisualsAt(currentTl); });
-        const pipBtn = document.createElement("button");
-        pipBtn.type = "button"; pipBtn.className = "fpe-chip is-accent"; pipBtn.textContent = "+ Наложить фото/видео (PIP)";
+        const pipBtn = document.createElement("button"); pipBtn.type = "button"; pipBtn.className = "fpe-chip is-accent"; pipBtn.innerHTML = `${ic("image-plus", 14)}<span>Наложить фото/видео (PIP)</span>`;
         pipBtn.addEventListener("click", () => { pendingFilePurpose = "add_pip"; hiddenFileInput.accept = "image/*,video/*"; hiddenFileInput.click(); });
-        tRow.append(rBtn, fBtn, pipBtn);
-        dr.appendChild(tRow);
+        tRow.append(rBtn, fBtn, pipBtn); dr.appendChild(tRow);
       } else if (activeCat === "layers") {
-        const list = document.createElement("div");
-        list.className = "fpe-card-list";
+        const list = document.createElement("div"); list.className = "fpe-card-list";
         const addGroup = (arr, type, labelFn) => {
           arr.forEach((item, idx) => {
             const row = document.createElement("div");
             row.className = `fpe-layer-item ${state.selectedItem && state.selectedItem.id === item.id ? "is-active" : ""}`;
-            row.innerHTML = `<div class="fpe-layer-name">${item.locked ? "🔒 " : ""}${labelFn(item)}</div>`;
-            const acts = document.createElement("div");
-            acts.className = "fpe-layer-actions";
-            const mk = (t, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); return b; };
-            if ("visible" in item) acts.appendChild(mk(item.visible === false ? "○" : "👁", () => { item.visible = item.visible === false; pushHistory("Видимость"); renderOverlays(); renderDrawer(); }));
-            if ("locked" in item) acts.appendChild(mk(item.locked ? "🔒" : "🔓", () => { item.locked = !item.locked; pushHistory("Блокировка"); renderDrawer(); }));
-            acts.appendChild(mk("🗑", () => {
+            row.innerHTML = `<div class="fpe-layer-name">${labelFn(item)}</div>`;
+            const acts = document.createElement("div"); acts.className = "fpe-layer-actions";
+            const mk = (icName, title, fn) => {
+              const b = document.createElement("button"); b.type = "button"; b.innerHTML = ic(icName, 13); b.title = title;
+              b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); return b;
+            };
+            if ("visible" in item) acts.appendChild(mk(item.visible === false ? "eye-off" : "eye", "Видимость", () => { item.visible = item.visible === false; pushHistory("Видимость"); renderOverlays(); renderDrawer(); }));
+            if ("locked" in item) acts.appendChild(mk(item.locked ? "lock" : "unlock", "Блокировка", () => { item.locked = !item.locked; pushHistory("Блокировка"); renderDrawer(); }));
+            acts.appendChild(mk("trash", "Удалить", () => {
               if (item.locked) { mount.showToast("Слой заблокирован"); return; }
-              arr.splice(idx, 1);
-              pushHistory("Удаление слоя"); renderTimeline(); renderOverlays(); renderDrawer();
+              arr.splice(idx, 1); pushHistory("Удаление слоя"); renderTimeline(); renderOverlays(); renderDrawer();
             }));
             row.appendChild(acts);
             row.addEventListener("click", () => { state.selectedItem = { type, id: item.id }; renderDrawer(); renderOverlays(); });
             list.appendChild(row);
           });
         };
-        addGroup(state.pips, "pip", (p) => `▣ ${p.name}`);
-        addGroup(state.texts, "text", (t) => `T ${t.text}`);
-        addGroup(state.stickers, "sticker", (s) => `${s.emoji} Стикер`);
-        addGroup(state.subtitles, "sub", (s) => `CC ${s.text}`);
-        addGroup(state.audioTracks, "audio", (a) => `🎵 ${a.name}`);
-        if (!list.children.length) {
-          dr.innerHTML += `<div class="fpe-hint">Дополнительных слоёв пока нет. Добавьте текст, стикер, субтитры, PIP или аудио.</div>`;
-        } else {
-          dr.appendChild(list);
-        }
+        addGroup(state.pips, "pip", (p) => `PIP: ${p.name}`);
+        addGroup(state.texts, "text", (t) => `Текст: ${t.text}`);
+        addGroup(state.stickers, "sticker", (s) => `Стикер: ${s.emoji}`);
+        addGroup(state.subtitles, "sub", (s) => `Субтитр: ${s.text}`);
+        addGroup(state.audioTracks, "audio", (a) => `Аудио: ${a.name}`);
+        if (!list.children.length) dr.innerHTML += `<div class="fpe-hint">Дополнительных слоёв пока нет. Добавьте текст, стикер, субтитры, PIP или аудио.</div>`;
+        else dr.appendChild(list);
       }
     }
 
-    /* Загрузка метаданных видео */
     vid.addEventListener("loadedmetadata", () => {
       const d = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5;
       if (state.clips.length === 1 && state.clips[0].srcUrl === ctx.mediaUrl && state.clips[0].end === 5 && d !== 5) {
-        state.clips[0].end = d;
-        state.clips[0].srcDur = d;
-        history = [JSON.stringify(state)];
-        historyIdx = 0;
+        state.clips[0].end = d; state.clips[0].srcDur = d;
+        history = [JSON.stringify(state)]; historyIdx = 0;
       }
-      resizeVideoBox();
-      applyVisualsAt(currentTl);
-      renderTimeline();
+      resizeVideoBox(); applyVisualsAt(currentTl); renderTimeline();
     });
 
     const onResize = () => resizeVideoBox();
     window.addEventListener("resize", onResize);
 
-    renderDock();
-    renderDrawer();
-    renderTimeline();
-    resizeVideoBox();
+    renderDock(); renderDrawer(); renderTimeline(); resizeVideoBox();
 
-    /* Экспорт с реальным прогрессом и поддержкой отмены */
+    /* Экспорт видео с 100% паритетом всех эффектов, переходов, анимаций, ключевых кадров и реверса */
     async function exportMedia(onProgress, cfg, signal) {
       stopPlayback();
       const exp = cfg || {};
@@ -1995,8 +1854,7 @@
       const outW = Math.max(240, Math.round(outH * ratio) & ~1);
 
       const canvas = document.createElement("canvas");
-      canvas.width = outW;
-      canvas.height = outH;
+      canvas.width = outW; canvas.height = outH;
       const g = canvas.getContext("2d");
 
       const mimeCandidates = exp.format === "mp4"
@@ -2007,17 +1865,13 @@
         : "video/webm";
       const bps = exp.quality === "low" ? 1400000 : (exp.quality === "medium" ? 2800000 : 5200000);
 
-      /* Предзагрузка картинок для freeze/image клипов и PIP */
       const imgMap = new Map();
       const urlsToLoad = new Set();
       state.clips.forEach((c) => { if (c.kind !== "video") urlsToLoad.add(c.srcUrl); });
       state.pips.forEach((p) => { if (p.kind === "image") urlsToLoad.add(p.srcUrl); });
       await Promise.all(Array.from(urlsToLoad).map((u) => new Promise((res) => {
-        const im = new Image();
-        im.crossOrigin = "anonymous";
-        im.onload = () => { imgMap.set(u, im); res(); };
-        im.onerror = () => res();
-        im.src = u;
+        const im = new Image(); im.crossOrigin = "anonymous";
+        im.onload = () => { imgMap.set(u, im); res(); }; im.onerror = () => res(); im.src = u;
       })));
 
       const stream = canvas.captureStream(fps);
@@ -2035,16 +1889,13 @@
       let thumbBlob = null;
 
       while (t <= tot) {
-        if (signal && signal.aborted) {
-          try { rec.stop(); } catch (_) {}
-          throw new Error("Экспорт отменён");
-        }
+        if (signal && signal.aborted) { try { rec.stop(); } catch (_) {} throw new Error("Экспорт отменён"); }
         const loc = locateAt(t);
         g.fillStyle = projectSettings.bgColor || "#000000";
         g.fillRect(0, 0, outW, outH);
 
         if (loc && !state.trackMuted.video) {
-          const { clip, localTl, dur, srcTime } = loc;
+          const { clip, index, localTl, dur, srcTime } = loc;
           let drawSrc = null;
           if (clip.kind === "video") {
             if (activeSrcUrl !== clip.srcUrl) { activeSrcUrl = clip.srcUrl; vid.src = clip.srcUrl; }
@@ -2057,24 +1908,19 @@
 
           if (drawSrc) {
             const tf = evalClipTransform(clip, localTl, dur);
-            const tr = clip.transition || "none";
-            const trDur = Math.min(dur * 0.45, Number(clip.transitionDur) || 0.5);
-            let trTx = 0, trScale = 1, trOp = 1, veilCol = "", veilOp = 0;
-            if (tr !== "none" && localTl < trDur && loc.index > 0) {
-              const p = smoothstep(localTl / Math.max(0.05, trDur));
-              if (tr === "dissolve") trOp = p;
-              else if (tr === "fade_black") { veilCol = "#000"; veilOp = 1 - p; }
-              else if (tr === "fade_white") { veilCol = "#fff"; veilOp = 1 - p; }
-              else if (tr === "slide_left") trTx = (1 - p) * outW;
-              else if (tr === "zoom") trScale = 1 + (1 - p) * 0.35;
-            }
-
+            const tr = evalTransition(clip, index, localTl, dur);
             g.save();
-            g.filter = baseCssFilter;
-            g.globalAlpha = Math.max(0, Math.min(1, tf.opacity * trOp));
-            g.translate(outW / 2 + (tf.x / 100) * outW + trTx, outH / 2 + (tf.y / 100) * outH);
-            g.rotate((tf.rotate * Math.PI) / 180);
-            g.scale(tf.scale * trScale * (clip.flipH ? -1 : 1), tf.scale * trScale);
+            if (tr.clipPath && tr.clipPath.startsWith("inset(")) {
+              const pct = parseFloat(tr.clipPath.split(" ").pop()) || 0;
+              g.beginPath();
+              g.rect((pct / 100) * outW, 0, outW * (1 - pct / 100), outH);
+              g.clip();
+            }
+            g.filter = tr.blurPx > 0.2 ? `${baseCssFilter} blur(${tr.blurPx.toFixed(1)}px)` : baseCssFilter;
+            g.globalAlpha = Math.max(0, Math.min(1, tf.opacity * tr.opacity));
+            g.translate(outW / 2 + ((tf.x + tr.tx) / 100) * outW, outH / 2 + (tf.y / 100) * outH);
+            g.rotate(((tf.rotate + tr.rotate) * Math.PI) / 180);
+            g.scale(tf.scale * tr.scale * (clip.flipH ? -1 : 1), tf.scale * tr.scale);
 
             const sw = drawSrc.videoWidth || drawSrc.naturalWidth || outW;
             const sh = drawSrc.videoHeight || drawSrc.naturalHeight || outH;
@@ -2082,84 +1928,96 @@
             g.drawImage(drawSrc, -(sw * scFit) / 2, -(sh * scFit) / 2, sw * scFit, sh * scFit);
             g.restore();
 
-            if (veilOp > 0.01) {
-              g.fillStyle = veilCol;
-              g.globalAlpha = veilOp;
+            /* Все эффекты (включая глитч, шум, зерно, блики, свечение, кинорамку, виньетку) */
+            if (core && core.applyCanvasEffectOverlay) {
+              core.applyCanvasEffectOverlay(g, outW, outH, state.effectId, state.effectStrength, effColor.vignette || 0);
+            }
+
+            if (tr.veilOpacity > 0.01) {
+              g.fillStyle = tr.veilColor || "#000";
+              g.globalAlpha = tr.veilOpacity;
               g.fillRect(0, 0, outW, outH);
               g.globalAlpha = 1;
             }
           }
         }
 
-        /* PIP, текст, стикеры, субтитры в кадре экспорта */
+        /* PIP с анимацией */
         if (!state.trackMuted.pip) {
           state.pips.forEach((p) => {
             if (p.visible === false || t < p.start || t > p.end) return;
             const im = imgMap.get(p.srcUrl);
             if (!im) return;
+            const anim = core.evalObjectAnimation(p, t - p.start, Math.max(0.1, p.end - p.start));
             const pw = outW * (p.scale || 0.34);
             const ph = pw * (im.naturalHeight / (im.naturalWidth || 1));
             g.save();
-            g.globalAlpha = p.opacity ?? 1;
-            g.drawImage(im, p.x * outW - pw / 2, p.y * outH - ph / 2, pw, ph);
+            g.globalAlpha = (p.opacity ?? 1) * anim.opacity;
+            g.translate((p.x + anim.dx / 100) * outW, (p.y + anim.dy / 100) * outH);
+            g.rotate((((p.rotate || 0) + anim.rotate) * Math.PI) / 180);
+            g.scale(anim.scale, anim.scale);
+            g.drawImage(im, -pw / 2, -ph / 2, pw, ph);
             g.restore();
           });
         }
+
+        /* Текст с фоном и анимацией */
         if (!state.trackMuted.text) {
           state.texts.forEach((tx) => {
             if (tx.visible === false || t < tx.start || t > tx.end) return;
+            const anim = core.evalObjectAnimation(tx, t - tx.start, Math.max(0.1, tx.end - tx.start));
             g.save();
-            g.globalAlpha = tx.opacity ?? 1;
-            g.translate(tx.x * outW, tx.y * outH);
-            g.rotate(((tx.rotate || 0) * Math.PI) / 180);
+            g.globalAlpha = (tx.opacity ?? 1) * anim.opacity;
+            g.translate((tx.x + anim.dx / 100) * outW, (tx.y + anim.dy / 100) * outH);
+            g.rotate((((tx.rotate || 0) + anim.rotate) * Math.PI) / 180);
+            g.scale(anim.scale, anim.scale);
             const fs = Math.round((tx.fontSize || 32) * (outW / 420));
             g.font = `800 ${fs}px ${tx.font || "sans-serif"}`;
-            g.textAlign = tx.align || "center";
-            g.textBaseline = "middle";
-            if ((tx.strokeWidth || 0) > 0) {
-              g.lineWidth = tx.strokeWidth * (outW / 420);
-              g.strokeStyle = tx.strokeColor || "#000";
-              g.strokeText(tx.text || "", 0, 0);
+            g.textAlign = tx.align || "center"; g.textBaseline = "middle";
+            if ((tx.bgOpacity || 0) > 0) {
+              const tw = g.measureText(tx.text || "").width + fs * 0.8;
+              g.fillStyle = hexToRgba(tx.bgColor || "#000000", tx.bgOpacity);
+              g.beginPath(); g.roundRect(-tw / 2, -fs * 0.72, tw, fs * 1.44, 10); g.fill();
             }
-            g.fillStyle = tx.color || "#fff";
-            g.fillText(tx.text || "", 0, 0);
+            if ((tx.strokeWidth || 0) > 0) { g.lineWidth = tx.strokeWidth * (outW / 420); g.strokeStyle = tx.strokeColor || "#000"; g.strokeText(tx.text || "", 0, 0); }
+            g.fillStyle = tx.color || "#fff"; g.fillText(tx.text || "", 0, 0);
             g.restore();
           });
         }
+
+        /* Стикеры с анимацией */
         if (!state.trackMuted.sticker) {
           state.stickers.forEach((st) => {
             if (st.visible === false || t < st.start || t > st.end) return;
+            const anim = core.evalObjectAnimation(st, t - st.start, Math.max(0.1, st.end - st.start));
             g.save();
-            g.globalAlpha = st.opacity ?? 1;
-            g.translate(st.x * outW, st.y * outH);
-            g.rotate(((st.rotate || 0) * Math.PI) / 180);
+            g.globalAlpha = (st.opacity ?? 1) * anim.opacity;
+            g.translate((st.x + anim.dx / 100) * outW, (st.y + anim.dy / 100) * outH);
+            g.rotate((((st.rotate || 0) + anim.rotate) * Math.PI) / 180);
+            g.scale(anim.scale, anim.scale);
             g.font = `${Math.round((st.size || 54) * (outW / 420))}px sans-serif`;
             g.textAlign = "center"; g.textBaseline = "middle";
             g.fillText(st.emoji || "✨", 0, 0);
             g.restore();
           });
         }
+
+        /* Субтитры */
         if (!state.trackMuted.sub) {
           const activeSub = state.subtitles.find((s) => t >= s.start && t < s.end);
           if (activeSub) {
             const fs = Math.max(18, Math.round(outW * 0.048));
             g.save();
-            g.font = `700 ${fs}px sans-serif`;
-            g.textAlign = "center"; g.textBaseline = "middle";
+            g.font = `700 ${fs}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
             const tw = Math.min(outW * 0.88, g.measureText(activeSub.text).width + 24);
             g.fillStyle = "rgba(8,10,16,0.78)";
-            g.beginPath();
-            g.roundRect(outW / 2 - tw / 2, outH * 0.86 - fs, tw, fs * 1.9, 10);
-            g.fill();
-            g.fillStyle = "#fff";
-            g.fillText(activeSub.text, outW / 2, outH * 0.86);
+            g.beginPath(); g.roundRect(outW / 2 - tw / 2, outH * 0.86 - fs, tw, fs * 1.9, 10); g.fill();
+            g.fillStyle = "#fff"; g.fillText(activeSub.text, outW / 2, outH * 0.86);
             g.restore();
           }
         }
 
-        if (!thumbBlob) {
-          thumbBlob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.82));
-        }
+        if (!thumbBlob) thumbBlob = await new Promise((res) => canvas.toBlob(res, "image/jpeg", 0.82));
         const pct = Math.min(96, Math.round((t / Math.max(0.1, tot)) * 95));
         if (onProgress) onProgress(`Рендеринг видео… ${pct}%`, pct);
         t += dt;
@@ -2168,56 +2026,25 @@
       rec.stop();
       const blob = await recDone;
       const ext = mime.includes("mp4") ? "mp4" : "webm";
-      return {
-        blob,
-        thumbBlob,
-        filename: `edited_${Date.now()}.${ext}`,
-        width: outW,
-        height: outH,
-        durationSec: Math.round(tot),
-      };
+      return { blob, thumbBlob, filename: `edited_${Date.now()}.${ext}`, width: outW, height: outH, durationSec: Math.round(tot) };
     }
 
     return {
-      undo,
-      redo,
-      resetAll,
-      setCompareOriginal(on) {
-        compareOriginal = Boolean(on);
-        applyVisualsAt(currentTl);
-        renderOverlays();
-      },
-      setFitMode(mode) {
-        fitMode = mode === "cover" ? "cover" : "contain";
-        resizeVideoBox();
-      },
-      setViewTransform(zoom, panX, panY) {
-        viewTransform = { zoom, panX, panY };
-        resizeVideoBox();
-      },
-      applyProjectSettings(settings) {
-        projectSettings = Object.assign({}, projectSettings, settings || {});
-        if (settings && settings.aspect) state.aspect = settings.aspect;
-        resizeVideoBox();
-      },
-      serializeProject() {
-        return clone(state);
-      },
+      undo, redo, resetAll,
+      setCompareOriginal(on) { compareOriginal = Boolean(on); applyVisualsAt(currentTl); renderOverlays(); },
+      setFitMode(mode) { fitMode = mode === "cover" ? "cover" : "contain"; resizeVideoBox(); },
+      setViewTransform(zoom, panX, panY) { viewTransform = { zoom, panX, panY }; resizeVideoBox(); },
+      applyProjectSettings(settings) { projectSettings = Object.assign({}, projectSettings, settings || {}); if (settings && settings.aspect) state.aspect = settings.aspect; resizeVideoBox(); },
+      serializeProject() { return clone(state); },
       restoreProject(data) {
         if (!data || !Array.isArray(data.clips) || !data.clips.length) return;
         stopPlayback();
         state = Object.assign(makeInitialState(5), clone(data));
-        /* Если в восстановленном проекте был временный blob URL, заменяем на текущий mediaUrl */
-        state.clips.forEach((c) => {
-          if (c.kind === "video" && (!c.srcUrl || c.srcUrl.startsWith("blob:"))) c.srcUrl = ctx.mediaUrl;
-        });
+        state.clips.forEach((c) => { if (c.kind === "video" && (!c.srcUrl || c.srcUrl.startsWith("blob:"))) c.srcUrl = ctx.mediaUrl; });
         state.selectedClipId = state.clips[0].id;
-        history = [JSON.stringify(state)];
-        historyIdx = 0;
+        history = [JSON.stringify(state)]; historyIdx = 0;
         mount.updateHistoryButtons(false, false);
-        seekTimeline(0);
-        renderTimeline();
-        renderDrawer();
+        seekTimeline(0); renderTimeline(); renderDrawer();
       },
       exportMedia,
       destroy() {
@@ -2226,9 +2053,7 @@
         clearTimeout(autosaveTimer);
         clearInterval(voiceTimerId);
         window.removeEventListener("resize", onResize);
-        audioRuntime.forEach((rt) => {
-          try { rt.el.pause(); rt.el.src = ""; rt.ctx && rt.ctx.close(); } catch (_) {}
-        });
+        audioRuntime.forEach((rt) => { try { rt.el.pause(); rt.el.src = ""; rt.ctx && rt.ctx.close(); } catch (_) {} });
         audioRuntime.clear();
         blobUrlsToRevoke.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) {} });
         if (hiddenFileInput.parentNode) hiddenFileInput.parentNode.removeChild(hiddenFileInput);

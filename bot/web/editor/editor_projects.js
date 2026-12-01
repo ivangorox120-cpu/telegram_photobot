@@ -1,18 +1,78 @@
-/* FrankPhoto Studio Pro v72 — хранилище проектов (IndexedDB), общие фильтры/эффекты и Web Audio SFX */
+/* FrankPhoto Studio Pro v74 — векторные SVG-иконки (Lucide), проекты (IndexedDB), анимации, фильтры, эффекты и Web Audio SFX */
 (function () {
   "use strict";
 
-  const DB_NAME = "FrankPhotoStudioDB_v72";
+  /* Векторные иконки в едином стиле Lucide (24x24, stroke 1.85, round caps/joins) */
+  const ICON_PATHS = {
+    "arrow-left": '<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>',
+    "undo": '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    "redo": '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>',
+    "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+    "eye": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    "eye-off": '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/>',
+    "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    "download": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    "play": '<polygon points="6 4 20 12 6 20 6 4"/>',
+    "pause": '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    "scissors": '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
+    "gauge": '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    "diamond": '<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z"/>',
+    "music": '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    "type": '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
+    "captions": '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/>',
+    "smile": '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>',
+    "sparkles": '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+    "palette": '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/>',
+    "sliders": '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
+    "transition": '<path d="M4 6h7v12H4z"/><path d="M13 6h7v12h-7z"/><path d="m10 9 4 3-4 3"/>',
+    "crop": '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+    "layers": '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    "wand": '<path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/>',
+    "brush": '<path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02Z"/>',
+    "select": '<path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/>',
+    "mask": '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" opacity="0.35"/>',
+    "image-plus": '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+    "film": '<rect x="2" y="3" width="20" height="18" rx="2"/><line x1="7" y1="3" x2="7" y2="21"/><line x1="17" y1="3" x2="17" y2="21"/><line x1="2" y1="12" x2="22" y2="12"/>',
+    "magnet": '<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15Z"/>',
+    "plus": '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    "minus": '<line x1="5" y1="12" x2="19" y2="12"/>',
+    "copy": '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    "trash": '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    "unlock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+    "volume": '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
+    "volume-x": '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
+    "mic": '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
+    "rotate-cw": '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+    "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "flip-h": '<path d="M8 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/>',
+    "rewind": '<polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/>',
+    "snowflake": '<line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>',
+    "replace": '<path d="M14 4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2Z"/><path d="M2 16a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path d="M3 10a7 7 0 0 1 7-7"/><path d="M21 14a7 7 0 0 1-7 7"/>',
+    "merge": '<path d="m8 6 4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/>',
+    "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "maximize": '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    "check": '<polyline points="20 6 9 17 4 12"/>',
+  };
+
+  function icon(name, size) {
+    const s = Number(size) || 18;
+    const body = ICON_PATHS[name] || ICON_PATHS.sparkles;
+    return `<svg class="fpe-svg-ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+
+  /* IndexedDB + localStorage + in-memory fallback для проектов */
+  const DB_NAME = "FrankPhotoStudioDB_v74";
   const STORE_NAME = "projects";
-  const LS_PREFIX = "fp_studio_proj_v72:";
+  const LS_PREFIX = "fp_studio_proj_v74:";
   const memoryStore = new Map();
 
   function openDb() {
-    return new Promise((resolve, reject) => {
-      if (typeof indexedDB === "undefined") {
-        resolve(null);
-        return;
-      }
+    return new Promise((resolve) => {
+      if (typeof indexedDB === "undefined") { resolve(null); return; }
       try {
         const req = indexedDB.open(DB_NAME, 1);
         req.onupgradeneeded = () => {
@@ -54,9 +114,7 @@
         try { db.close(); } catch (__) {}
       }
     }
-    try {
-      localStorage.setItem(LS_PREFIX + payload.id, JSON.stringify(payload));
-    } catch (_) {}
+    try { localStorage.setItem(LS_PREFIX + payload.id, JSON.stringify(payload)); } catch (_) {}
     return true;
   }
 
@@ -88,6 +146,7 @@
   async function deleteProject(id) {
     if (!id) return;
     const key = String(id);
+    memoryStore.delete(key);
     const db = await openDb();
     if (db) {
       try {
@@ -102,12 +161,12 @@
         try { db.close(); } catch (__) {}
       }
     }
-    memoryStore.delete(key);
     try { localStorage.removeItem(LS_PREFIX + key); } catch (_) {}
   }
 
   async function listProjects(mediaType) {
-    const items = [];
+    const map = new Map();
+    memoryStore.forEach((p, k) => { if (!mediaType || p.mediaType === mediaType) map.set(k, p); });
     const db = await openDb();
     if (db) {
       try {
@@ -118,9 +177,7 @@
           req.onerror = () => resolve([]);
         });
         db.close();
-        all.forEach((p) => {
-          if (!mediaType || p.mediaType === mediaType) items.push(p);
-        });
+        all.forEach((p) => { if (!mediaType || p.mediaType === mediaType) map.set(p.id, p); });
       } catch (_) {
         try { db.close(); } catch (__) {}
       }
@@ -130,15 +187,14 @@
           const k = localStorage.key(i);
           if (!k || !k.startsWith(LS_PREFIX)) continue;
           const p = JSON.parse(localStorage.getItem(k) || "null");
-          if (p && (!mediaType || p.mediaType === mediaType)) items.push(p);
+          if (p && (!mediaType || p.mediaType === mediaType)) map.set(p.id, p);
         }
       } catch (_) {}
     }
-    items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    return items;
+    return Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
-  /* 10 параметров цветокоррекции (единый стандарт для фото и видео) */
+  /* 10 параметров цветокоррекции */
   const COLOR_CONTROLS = [
     { key: "brightness", label: "Яркость", min: -100, max: 100 },
     { key: "contrast", label: "Контраст", min: -100, max: 100 },
@@ -158,7 +214,7 @@
     return o;
   }
 
-  /* 16 фильтров с реальными коэффициентами */
+  /* 16 фильтров */
   const FILTERS = [
     { id: "none", name: "Оригинал", adj: {} },
     { id: "vivid", name: "Сочный", adj: { contrast: 18, saturation: 28, brightness: 5 } },
@@ -178,20 +234,145 @@
     { id: "hdr", name: "Чёткий HDR", adj: { contrast: 26, sharpness: 40, saturation: 18 } },
   ];
 
-  /* 10 категорий эффектов */
+  /* 11 эффектов (одинаково работают в превью и при экспорте фото/видео) */
   const EFFECTS = [
     { id: "none", name: "Без эффекта", cat: "Базовые" },
+    { id: "glow", name: "Свечение", cat: "Световые эффекты" },
+    { id: "blur", name: "Размытие", cat: "Размытие" },
     { id: "cinema_bars", name: "Кинорамка", cat: "Кинематографические" },
     { id: "vintage_film", name: "Винтаж 35мм", cat: "Винтажные" },
-    { id: "blur", name: "Размытие", cat: "Размытие" },
     { id: "light_leak", name: "Световой блик", cat: "Световые эффекты" },
     { id: "glitch", name: "Глитч RGB", cat: "Глитч" },
     { id: "noise", name: "Цифровой шум", cat: "Шум" },
     { id: "grain", name: "Кинозерно", cat: "Зернистость" },
-    { id: "duotone", name: "Цветовой дуотон", cat: "Цветовые эффекты" },
-    { id: "distort", name: "Искажение волна", cat: "Искажения" },
-    { id: "motion", name: "Эффект движения", cat: "Эффекты движения" },
+    { id: "duotone", name: "Дуотон", cat: "Цветовые эффекты" },
+    { id: "distort", name: "Волна", cat: "Искажения" },
+    { id: "motion", name: "Движение", cat: "Эффекты движения" },
   ];
+
+  /* 11 профессиональных переходов */
+  const TRANSITIONS = [
+    { id: "none", name: "Нет" },
+    { id: "dissolve", name: "Растворение" },
+    { id: "fade_black", name: "Затемнение" },
+    { id: "fade_white", name: "Осветление" },
+    { id: "flash", name: "Вспышка" },
+    { id: "slide_left", name: "Сдвиг влево" },
+    { id: "slide_right", name: "Сдвиг вправо" },
+    { id: "wipe_left", name: "Вытеснение" },
+    { id: "zoom", name: "Масштаб" },
+    { id: "blur", name: "Размытие" },
+    { id: "spin", name: "Поворот" },
+  ];
+
+  /* Единая библиотека анимаций (Вход, Выход, Комбо) + функции плавности */
+  const ANIM_IN = [
+    { id: "none", name: "Нет" },
+    { id: "fade", name: "Появление" },
+    { id: "zoom_in", name: "Увеличение" },
+    { id: "zoom_out_in", name: "Приближение издали" },
+    { id: "slide_up", name: "Снизу вверх" },
+    { id: "slide_down", name: "Сверху вниз" },
+    { id: "slide_left", name: "Справа налево" },
+    { id: "slide_right", name: "Слева направо" },
+    { id: "rotate_in", name: "Поворот" },
+    { id: "bounce", name: "Пружина" },
+  ];
+
+  const ANIM_OUT = [
+    { id: "none", name: "Нет" },
+    { id: "fade", name: "Исчезновение" },
+    { id: "zoom_out", name: "Уменьшение" },
+    { id: "slide_down", name: "Уход вниз" },
+    { id: "slide_up", name: "Уход вверх" },
+    { id: "rotate_out", name: "Закручивание" },
+  ];
+
+  const ANIM_COMBO = [
+    { id: "none", name: "Нет" },
+    { id: "ken_burns", name: "Плавный наезд" },
+    { id: "pulse", name: "Пульсация" },
+    { id: "float", name: "Парение" },
+    { id: "shake", name: "Тряска" },
+    { id: "spin_slow", name: "Медленный поворот" },
+  ];
+
+  const EASINGS = [
+    { id: "easeOut", name: "Плавная" },
+    { id: "linear", name: "Линейная" },
+    { id: "easeInOut", name: "Мягкая" },
+    { id: "bounce", name: "Упругая" },
+  ];
+
+  function applyEasing(t, easing) {
+    const x = Math.max(0, Math.min(1, t));
+    if (easing === "linear") return x;
+    if (easing === "easeInOut") return x * x * (3 - 2 * x);
+    if (easing === "bounce") {
+      if (x < 0.7) return (x / 0.7) * (x / 0.7) * 1.08;
+      const r = (x - 0.7) / 0.3;
+      return 1.08 - 0.08 * r;
+    }
+    return 1 - Math.pow(1 - x, 3);
+  }
+
+  function evalObjectAnimation(obj, localT, dur) {
+    let dx = 0, dy = 0, scale = 1, rotate = 0, opacity = 1;
+    const delay = Math.max(0, Number(obj.animDelay) || 0);
+    const aDur = Math.max(0.15, Math.min(dur, Number(obj.animDur) || 0.6));
+    const easing = obj.animEasing || "easeOut";
+    const tEff = localT - delay;
+
+    if (obj.animIn && obj.animIn !== "none") {
+      if (tEff < 0) {
+        opacity = 0;
+      } else if (tEff < aDur) {
+        const p = applyEasing(tEff / aDur, easing);
+        if (obj.animIn === "fade") opacity *= p;
+        else if (obj.animIn === "zoom_in") { scale *= (0.55 + 0.45 * p); opacity *= Math.min(1, p * 1.4); }
+        else if (obj.animIn === "zoom_out_in") { scale *= (1.45 - 0.45 * p); opacity *= p; }
+        else if (obj.animIn === "slide_up") { dy += (1 - p) * 28; opacity *= Math.min(1, p * 1.5); }
+        else if (obj.animIn === "slide_down") { dy -= (1 - p) * 28; opacity *= Math.min(1, p * 1.5); }
+        else if (obj.animIn === "slide_left") { dx += (1 - p) * 32; opacity *= Math.min(1, p * 1.5); }
+        else if (obj.animIn === "slide_right") { dx -= (1 - p) * 32; opacity *= Math.min(1, p * 1.5); }
+        else if (obj.animIn === "rotate_in") { rotate += (1 - p) * -45; scale *= (0.7 + 0.3 * p); opacity *= p; }
+        else if (obj.animIn === "bounce") {
+          const bp = applyEasing(tEff / aDur, "bounce");
+          scale *= (0.4 + 0.6 * bp);
+          opacity *= Math.min(1, (tEff / aDur) * 2);
+        }
+      }
+    }
+
+    if (obj.animOut && obj.animOut !== "none" && localT > dur - aDur) {
+      const p = applyEasing((dur - localT) / aDur, easing);
+      if (obj.animOut === "fade") opacity *= p;
+      else if (obj.animOut === "zoom_out") { scale *= (0.6 + 0.4 * p); opacity *= p; }
+      else if (obj.animOut === "slide_down") { dy += (1 - p) * 28; opacity *= p; }
+      else if (obj.animOut === "slide_up") { dy -= (1 - p) * 28; opacity *= p; }
+      else if (obj.animOut === "rotate_out") { rotate += (1 - p) * 45; scale *= (0.65 + 0.35 * p); opacity *= p; }
+    }
+
+    if (obj.animCombo && obj.animCombo !== "none") {
+      const spd = Math.max(0.25, Number(obj.comboSpeed) || 1);
+      const u = dur > 0 ? Math.max(0, Math.min(1, localT / dur)) : 0;
+      if (obj.animCombo === "ken_burns") {
+        scale *= (1 + 0.16 * u * spd);
+        dx += (u - 0.5) * 4 * spd;
+      } else if (obj.animCombo === "pulse") {
+        scale *= (1 + 0.08 * Math.sin(localT * 5 * spd));
+      } else if (obj.animCombo === "float") {
+        dy += Math.sin(localT * 3.2 * spd) * 4.5;
+      } else if (obj.animCombo === "shake") {
+        dx += Math.sin(localT * 28 * spd) * 2.2;
+        dy += Math.cos(localT * 24 * spd) * 1.6;
+      } else if (obj.animCombo === "spin_slow") {
+        rotate += localT * 24 * spd;
+      }
+    }
+
+    return { dx, dy, scale, rotate, opacity: Math.max(0, Math.min(1, opacity)) };
+  }
 
   function computeEffectiveColor(color, filterId, filterIntensity) {
     const eff = Object.assign(defaultColorState(), color || {});
@@ -219,13 +400,104 @@
 
     const st = Math.max(0, Math.min(100, Number(effectStrength ?? 55))) / 100;
     if (effectId === "blur" && st > 0) parts.push(`blur(${(st * 12).toFixed(2)}px)`);
-    if (effectId === "vintage_film" && st > 0) parts.push(`sepia(${(0.35 * st).toFixed(2)}) contrast(${(1 - 0.12 * st).toFixed(2)})`);
-    if (effectId === "duotone" && st > 0) parts.push(`hue-rotate(${(165 * st).toFixed(0)}deg) saturate(${(1 + 1.2 * st).toFixed(2)})`);
+    if (effectId === "glow" && st > 0) parts.push(`brightness(${(1 + 0.22 * st).toFixed(2)}) contrast(${(1 + 0.14 * st).toFixed(2)}) drop-shadow(0 0 ${(14 * st).toFixed(1)}px rgba(255,255,255,${(0.55 * st).toFixed(2)}))`);
+    if (effectId === "vintage_film" && st > 0) parts.push(`sepia(${(0.38 * st).toFixed(2)}) contrast(${(1 - 0.1 * st).toFixed(2)})`);
+    if (effectId === "duotone" && st > 0) parts.push(`hue-rotate(${(165 * st).toFixed(0)}deg) saturate(${(1 + 1.25 * st).toFixed(2)})`);
     if (effectId === "motion" && st > 0) parts.push(`blur(${(st * 3.5).toFixed(2)}px) contrast(${(1 + 0.15 * st).toFixed(2)})`);
     return parts.join(" ");
   }
 
-  /* Синтез реальных звуковых эффектов (SFX) в WAV Blob без внешних файлов */
+  /* Общий рендерер эффектов на Canvas (для фото и для экспорта видео — 100% паритет) */
+  function clamp255(v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+
+  function applyCanvasEffectOverlay(g, w, h, effId, strength, vignetteVal) {
+    const st = Math.max(0, Math.min(100, Number(strength || 50))) / 100;
+    if (effId && effId !== "none" && st > 0) {
+      if (effId === "cinema_bars") {
+        const barH = Math.round(h * 0.125 * st);
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, w, barH);
+        g.fillRect(0, h - barH, w, barH);
+      } else if (effId === "glow") {
+        const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.65);
+        grad.addColorStop(0, `rgba(255,255,255,${(0.24 * st).toFixed(2)})`);
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        g.save();
+        g.globalCompositeOperation = "screen";
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+        g.restore();
+      } else if (effId === "light_leak") {
+        const grad = g.createRadialGradient(w * 0.12, h * 0.18, 0, w * 0.12, h * 0.18, Math.max(w, h) * 0.72);
+        grad.addColorStop(0, `rgba(255, 168, 76, ${(0.55 * st).toFixed(2)})`);
+        grad.addColorStop(0.5, `rgba(255, 76, 138, ${(0.25 * st).toFixed(2)})`);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        g.save();
+        g.globalCompositeOperation = "screen";
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+        g.restore();
+      } else if (effId === "glitch") {
+        try {
+          const snap = g.getImageData(0, 0, w, h);
+          const out = g.createImageData(w, h);
+          const shift = Math.max(2, Math.round(w * 0.016 * st));
+          const sd = snap.data, od = out.data;
+          for (let y = 0; y < h; y += 1) {
+            const sliceOff = (y % 23 < 4) ? Math.round(Math.sin(y * 0.7) * shift * 1.4) : 0;
+            for (let x = 0; x < w; x += 1) {
+              const idx = (y * w + x) * 4;
+              const rx = Math.max(0, Math.min(w - 1, x + shift + sliceOff));
+              const bx = Math.max(0, Math.min(w - 1, x - shift + sliceOff));
+              od[idx] = sd[(y * w + rx) * 4];
+              od[idx + 1] = sd[(y * w + Math.max(0, Math.min(w - 1, x + sliceOff))) * 4 + 1];
+              od[idx + 2] = sd[(y * w + bx) * 4 + 2];
+              od[idx + 3] = sd[idx + 3];
+            }
+          }
+          g.putImageData(out, 0, 0);
+        } catch (_) {}
+      } else if (effId === "noise" || effId === "grain") {
+        try {
+          const imgData = g.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          const amp = (effId === "noise" ? 56 : 32) * st;
+          for (let i = 0; i < d.length; i += 4) {
+            const n = (Math.random() - 0.5) * amp;
+            if (effId === "grain") {
+              d[i] = clamp255(d[i] + n);
+              d[i + 1] = clamp255(d[i + 1] + n);
+              d[i + 2] = clamp255(d[i + 2] + n);
+            } else {
+              d[i] = clamp255(d[i] + (Math.random() - 0.5) * amp);
+              d[i + 1] = clamp255(d[i + 1] + (Math.random() - 0.5) * amp);
+              d[i + 2] = clamp255(d[i + 2] + (Math.random() - 0.5) * amp);
+            }
+          }
+          g.putImageData(imgData, 0, 0);
+        } catch (_) {}
+      } else if (effId === "distort") {
+        const tmp = document.createElement("canvas");
+        tmp.width = w; tmp.height = h;
+        tmp.getContext("2d").drawImage(g.canvas, 0, 0);
+        g.clearRect(0, 0, w, h);
+        const amp = Math.max(2, w * 0.018 * st);
+        for (let y = 0; y < h; y += 3) {
+          const dx = Math.sin((y / h) * Math.PI * 6) * amp;
+          g.drawImage(tmp, 0, y, w, 3, dx, y, w, 3);
+        }
+      }
+    }
+    if ((vignetteVal || 0) > 0) {
+      const vg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.max(w, h) * 0.72);
+      vg.addColorStop(0, "rgba(0,0,0,0)");
+      vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.9, vignetteVal / 100).toFixed(2)})`);
+      g.fillStyle = vg;
+      g.fillRect(0, 0, w, h);
+    }
+  }
+
+  /* Синтез реальных звуковых эффектов (SFX) в WAV Blob */
   const BUILTIN_SFX = [
     { id: "whoosh", name: "Свист (Whoosh)", dur: 0.65 },
     { id: "pop", name: "Поп (Pop)", dur: 0.22 },
@@ -239,25 +511,16 @@
     const numCh = buffer.numberOfChannels;
     const sampleRate = buffer.sampleRate;
     const len = buffer.length;
-    const bytesPerSample = 2;
-    const blockAlign = numCh * bytesPerSample;
+    const blockAlign = numCh * 2;
     const dataSize = len * blockAlign;
     const ab = new ArrayBuffer(44 + dataSize);
     const dv = new DataView(ab);
-    const writeStr = (off, s) => { for (let i = 0; i < s.length; i += 1) dv.setUint8(off + i, s.charCodeAt(i)); };
-    writeStr(0, "RIFF");
-    dv.setUint32(4, 36 + dataSize, true);
-    writeStr(8, "WAVE");
-    writeStr(12, "fmt ");
-    dv.setUint32(16, 16, true);
-    dv.setUint16(20, 1, true);
-    dv.setUint16(22, numCh, true);
-    dv.setUint32(24, sampleRate, true);
-    dv.setUint32(28, sampleRate * blockAlign, true);
-    dv.setUint16(32, blockAlign, true);
-    dv.setUint16(34, 16, true);
-    writeStr(36, "data");
-    dv.setUint32(40, dataSize, true);
+    const ws = (off, s) => { for (let i = 0; i < s.length; i += 1) dv.setUint8(off + i, s.charCodeAt(i)); };
+    ws(0, "RIFF"); dv.setUint32(4, 36 + dataSize, true); ws(8, "WAVE");
+    ws(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+    dv.setUint16(22, numCh, true); dv.setUint32(24, sampleRate, true);
+    dv.setUint32(28, sampleRate * blockAlign, true); dv.setUint16(32, blockAlign, true);
+    dv.setUint16(34, 16, true); ws(36, "data"); dv.setUint32(40, dataSize, true);
     let offset = 44;
     for (let i = 0; i < len; i += 1) {
       for (let ch = 0; ch < numCh; ch += 1) {
@@ -275,41 +538,32 @@
     const len = Math.floor(sr * def.dur);
     const data = new Float32Array(len);
     for (let i = 0; i < len; i += 1) {
-      const t = i / sr;
-      const p = i / len;
+      const t = i / sr, p = i / len;
       let v = 0;
       if (def.id === "whoosh") {
         const env = Math.sin(Math.PI * p);
         v = (Math.random() * 2 - 1) * env * 0.55 + Math.sin(2 * Math.PI * (140 + 420 * p) * t) * env * 0.25;
       } else if (def.id === "pop") {
-        const env = Math.exp(-t * 28);
-        v = Math.sin(2 * Math.PI * (520 - 380 * p) * t) * env * 0.85;
+        v = Math.sin(2 * Math.PI * (520 - 380 * p) * t) * Math.exp(-t * 28) * 0.85;
       } else if (def.id === "bass_drop") {
-        const env = Math.exp(-t * 2.6);
-        v = Math.sin(2 * Math.PI * (120 * Math.pow(0.28, p)) * t) * env * 0.9;
+        v = Math.sin(2 * Math.PI * (120 * Math.pow(0.28, p)) * t) * Math.exp(-t * 2.6) * 0.9;
       } else if (def.id === "chime") {
-        const env = Math.exp(-t * 4.2);
-        v = (Math.sin(2 * Math.PI * 880 * t) * 0.5 + Math.sin(2 * Math.PI * 1320 * t) * 0.35) * env;
+        v = (Math.sin(2 * Math.PI * 880 * t) * 0.5 + Math.sin(2 * Math.PI * 1320 * t) * 0.35) * Math.exp(-t * 4.2);
       } else if (def.id === "glitch") {
-        const step = Math.floor(p * 14);
-        const freq = 180 + ((step * 271) % 900);
+        const freq = 180 + ((Math.floor(p * 14) * 271) % 900);
         v = ((Math.sin(2 * Math.PI * freq * t) > 0 ? 1 : -1) * 0.4 + (Math.random() * 2 - 1) * 0.3) * (1 - p);
       } else if (def.id === "riser") {
-        const env = Math.pow(p, 1.5);
-        v = Math.sin(2 * Math.PI * (120 + 1100 * p * p) * t) * env * 0.65;
+        v = Math.sin(2 * Math.PI * (120 + 1100 * p * p) * t) * Math.pow(p, 1.5) * 0.65;
       }
       data[i] = Math.max(-1, Math.min(1, v));
     }
-    const fakeBuf = {
-      numberOfChannels: 1,
-      sampleRate: sr,
-      length: len,
-      getChannelData: () => data,
+    return {
+      blob: audioBufferToWavBlob({ numberOfChannels: 1, sampleRate: sr, length: len, getChannelData: () => data }),
+      duration: def.dur,
+      name: def.name,
     };
-    return { blob: audioBufferToWavBlob(fakeBuf), duration: def.dur, name: def.name };
   }
 
-  /* Извлечение пиков осциллограммы для отображения на таймлайне */
   async function extractWaveformPeaks(blobOrUrl, buckets) {
     const count = Math.max(16, Math.min(120, buckets || 48));
     try {
@@ -325,8 +579,7 @@
       const peaks = [];
       for (let i = 0; i < count; i += 1) {
         let max = 0;
-        const start = i * step;
-        const end = Math.min(ch.length, start + step);
+        const start = i * step, end = Math.min(ch.length, start + step);
         for (let j = start; j < end; j += Math.max(1, Math.floor(step / 32))) {
           const a = Math.abs(ch[j]);
           if (a > max) max = a;
@@ -341,6 +594,7 @@
   }
 
   window.FrankPhotoStudioCore = {
+    icon,
     saveProject,
     loadProject,
     deleteProject,
@@ -349,8 +603,16 @@
     defaultColorState,
     FILTERS,
     EFFECTS,
+    TRANSITIONS,
+    ANIM_IN,
+    ANIM_OUT,
+    ANIM_COMBO,
+    EASINGS,
+    applyEasing,
+    evalObjectAnimation,
     computeEffectiveColor,
     buildCssFilterFromColor,
+    applyCanvasEffectOverlay,
     BUILTIN_SFX,
     synthesizeSfxBlob,
     extractWaveformPeaks,

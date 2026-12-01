@@ -970,3 +970,75 @@
   width: 16px;
   height: 16px;
 }
+
+
+/* Единые векторные иконки Lucide */
+.fpe-svg-ic {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.fpe-tool-tab .fpe-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+}
+.fpe-tl-trans-dot {
+  width: auto;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 5px;
+  gap: 3px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 800;
+}
+.fpe-stage-item.is-selected {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.5);
+}
+.fpe-stage-item.is-selected::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2px solid #0b0d12;
+}
+.fpe-stage-item-del {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.28);
+  background: #ef4444;
+  color: #fff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.fpe-stage-item.is-selected .fpe-stage-item-del,
+.fpe-stage-pip.is-selected .fpe-stage-item-del {
+  display: inline-flex;
+}
+@media (min-width: 840px) {
+  .fpe-drawer {
+    max-width: 920px;
+    width: 100%;
+    margin: 0 auto;
+    border-left: 1px solid var(--fpe-border);
+    border-right: 1px solid var(--fpe-border);
+  }
+  .fpe-dock {
+    justify-content: center;
+  }
+}

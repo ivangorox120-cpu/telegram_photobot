@@ -38,18 +38,18 @@
   ];
 
   const CATEGORIES = [
-    { id: "crop", icon: "✂", label: "Кадр" },
-    { id: "color", icon: "☀", label: "Цвет" },
-    { id: "filters", icon: "🎨", label: "Фильтры" },
-    { id: "effects", icon: "✨", label: "Эффекты" },
-    { id: "retouch", icon: "🪄", label: "Ретушь" },
-    { id: "text", icon: "T", label: "Текст" },
-    { id: "stickers", icon: "★", label: "Стикеры" },
-    { id: "draw", icon: "✎", label: "Рисовать" },
-    { id: "select", icon: "⬚", label: "Выделение" },
-    { id: "mask", icon: "◐", label: "Маски" },
-    { id: "overlay", icon: "▣", label: "Наложить" },
-    { id: "layers", icon: "☰", label: "Слои" },
+    { id: "crop", icon: "crop", label: "Кадр" },
+    { id: "color", icon: "sliders", label: "Цвет" },
+    { id: "filters", icon: "palette", label: "Фильтры" },
+    { id: "effects", icon: "sparkles", label: "Эффекты" },
+    { id: "retouch", icon: "wand", label: "Ретушь" },
+    { id: "text", icon: "type", label: "Текст" },
+    { id: "stickers", icon: "smile", label: "Стикеры" },
+    { id: "draw", icon: "brush", label: "Рисовать" },
+    { id: "select", icon: "select", label: "Выделение" },
+    { id: "mask", icon: "mask", label: "Маски" },
+    { id: "overlay", icon: "image-plus", label: "Наложить" },
+    { id: "layers", icon: "layers", label: "Слои" },
   ];
 
   function uid(prefix) {
@@ -64,6 +64,7 @@
     const core = window.FrankPhotoStudioCore;
     return {
       crop: { x: 0, y: 0, w: 1, h: 1, aspect: "orig" },
+      resizeScale: 100,
       rotate90: 0,
       tilt: 0,
       flipH: false,
@@ -217,6 +218,11 @@
           if (cw / ch > target) cw = Math.round(ch * target);
           else ch = Math.round(cw / target);
         }
+      }
+      if (!maxSide && state.resizeScale && state.resizeScale !== 100) {
+        const rs = Math.max(10, Math.min(200, Number(state.resizeScale))) / 100;
+        cw = Math.max(16, Math.round(cw * rs));
+        ch = Math.max(16, Math.round(ch * rs));
       }
       if (maxSide && Math.max(cw, ch) > maxSide) {
         const k = maxSide / Math.max(cw, ch);
@@ -477,10 +483,18 @@
       }
 
       if (!isExport && layer.id === state.selectedLayerId && !compareOriginal) {
+        const bw = 96, bh = 56;
         g.strokeStyle = layer.locked ? "#f59e0b" : "#38bdf8";
         g.lineWidth = Math.max(1.5, w / 300);
-        g.setLineDash([6, 4]);
-        g.strokeRect(-44, -26, 88, 52);
+        g.setLineDash([5, 4]);
+        g.strokeRect(-bw / 2, -bh / 2, bw, bh);
+        g.setLineDash([]);
+        g.fillStyle = layer.locked ? "#f59e0b" : "#38bdf8";
+        [[-bw / 2, -bh / 2], [bw / 2, -bh / 2], [-bw / 2, bh / 2], [bw / 2, bh / 2]].forEach(([hx, hy]) => {
+          g.beginPath();
+          g.arc(hx, hy, Math.max(3.5, w / 140), 0, Math.PI * 2);
+          g.fill();
+        });
       }
       g.restore();
     }
@@ -589,16 +603,9 @@
           bg.restore();
         });
 
-        /* Эффекты */
-        applyEffectsToCanvas(bg, w, h, state.effectId, state.effectStrength);
-
-        /* Виньетка */
-        if ((effColor.vignette || 0) > 0) {
-          const vg = bg.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.max(w, h) * 0.72);
-          vg.addColorStop(0, "rgba(0,0,0,0)");
-          vg.addColorStop(1, `rgba(0,0,0,${Math.min(0.9, effColor.vignette / 100).toFixed(2)})`);
-          bg.fillStyle = vg;
-          bg.fillRect(0, 0, w, h);
+        /* Эффекты + виньетка (единый движок с видеоредактором) */
+        if (core && core.applyCanvasEffectOverlay) {
+          core.applyCanvasEffectOverlay(bg, w, h, state.effectId, state.effectStrength, effColor.vignette || 0);
         }
 
         /* Маска формы */
@@ -922,7 +929,7 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = `fpe-tool-tab ${activeCat === cat.id ? "is-active" : ""}`;
-        b.innerHTML = `<span class="fpe-ico">${cat.icon}</span><span>${cat.label}</span>`;
+        b.innerHTML = `<span class="fpe-ico">${core.icon(cat.icon, 19)}</span><span>${cat.label}</span>`;
         b.addEventListener("click", () => {
           activeCat = activeCat === cat.id ? null : cat.id;
           renderDock();
@@ -987,6 +994,7 @@
         dr.appendChild(row2);
 
         addSlider(dr, "Наклон (°)", -45, 45, state.tilt, (v) => { state.tilt = v; scheduleRender(); }, () => pushHistory("Наклон"), () => { state.tilt = 0; pushHistory("Сброс наклона"); renderDrawer(); scheduleRender(); });
+        addSlider(dr, "Размер (%)", 25, 200, state.resizeScale || 100, (v) => { state.resizeScale = v; }, () => pushHistory("Изменение размера"), () => { state.resizeScale = 100; pushHistory("Сброс размера"); renderDrawer(); });
       } else if (activeCat === "color") {
         const rstAll = document.createElement("button");
         rstAll.type = "button";
@@ -1394,28 +1402,28 @@
 
             const acts = document.createElement("div");
             acts.className = "fpe-layer-actions";
-            const mkBtn = (txt, title, fn) => {
+            const mkBtn = (icName, title, fn) => {
               const b = document.createElement("button");
-              b.type = "button"; b.textContent = txt; b.title = title;
+              b.type = "button"; b.innerHTML = core.icon(icName, 14); b.title = title;
               b.addEventListener("click", (ev) => { ev.stopPropagation(); fn(); });
               return b;
             };
             acts.append(
-              mkBtn(l.visible === false ? "○" : "👁", "Скрыть/показать", () => { l.visible = l.visible === false; pushHistory("Видимость слоя"); renderDrawer(); scheduleRender(); }),
-              mkBtn(l.locked ? "🔒" : "🔓", "Блокировка", () => { l.locked = !l.locked; pushHistory("Блокировка слоя"); renderDrawer(); scheduleRender(); }),
-              mkBtn("↑", "Выше", () => {
+              mkBtn(l.visible === false ? "eye-off" : "eye", "Скрыть/показать", () => { l.visible = l.visible === false; pushHistory("Видимость слоя"); renderDrawer(); scheduleRender(); }),
+              mkBtn(l.locked ? "lock" : "unlock", "Блокировка", () => { l.locked = !l.locked; pushHistory("Блокировка слоя"); renderDrawer(); scheduleRender(); }),
+              mkBtn("chevron-up", "Выше", () => {
                 if (i < state.layers.length - 1) {
                   [state.layers[i], state.layers[i + 1]] = [state.layers[i + 1], state.layers[i]];
                   pushHistory("Порядок слоёв"); renderDrawer(); scheduleRender();
                 }
               }),
-              mkBtn("↓", "Ниже", () => {
+              mkBtn("chevron-down", "Ниже", () => {
                 if (i > 0) {
                   [state.layers[i], state.layers[i - 1]] = [state.layers[i - 1], state.layers[i]];
                   pushHistory("Порядок слоёв"); renderDrawer(); scheduleRender();
                 }
               }),
-              mkBtn("⧉", "Дублировать", () => {
+              mkBtn("copy", "Дублировать", () => {
                 const copy = cloneState(l);
                 copy.id = uid(l.type);
                 copy.name = `${l.name || l.type} (копия)`;
@@ -1428,7 +1436,7 @@
                 state.selectedLayerId = copy.id;
                 pushHistory("Дублирование слоя"); renderDrawer(); scheduleRender();
               }),
-              mkBtn("🗑", "Удалить", () => {
+              mkBtn("trash", "Удалить", () => {
                 if (l.locked) { mount.showToast("Сначала разблокируйте слой"); return; }
                 state.layers.splice(i, 1);
                 if (state.selectedLayerId === l.id) state.selectedLayerId = null;
@@ -1437,6 +1445,47 @@
             );
             item.appendChild(acts);
             list.appendChild(item);
+          }
+          if (state.layers.length >= 2) {
+            const mergeBtn = document.createElement("button");
+            mergeBtn.type = "button";
+            mergeBtn.className = "fpe-chip";
+            mergeBtn.style.marginBottom = "8px";
+            mergeBtn.innerHTML = `${core.icon("merge", 14)}<span>Объединить видимые слои</span>`;
+            mergeBtn.addEventListener("click", () => {
+              const { w, h } = computeOutputDims(1024, null);
+              const mc = document.createElement("canvas");
+              mc.width = w; mc.height = h;
+              const mg = mc.getContext("2d");
+              state.layers.forEach((lr) => drawLayer(mg, lr, w, h, true));
+              const mergedSrc = mc.toDataURL("image/png");
+              const mergedLayer = {
+                id: uid("ovl"),
+                type: "overlay_image",
+                name: "Объединённый слой",
+                visible: true,
+                locked: false,
+                opacity: 1,
+                blendMode: "source-over",
+                x: 0.5,
+                y: 0.5,
+                scale: 1 / 0.42,
+                rotate: 0,
+                src: mergedSrc,
+              };
+              const im = new Image();
+              im.onload = () => {
+                overlayImgCache.set(mergedLayer.id, im);
+                state.layers = state.layers.filter((lr) => lr.visible === false);
+                state.layers.push(mergedLayer);
+                state.selectedLayerId = mergedLayer.id;
+                pushHistory("Объединение слоёв");
+                renderDrawer();
+                scheduleRender();
+              };
+              im.src = mergedSrc;
+            });
+            dr.appendChild(mergeBtn);
           }
           dr.appendChild(list);
 

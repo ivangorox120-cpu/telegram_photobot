@@ -31,26 +31,27 @@
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", "true");
     el.setAttribute("aria-label", "Редактор медиа");
+    const ic = (n, s) => (window.FrankPhotoStudioCore ? window.FrankPhotoStudioCore.icon(n, s) : "");
     el.innerHTML = `
       <div class="fpe-topbar">
         <div class="fpe-topbar-left">
-          <button id="fpeExitBtn" class="fpe-icon-btn" type="button" title="Назад" aria-label="Назад">←</button>
-          <button id="fpeUndoBtn" class="fpe-icon-btn" type="button" title="Отменить" aria-label="Отменить" disabled>↶</button>
-          <button id="fpeRedoBtn" class="fpe-icon-btn" type="button" title="Повторить" aria-label="Повторить" disabled>↷</button>
+          <button id="fpeExitBtn" class="fpe-icon-btn" type="button" title="Назад" aria-label="Назад">${ic("arrow-left", 18)}</button>
+          <button id="fpeUndoBtn" class="fpe-icon-btn" type="button" title="Отменить" aria-label="Отменить" disabled>${ic("undo", 17)}</button>
+          <button id="fpeRedoBtn" class="fpe-icon-btn" type="button" title="Повторить" aria-label="Повторить" disabled>${ic("redo", 17)}</button>
         </div>
         <div class="fpe-topbar-center">
           <button id="fpeProjectTitleBtn" class="fpe-project-title-btn" type="button" title="Название и проекты">Проект</button>
           <div id="fpeProjectMeta" class="fpe-project-meta">Автосохранение</div>
         </div>
         <div class="fpe-topbar-right">
-          <button id="fpeSettingsBtn" class="fpe-icon-btn" type="button" title="Настройки проекта" aria-label="Настройки проекта">⚙</button>
-          <button id="fpePreviewToggleBtn" class="fpe-icon-btn" type="button" title="Предварительный просмотр" aria-label="Предпросмотр">👁</button>
-          <button id="fpeSaveBtn" class="fpe-export-btn" type="button">Экспорт</button>
+          <button id="fpeSettingsBtn" class="fpe-icon-btn" type="button" title="Настройки проекта" aria-label="Настройки проекта">${ic("settings", 17)}</button>
+          <button id="fpePreviewToggleBtn" class="fpe-icon-btn" type="button" title="Предварительный просмотр" aria-label="Предпросмотр">${ic("eye", 17)}</button>
+          <button id="fpeSaveBtn" class="fpe-export-btn" type="button">${ic("download", 15)}<span>Экспорт</span></button>
         </div>
       </div>
 
       <div id="fpeStage" class="fpe-stage">
-        <button id="fpePreviewExitBtn" class="fpe-preview-exit-btn" type="button">✕ Выйти из просмотра</button>
+        <button id="fpePreviewExitBtn" class="fpe-preview-exit-btn" type="button">${ic("x", 16)}<span>Выйти из просмотра</span></button>
         <div class="fpe-stage-controls">
           <div class="fpe-stage-pill-group">
             <button id="fpeFitToggleBtn" class="fpe-stage-pill" type="button" title="Вписать или заполнить кадр">Вписать</button>
