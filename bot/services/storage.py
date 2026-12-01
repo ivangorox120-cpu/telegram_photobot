@@ -3376,19 +3376,40 @@ class TelegramChannelStorage:
             "par_1.png", "par_2.png", "par_3.png", "bot_post.png",
         }
 
+        temp_fwd_ids: list[int] = []
+
+        async def _cleanup_temp_fwds() -> None:
+            if not temp_fwd_ids:
+                return
+            ids_copy = list(temp_fwd_ids)
+            temp_fwd_ids.clear()
+            for chunk_start in range(0, len(ids_copy), 90):
+                chunk = ids_copy[chunk_start:chunk_start + 90]
+                try:
+                    if hasattr(bot, "delete_messages"):
+                        await bot.delete_messages(chat_id=fwd_target, message_ids=chunk)
+                        continue
+                except Exception:
+                    pass
+                for fid_del in chunk:
+                    try:
+                        await bot.delete_message(chat_id=fwd_target, message_id=fid_del)
+                    except Exception:
+                        pass
+
         # Сканируем от новых к старым, чтобы сразу поймать последние бэкапы и свежие посты
         for mid in range(max_mid - 1, start_mid - 1, -1):
             if mid == self._pinned_message_id:
                 continue
             scanned += 1
-            if progress_cb and (scanned == 1 or scanned % 20 == 0 or scanned == total_to_scan):
+            if progress_cb and (scanned == 1 or scanned % 25 == 0 or scanned == total_to_scan):
                 try:
                     await progress_cb(scanned, total_to_scan, len(raw_media), max_mid)
                 except Exception:
                     pass
 
             fwd = None
-            for attempt in range(2):
+            for attempt in range(3):
                 try:
                     fwd = await bot.forward_message(
                         chat_id=fwd_target,
@@ -3398,10 +3419,12 @@ class TelegramChannelStorage:
                     )
                     break
                 except TelegramRetryAfter as exc:
-                    wait_s = min(float(getattr(exc, "retry_after", 2.0) or 2.0), 6.0)
+                    wait_s = min(float(getattr(exc, "retry_after", 5.0) or 5.0) + 1.0, 45.0)
+                    logger.warning("FloodWait при восстановлении канала: ждём %.1f сек (mid=%s)", wait_s, mid)
                     await asyncio.sleep(wait_s)
                 except TelegramForbiddenError:
                     if fwd_target != self.channel_id:
+                        await _cleanup_temp_fwds()
                         fwd_target = self.channel_id
                         continue
                     break
@@ -3413,10 +3436,9 @@ class TelegramChannelStorage:
             if fwd is None:
                 continue
 
-            try:
-                await bot.delete_message(chat_id=fwd_target, message_id=fwd.message_id)
-            except Exception:
-                pass
+            temp_fwd_ids.append(int(fwd.message_id))
+            if len(temp_fwd_ids) >= 50:
+                await _cleanup_temp_fwds()
 
             cap = (getattr(fwd, "caption", None) or "").strip()
             if cap.startswith("[TEST]") or cap.startswith("[BOT]"):
@@ -3451,7 +3473,7 @@ class TelegramChannelStorage:
                             if pub_cnt > best_backup_pubs:
                                 best_backup_pubs = pub_cnt
                                 best_backup_bytes = b_bytes
-                                break  # Нашли самый свежий непустой бэкап индекса — можно сразу восстанавливать!
+                                break
                     except Exception:
                         pass
                     continue
@@ -3506,7 +3528,9 @@ class TelegramChannelStorage:
                     "height": int(getattr(best_p, "height", 0) or 0),
                 })
 
-            await asyncio.sleep(0.03)
+            await asyncio.sleep(0.08)
+
+        await _cleanup_temp_fwds()
 
         if best_backup_bytes and best_backup_pubs > len(self._by_code):
             restored = await self.restore_index_bytes(bot, best_backup_bytes)
