@@ -700,9 +700,13 @@ class PublicationRecord:
             reports=[r for r in (data.get("reports") or []) if isinstance(r, dict)][-30:],
             moderated_hidden=bool(data.get("moderated_hidden", False)),
             content_rating=(
-                str(data.get("content_rating", "safe"))
-                if str(data.get("content_rating", "safe")) in {"safe", "nsfw", "needs_review"}
-                else "safe"
+                "safe"
+                if (str(data.get("content_rating", "safe")) == "needs_review" and (int(data.get("content_rating_frames", 0) or 0) == 0 or str(data.get("content_rating_version", "")) == "local-cv-v1"))
+                else (
+                    str(data.get("content_rating", "safe"))
+                    if str(data.get("content_rating", "safe")) in {"safe", "nsfw", "needs_review"}
+                    else "safe"
+                )
             ),
             content_rating_label=str(data.get("content_rating_label", "") or (
                 "18+" if data.get("content_rating") == "nsfw"

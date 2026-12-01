@@ -526,11 +526,14 @@ class _AsyncRuntime:
                     try:
                         mod_res = await asyncio.to_thread(self.content_moderator.analyze_video_bytes, fetched_media_bytes)
                         if mod_res.frames_analyzed > 0:
+                            # Пограничный needs_review без внешней/ONNX-модели не должен скрывать видео от других пользователей
+                            eff_rating = "safe" if (mod_res.rating == "needs_review" and not getattr(self.content_moderator, "onnx_available", False)) else mod_res.rating
+                            eff_label = "Без возрастных ограничений" if eff_rating == "safe" else mod_res.label
                             await storage.update_publication_content_rating(
                                 bot,
                                 task.album_code,
-                                rating=mod_res.rating,
-                                label=mod_res.label,
+                                rating=eff_rating,
+                                label=eff_label,
                                 score=mod_res.score,
                                 version=mod_res.version,
                                 frames=mod_res.frames_analyzed,
