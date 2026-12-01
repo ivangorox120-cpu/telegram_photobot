@@ -3341,8 +3341,9 @@ class TelegramChannelStorage:
         bot: Bot,
         *,
         owner_profile: UserProfile,
-        max_scan: int = 600,
+        max_scan: int = 5000,
         progress_cb: Any | None = None,
+        replace_overlapping: bool = True,
     ) -> dict[str, Any]:
         """Сканирует приватный канал-хранилище через forward_message+delete_message в личку админа
         (лимит Telegram ~25-30 msg/s вместо 20 msg/min в канале):
@@ -3424,7 +3425,8 @@ class TelegramChannelStorage:
             doc = getattr(fwd, "document", None)
             photo = getattr(fwd, "photo", None)
             video = getattr(fwd, "video", None)
-            msg_date = getattr(fwd, "forward_date", None) or getattr(fwd, "date", None)
+            origin = getattr(fwd, "forward_origin", None)
+            msg_date = (getattr(origin, "date", None) if origin is not None else None) or getattr(fwd, "forward_date", None) or getattr(fwd, "date", None)
             if isinstance(msg_date, datetime):
                 ts_val = msg_date.timestamp()
                 iso_date = msg_date.astimezone(timezone.utc).isoformat(timespec="seconds")
@@ -3635,6 +3637,24 @@ class TelegramChannelStorage:
         restored_pubs = 0
         restored_files = 0
         async with self._lock:
+            all_recovered_mids: set[int] = set()
+            for grp in groups:
+                for e in grp:
+                    all_recovered_mids.update(int(x) for x in e["mids"])
+
+            if replace_overlapping and all_recovered_mids:
+                # Удаляем старые криво склеенные записи с пересекающимися msg_id, чтобы разложить их точно по датам
+                stale_codes = [
+                    c for c, r in self._by_code.items()
+                    if any(int(m) in all_recovered_mids for m in r.msg_ids)
+                ]
+                for sc in stale_codes:
+                    old_r = self._by_code.pop(sc, None)
+                    if old_r is not None:
+                        uid_k = str(old_r.owner_id)
+                        if uid_k in self._users:
+                            self._users[uid_k] = [x for x in self._users[uid_k] if x.code != sc]
+
             existing_mids: set[int] = set()
             for r in self._by_code.values():
                 existing_mids.update(int(x) for x in r.msg_ids)

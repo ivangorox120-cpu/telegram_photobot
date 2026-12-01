@@ -620,7 +620,7 @@ async def cb_admin(
                         pass
 
                 res = await storage.recover_from_channel(
-                    bot, owner_profile=owner_prof, max_scan=600, progress_cb=_on_prog
+                    bot, owner_profile=owner_prof, max_scan=5000, progress_cb=_on_prog, replace_overlapping=True
                 )
                 mode_label = (
                     "из старой копии photobot_index.json"
