@@ -209,7 +209,11 @@
 
     function requestVideoSeek(targetSec, useFastSeek) {
       const clamped = Math.max(0, Number(targetSec) || 0);
-      if (vid.readyState < 1) return;
+      if (vid.readyState < 1) {
+        pendingSeekTime = clamped;
+        pendingSeekFast = Boolean(useFastSeek);
+        return;
+      }
       if (Math.abs(vid.currentTime - clamped) < 0.03) return;
       if (vid.seeking) {
         pendingSeekTime = clamped;
@@ -980,6 +984,8 @@
 
     function renderTimeline() {
       const prevScroll = tlScrollEl ? tlScrollEl.scrollLeft : 0;
+      lastPlayheadPx = -1;
+      lastTimecodeText = "";
       const tot = totalDuration();
       const pxPerSec = state.zoomPxPerSec;
       const canvasW = Math.max(340, Math.ceil((tot + 2) * pxPerSec));
@@ -1003,7 +1009,7 @@
             <div class="fpe-tl-scroll" id="fpeTlScroll">
               <div class="fpe-tl-canvas-inner" id="fpeTlInner" style="width:${canvasW}px;">
                 <div class="fpe-tl-ruler" id="fpeTlRuler"></div>
-                <div class="fpe-tl-playhead" id="fpeTlPlayhead" style="transform:translate3d(${Math.round(currentTl * pxPerSec)}px,0,0);"></div>
+                <div class="fpe-tl-playhead" id="fpeTlPlayhead" style="transform:translate3d(${Math.round(currentTl * pxPerSec)}px,0,0);"><div class="fpe-tl-playhead-head" id="fpeTlPlayheadHead" title="Переместить курсор"></div><div class="fpe-tl-playhead-hit" id="fpeTlPlayheadHit"></div></div>
                 <div id="fpeTlTracks"></div>
               </div>
             </div>
@@ -1062,15 +1068,79 @@
         rulerEl.appendChild(tk);
       }
 
-      let scrubbing = false;
-      const seekFromEvent = (e) => {
-        const rect = rulerEl.getBoundingClientRect();
-        seekTimeline(Math.max(0, e.clientX - rect.left) / pxPerSec, true);
+      const innerEl = mount.timelineMount.querySelector("#fpeTlInner");
+      const phHeadEl = mount.timelineMount.querySelector("#fpeTlPlayheadHead");
+      const phHitEl = mount.timelineMount.querySelector("#fpeTlPlayheadHit");
+
+      const clientXToSec = (clientX) => {
+        const rect = innerEl.getBoundingClientRect();
+        const x = clientX - rect.left;
+        return Math.max(0, Math.min(totalDuration(), x / state.zoomPxPerSec));
       };
-      rulerEl.addEventListener("pointerdown", (e) => { scrubbing = true; stopPlayback(); try { rulerEl.setPointerCapture(e.pointerId); } catch (_) {} seekFromEvent(e); });
-      rulerEl.addEventListener("pointermove", (e) => { if (scrubbing) seekFromEvent(e); });
-      rulerEl.addEventListener("pointerup", () => { if (scrubbing) { scrubbing = false; seekTimeline(currentTl, false); } });
-      rulerEl.addEventListener("pointercancel", () => { scrubbing = false; });
+
+      const startPlayheadDrag = (startClientX, pointerId) => {
+        stopPlayback();
+        if (tlPlayheadEl) tlPlayheadEl.classList.add("is-dragging");
+        seekTimeline(clientXToSec(startClientX), true);
+
+        const onMove = (ev) => {
+          if (pointerId !== null && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+          const cx = ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX;
+          if (typeof cx !== "number") return;
+          if (ev.cancelable) ev.preventDefault();
+          /* Плавный автоскролл таймлайна у краёв экрана */
+          if (tlScrollEl) {
+            const sr = tlScrollEl.getBoundingClientRect();
+            if (cx > sr.right - 28) tlScrollEl.scrollLeft += 14;
+            else if (cx < sr.left + 28) tlScrollEl.scrollLeft = Math.max(0, tlScrollEl.scrollLeft - 14);
+          }
+          seekTimeline(clientXToSec(cx), true);
+        };
+        const onEnd = (ev) => {
+          if (pointerId !== null && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onEnd);
+          window.removeEventListener("pointercancel", onEnd);
+          window.removeEventListener("touchmove", onMove);
+          window.removeEventListener("touchend", onEnd);
+          window.removeEventListener("touchcancel", onEnd);
+          if (tlPlayheadEl) tlPlayheadEl.classList.remove("is-dragging");
+          seekTimeline(currentTl, false);
+        };
+        window.addEventListener("pointermove", onMove, { passive: false });
+        window.addEventListener("pointerup", onEnd);
+        window.addEventListener("pointercancel", onEnd);
+        window.addEventListener("touchmove", onMove, { passive: false });
+        window.addEventListener("touchend", onEnd);
+        window.addEventListener("touchcancel", onEnd);
+      };
+
+      [rulerEl, phHeadEl, phHitEl].forEach((handleEl) => {
+        if (!handleEl) return;
+        handleEl.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          startPlayheadDrag(e.clientX, e.pointerId);
+        });
+      });
+
+      /* Тап по любой точке дорожек таймлайна переносит ползунок (не мешая скроллу и ручкам обрезки) */
+      let tapStartX = 0, tapStartY = 0, tapPointerId = null;
+      tracksEl.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".fpe-tl-trim-handle, .fpe-tl-trans-dot, .fpe-tl-playhead-hit, .fpe-tl-playhead-head")) return;
+        tapPointerId = e.pointerId;
+        tapStartX = e.clientX;
+        tapStartY = e.clientY;
+      });
+      tracksEl.addEventListener("pointerup", (e) => {
+        if (e.pointerId !== tapPointerId) return;
+        tapPointerId = null;
+        if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) < 8) {
+          stopPlayback();
+          seekTimeline(clientXToSec(e.clientX), false);
+        }
+      });
+      tracksEl.addEventListener("pointercancel", () => { tapPointerId = null; });
 
       const trackDefs = [
         { key: "video", icon: "film", title: "Основное видео" },
@@ -1918,6 +1988,15 @@
         else dr.appendChild(list);
       }
     }
+
+    vid.addEventListener("loadeddata", () => {
+      if (pendingSeekTime !== null && !destroyed) {
+        const t = pendingSeekTime;
+        const fast = pendingSeekFast;
+        pendingSeekTime = null;
+        requestVideoSeek(t, fast);
+      }
+    });
 
     vid.addEventListener("loadedmetadata", () => {
       const d = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : 5;
