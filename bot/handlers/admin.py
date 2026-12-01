@@ -7,7 +7,8 @@ from typing import Any
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+import io
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.config import Settings
 from bot.services.admin_suite import AdminSuite
@@ -54,6 +55,10 @@ def _admin_menu_kb(reports_count: int, blocked_count: int, sim_running: bool) ->
                 InlineKeyboardButton(text=f"📋 Жалобы ({reports_count})", callback_data="adm:reports"),
                 InlineKeyboardButton(text=f"🚫 Бан-лист ({blocked_count})", callback_data="adm:blocked"),
             ],
+            [
+                InlineKeyboardButton(text="💾 Бэкап БД", callback_data="adm:backup"),
+                InlineKeyboardButton(text="♻️ Перезагрузить БД", callback_data="adm:reload"),
+            ],
             [InlineKeyboardButton(text="🔄 Обновить", callback_data="adm:menu")],
         ]
     )
@@ -76,7 +81,8 @@ async def _render_admin_home(
         "Команды:\n"
         "<code>/admin</code> — открыть панель\n"
         "<code>/ban &lt;id&gt;</code> / <code>/unban &lt;id&gt;</code> — бан/разбан\n"
-        "<code>/delpost &lt;код&gt;</code> — удалить пост"
+        "<code>/delpost &lt;код&gt;</code> — удалить пост\n"
+        "<code>/restore_index</code> — (ответом на .json) восстановить БД"
     )
     return text, _admin_menu_kb(len(reports), len(blocked), suite.simulator.running)
 
@@ -306,6 +312,37 @@ async def cmd_delpost(message: Message, bot: Bot, storage: TelegramChannelStorag
         await message.answer(f"Публикация <code>{html.escape(code)}</code> не найдена (связанные жалобы очищены).")
 
 
+
+@router.message(Command("restore_index"))
+async def cmd_restore_index(
+    message: Message,
+    bot: Bot,
+    storage: TelegramChannelStorage,
+    settings: Settings,
+) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None, settings):
+        await message.answer("Доступно только администраторам бота.")
+        return
+    doc = message.document or (message.reply_to_message.document if message.reply_to_message else None)
+    if not doc:
+        await message.answer(
+            "Ответьте командой <code>/restore_index</code> на сообщение с файлом <code>photobot_index.json</code> "
+            "(или отправьте файл с подписью <code>/restore_index</code>).",
+            parse_mode="HTML",
+        )
+        return
+    try:
+        buf = io.BytesIO()
+        await bot.download(doc, destination=buf)
+        counts = await storage.restore_index_bytes(bot, buf.getvalue())
+        await message.answer(
+            f"✅ База восстановлена: профилей <b>{counts['profiles']}</b>, публикаций <b>{counts['publications']}</b>.",
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        await message.answer(f"❌ Не удалось восстановить индекс: {html.escape(str(exc))}", parse_mode="HTML")
+
+
 @router.callback_query(F.data.startswith("adm:"))
 async def cb_admin(
     callback: CallbackQuery,
@@ -411,7 +448,7 @@ async def cb_admin(
         return
 
     if cmd == "bot_purge":
-        removed = await suite.simulator.purge_all(bot, storage)
+        removed = await suite.simulator.purge_all(bot, storage, protected_ids=set(settings.admin_ids))
         await callback.answer(f"Удалено ботов: {removed['profiles']}, постов: {removed['publications']}", show_alert=True)
         text, kb = _render_bots_panel(suite)
         await _safe_edit(callback, text, kb)
@@ -509,6 +546,29 @@ async def cb_admin(
         await callback.answer(f"Пользователь {target_id} разблокирован")
         text, kb = await _render_admin_home(bot, storage, suite)
         await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "backup":
+        try:
+            raw = await storage.export_index_bytes(bot)
+            if callback.message:
+                await callback.message.answer_document(
+                    BufferedInputFile(raw, filename="photobot_index_backup.json"),
+                    caption="💾 Резервная копия индекса FrankPhoto. Для восстановления ответьте на файл командой /restore_index.",
+                )
+            await callback.answer("Бэкап отправлен")
+        except Exception as exc:
+            await callback.answer(f"Ошибка бэкапа: {str(exc)[:100]}", show_alert=True)
+        return
+
+    if cmd == "reload":
+        try:
+            await storage.ensure_loaded(bot, force_reload=True)
+            await callback.answer("Индекс перезагружен из канала")
+            text, kb = await _render_admin_home(bot, storage, suite)
+            await _safe_edit(callback, text, kb)
+        except Exception as exc:
+            await callback.answer(f"Ошибка перезагрузки: {str(exc)[:100]}", show_alert=True)
         return
 
     await callback.answer("Неизвестная команда")

@@ -3232,7 +3232,7 @@ class TelegramChannelStorage:
         new_day = new_week = new_month = active_in_period = 0
 
         for prof in self._profiles.values():
-            if prof.is_test_account or int(prof.id) >= 990000000:
+            if bool(prof.is_test_account):
                 test_users += 1
                 test_ids.add(int(prof.id))
                 continue
@@ -3301,18 +3301,56 @@ class TelegramChannelStorage:
             "daily_activity": list(daily_buckets.items()),
         }
 
-    async def purge_test_accounts(self, bot: Bot) -> dict[str, int]:
-        """Полностью удаляет все тестовые аккаунты (is_test_account=True) и их данные."""
+    async def export_index_bytes(self, bot: Bot) -> bytes:
+        """Возвращает актуальный сериализованный JSON индекса для резервной копии."""
         await self.ensure_loaded(bot)
+        async with self._lock:
+            self._rebuild_indexes_unlocked()
+            return self._serialize_index()
+
+    async def restore_index_bytes(self, bot: Bot, raw_bytes: bytes) -> dict[str, int]:
+        """Восстанавливает индекс из переданного JSON-файла резервной копии и сохраняет его в канале."""
+        if not raw_bytes:
+            raise StorageError("Файл резервной копии пуст")
+        try:
+            payload = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise StorageError("Некорректный JSON в файле резервной копии") from exc
+        if not isinstance(payload, dict) or ("users" not in payload and "profiles" not in payload):
+            raise StorageError("Файл не похож на резервную копию индекса FrankPhoto")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            self._deserialize_index(raw_bytes)
+            self._loaded = True
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+            counts = {
+                "profiles": len(self._profiles),
+                "publications": len(self._by_code),
+            }
+        await self._flush_index_bytes(bot, snap_data, snap_seq)
+        return counts
+
+    async def purge_test_accounts(
+        self,
+        bot: Bot,
+        *,
+        protected_ids: set[int] | None = None,
+    ) -> dict[str, int]:
+        """Полностью удаляет ТОЛЬКО тестовые аккаунты (is_test_account=True) и их данные, не затрагивая реальных пользователей."""
+        await self.ensure_loaded(bot)
+        protected = {str(int(x)) for x in (protected_ids or set())}
         removed_profiles = removed_pubs = removed_comments = removed_reactions = 0
+        backup_bytes: bytes | None = None
         async with self._lock:
             test_ids = {
                 str(uid)
                 for uid, p in self._profiles.items()
-                if p.is_test_account or (str(uid).lstrip("-").isdigit() and int(uid) >= 990000000)
+                if bool(p.is_test_account) and str(uid) not in protected
             }
             if not test_ids:
                 return {"profiles": 0, "publications": 0, "comments": 0, "reactions": 0}
+            if self._by_code or (len(self._profiles) > len(test_ids)):
+                backup_bytes = self._serialize_index()
             for tid in list(test_ids):
                 if tid in self._profiles:
                     del self._profiles[tid]
@@ -3336,6 +3374,17 @@ class TelegramChannelStorage:
                         removed_reactions += 1
                 rec.saves = [uid for uid in rec.saves if int(uid) not in test_int_ids]
             snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+        if backup_bytes:
+            try:
+                ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                await bot.send_document(
+                    chat_id=self.channel_id,
+                    document=BufferedInputFile(backup_bytes, filename=f"photobot_index_backup_{ts}.json"),
+                    caption=f"Автобэкап индекса перед очисткой тест-ботов ({ts} UTC)",
+                    disable_notification=True,
+                )
+            except Exception as exc:
+                logger.warning("Не удалось сохранить автобэкап индекса перед очисткой: %s", exc)
         await self._flush_index_bytes(bot, snap_data, snap_seq)
         return {
             "profiles": removed_profiles,

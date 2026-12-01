@@ -20,7 +20,7 @@ from bot.services.storage import TelegramChannelStorage, UserProfile
 
 logger = logging.getLogger(__name__)
 
-TEST_USER_ID_BASE = 990000000
+TEST_USER_ID_BASE = 9_000_000_000_000_000  # 16-значный диапазон, не пересекается с реальными Telegram ID
 
 
 def _make_valid_png_bytes(width: int = 128, height: int = 128, rgb: tuple[int, int, int] = (99, 102, 241)) -> bytes:
@@ -460,9 +460,15 @@ class TestBotSimulator:
                 "finished_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
             }
 
-    async def purge_all(self, bot: Bot, storage: TelegramChannelStorage) -> dict[str, int]:
+    async def purge_all(
+        self,
+        bot: Bot,
+        storage: TelegramChannelStorage,
+        *,
+        protected_ids: set[int] | None = None,
+    ) -> dict[str, int]:
         await self.stop()
-        removed = await storage.purge_test_accounts(bot)
+        removed = await storage.purge_test_accounts(bot, protected_ids=protected_ids)
         self.bots.clear()
         return removed
 
