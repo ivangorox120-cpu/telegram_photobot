@@ -12,7 +12,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton
 
 from bot.config import Settings
 from bot.services.admin_suite import AdminSuite
-from bot.services.storage import TelegramChannelStorage
+from bot.services.storage import TelegramChannelStorage, UserProfile
 
 router = Router(name="admin")
 
@@ -54,6 +54,9 @@ def _admin_menu_kb(reports_count: int, blocked_count: int, sim_running: bool) ->
             [
                 InlineKeyboardButton(text=f"📋 Жалобы ({reports_count})", callback_data="adm:reports"),
                 InlineKeyboardButton(text=f"🚫 Бан-лист ({blocked_count})", callback_data="adm:blocked"),
+            ],
+            [
+                InlineKeyboardButton(text="🛠 Восстановить посты из канала", callback_data="adm:recover"),
             ],
             [
                 InlineKeyboardButton(text="💾 Бэкап БД", callback_data="adm:backup"),
@@ -569,6 +572,45 @@ async def cb_admin(
             await _safe_edit(callback, text, kb)
         except Exception as exc:
             await callback.answer(f"Ошибка перезагрузки: {str(exc)[:100]}", show_alert=True)
+        return
+
+    if cmd == "recover":
+        await callback.answer("Запускаю сканирование канала…")
+        owner_id = callback.from_user.id if callback.from_user else (settings.admin_ids[0] if settings.admin_ids else 8414054937)
+        owner_name = (callback.from_user.full_name if callback.from_user else "") or "Администратор"
+        owner_uname = (callback.from_user.username if callback.from_user else "") or ""
+        owner_prof = storage.get_cached_profile(owner_id) or UserProfile(
+            id=owner_id, display_name=owner_name, username=owner_uname
+        )
+        await _safe_edit(
+            callback,
+            "🛠 <b>Восстановление публикаций из канала-хранилища…</b>\n\n"
+            "Сканирую сообщения в приватном канале (ищу старый бэкап индекса или сохранённые фото/видео). "
+            "Обычно это занимает 10–30 секунд.",
+            InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]]),
+        )
+        try:
+            res = await storage.recover_from_channel(bot, owner_profile=owner_prof, max_scan=400)
+            mode_label = (
+                "из старой копии photobot_index.json"
+                if res["mode"] == "backup_json"
+                else "из медиафайлов приватного канала"
+            )
+            await _safe_edit(
+                callback,
+                f"✅ <b>Восстановление завершено ({mode_label})</b>\n\n"
+                f"• Проверено сообщений: <b>{res['scanned']}</b>\n"
+                f"• Восстановлено публикаций: <b>{res['restored_publications']}</b>\n"
+                f"• Восстановлено файлов: <b>{res['restored_files']}</b>\n\n"
+                "Откройте Mini App и обновите ленту.",
+                InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]]),
+            )
+        except Exception as exc:
+            await _safe_edit(
+                callback,
+                f"❌ <b>Ошибка восстановления:</b> {html.escape(str(exc))}",
+                InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]]),
+            )
         return
 
     await callback.answer("Неизвестная команда")

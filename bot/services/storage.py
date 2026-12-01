@@ -17,6 +17,11 @@ from typing import Any, Literal
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+try:
+    from aiogram.exceptions import TelegramRetryAfter
+except ImportError:
+    class TelegramRetryAfter(Exception):
+        retry_after: float = 2.0
 from aiogram.types import BufferedInputFile, InputMediaDocument, InputMediaPhoto
 
 from bot.links import encode_publication_code
@@ -3329,6 +3334,356 @@ class TelegramChannelStorage:
             }
         await self._flush_index_bytes(bot, snap_data, snap_seq)
         return counts
+
+
+    async def recover_from_channel(
+        self,
+        bot: Bot,
+        *,
+        owner_profile: UserProfile,
+        max_scan: int = 400,
+        progress_cb: Any | None = None,
+    ) -> dict[str, Any]:
+        """Сканирует приватный канал-хранилище через forward_message+delete_message:
+        1) Сначала ищет старую копию photobot_index*.json с непустыми публикациями и восстанавливает её.
+        2) Если старого индекса нет — собирает все сохранённые фото/видео/альбомы из канала и восстанавливает публикации в ленте.
+        """
+        await self.ensure_loaded(bot)
+        # Определяем верхний message_id в канале с помощью служебного probe-сообщения
+        probe = await bot.send_message(
+            chat_id=self.channel_id,
+            text="🔄 Проверка канала-хранилища…",
+            disable_notification=True,
+        )
+        max_mid = int(probe.message_id)
+        try:
+            await bot.delete_message(chat_id=self.channel_id, message_id=max_mid)
+        except Exception:
+            pass
+
+        start_mid = max(1, max_mid - max(20, int(max_scan)))
+        scanned = 0
+        best_backup_bytes: bytes | None = None
+        best_backup_pubs = 0
+        raw_media: list[dict[str, Any]] = []
+
+        skip_names = {
+            "test_small.png", "test_med.jpg", "test_clip.mp4", "test_hd.mp4",
+            "par_1.png", "par_2.png", "par_3.png", "bot_post.png",
+        }
+
+        for mid in range(start_mid, max_mid):
+            if mid == self._pinned_message_id:
+                continue
+            scanned += 1
+            if progress_cb and scanned % 25 == 0:
+                try:
+                    await progress_cb(scanned, max_mid - start_mid, len(raw_media))
+                except Exception:
+                    pass
+
+            fwd = None
+            for attempt in range(2):
+                try:
+                    fwd = await bot.forward_message(
+                        chat_id=self.channel_id,
+                        from_chat_id=self.channel_id,
+                        message_id=mid,
+                        disable_notification=True,
+                    )
+                    break
+                except TelegramRetryAfter as exc:
+                    wait_s = min(float(getattr(exc, "retry_after", 2.0) or 2.0), 5.0)
+                    await asyncio.sleep(wait_s)
+                except (TelegramBadRequest, TelegramForbiddenError):
+                    break
+                except Exception:
+                    break
+
+            if fwd is None:
+                continue
+
+            try:
+                await bot.delete_message(chat_id=self.channel_id, message_id=fwd.message_id)
+            except Exception:
+                pass
+
+            cap = (getattr(fwd, "caption", None) or "").strip()
+            if cap.startswith("[TEST]") or cap.startswith("[BOT]"):
+                continue
+
+            doc = getattr(fwd, "document", None)
+            photo = getattr(fwd, "photo", None)
+            video = getattr(fwd, "video", None)
+            msg_date = getattr(fwd, "date", None)
+            if isinstance(msg_date, datetime):
+                ts_val = msg_date.timestamp()
+                iso_date = msg_date.astimezone(timezone.utc).isoformat(timespec="seconds")
+            elif isinstance(msg_date, (int, float)):
+                ts_val = float(msg_date)
+                iso_date = datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat(timespec="seconds")
+            else:
+                ts_val = float(mid) * 5.0
+                iso_date = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+            # 1) Проверяем, не является ли документ старым бэкапом photobot_index*.json
+            if doc is not None:
+                fn = (getattr(doc, "file_name", None) or "").strip()
+                fn_low = fn.lower()
+                if fn_low.startswith("photobot_index") and fn_low.endswith(".json"):
+                    try:
+                        buf = io.BytesIO()
+                        await bot.download(doc, destination=buf)
+                        b_bytes = buf.getvalue()
+                        payload = json.loads(b_bytes.decode("utf-8"))
+                        if isinstance(payload, dict) and isinstance(payload.get("users"), dict):
+                            pub_cnt = sum(len(v) for v in payload["users"].values() if isinstance(v, list))
+                            if pub_cnt > best_backup_pubs:
+                                best_backup_pubs = pub_cnt
+                                best_backup_bytes = b_bytes
+                    except Exception:
+                        pass
+                    continue
+                if fn_low in skip_names or fn_low.startswith("avatar_") or fn_low.startswith("banner_"):
+                    continue
+                mime = (getattr(doc, "mime_type", None) or "").strip() or "application/octet-stream"
+                raw_media.append({
+                    "mid": mid,
+                    "file_id": doc.file_id,
+                    "file_unique_id": getattr(doc, "file_unique_id", "") or "",
+                    "filename": fn or f"media_{mid}",
+                    "mime": mime,
+                    "file_size": int(getattr(doc, "file_size", 0) or 0),
+                    "is_document": True,
+                    "caption": cap,
+                    "ts": ts_val,
+                    "iso": iso_date,
+                    "thumb_id": getattr(getattr(doc, "thumbnail", None), "file_id", "") or "",
+                })
+            elif video is not None:
+                raw_media.append({
+                    "mid": mid,
+                    "file_id": video.file_id,
+                    "file_unique_id": getattr(video, "file_unique_id", "") or "",
+                    "filename": getattr(video, "file_name", None) or f"video_{mid}.mp4",
+                    "mime": getattr(video, "mime_type", None) or "video/mp4",
+                    "file_size": int(getattr(video, "file_size", 0) or 0),
+                    "is_document": False,
+                    "caption": cap,
+                    "ts": ts_val,
+                    "iso": iso_date,
+                    "thumb_id": getattr(getattr(video, "thumbnail", None), "file_id", "") or "",
+                    "width": int(getattr(video, "width", 0) or 0),
+                    "height": int(getattr(video, "height", 0) or 0),
+                    "duration_sec": float(getattr(video, "duration", 0.0) or 0.0),
+                })
+            elif photo:
+                best_p = photo[-1] if isinstance(photo, list) else photo
+                raw_media.append({
+                    "mid": mid,
+                    "file_id": best_p.file_id,
+                    "file_unique_id": getattr(best_p, "file_unique_id", "") or "",
+                    "filename": f"photo_{mid}.jpg",
+                    "mime": "image/jpeg",
+                    "file_size": int(getattr(best_p, "file_size", 0) or 0),
+                    "is_document": False,
+                    "caption": cap,
+                    "ts": ts_val,
+                    "iso": iso_date,
+                    "thumb_id": "",
+                    "width": int(getattr(best_p, "width", 0) or 0),
+                    "height": int(getattr(best_p, "height", 0) or 0),
+                })
+
+            await asyncio.sleep(0.04)
+
+        # Если нашли старый бэкап photobot_index*.json с публикациями — восстанавливаем его целиком!
+        if best_backup_bytes and best_backup_pubs > len(self._by_code):
+            restored = await self.restore_index_bytes(bot, best_backup_bytes)
+            return {
+                "mode": "backup_json",
+                "scanned": scanned,
+                "restored_publications": restored["publications"],
+                "restored_profiles": restored["profiles"],
+                "restored_files": sum(len(r.items) for r in self._by_code.values()),
+            }
+
+        # Иначе собираем MediaItem'ы (склеивая .part000/.part001 и привязывая thumb_*.jpg к видео)
+        pending_thumb: dict[str, Any] | None = None
+        items_seq: list[dict[str, Any]] = []
+        i = 0
+        while i < len(raw_media):
+            cur = raw_media[i]
+            fn_low = cur["filename"].lower()
+            if fn_low.startswith("thumb_") and not cur["caption"]:
+                pending_thumb = cur
+                i += 1
+                continue
+
+            # Чанкованный файл (<name>.part000, .part001, ...)
+            part_m = re.match(r"^(.*)\.part(\d{3})$", cur["filename"])
+            if part_m:
+                base_fn = part_m.group(1)
+                chunk_fids = [cur["file_id"]]
+                chunk_mids = [cur["mid"]]
+                total_sz = cur["file_size"]
+                cap0 = cur["caption"]
+                j = i + 1
+                while j < len(raw_media):
+                    pm2 = re.match(r"^(.*)\.part(\d{3})$", raw_media[j]["filename"])
+                    if pm2 and pm2.group(1) == base_fn:
+                        chunk_fids.append(raw_media[j]["file_id"])
+                        chunk_mids.append(raw_media[j]["mid"])
+                        total_sz += raw_media[j]["file_size"]
+                        if not cap0 and raw_media[j]["caption"]:
+                            cap0 = raw_media[j]["caption"]
+                        j += 1
+                    else:
+                        break
+                mime_guess = "video/mp4" if base_fn.lower().endswith((".mp4", ".mov", ".webm", ".mkv")) else (cur["mime"] or "video/mp4")
+                mtype = infer_media_type(mime_guess)
+                t_fid = pending_thumb["file_id"] if pending_thumb else cur["thumb_id"]
+                pending_thumb = None
+                items_seq.append({
+                    "mids": chunk_mids,
+                    "caption": cap0,
+                    "ts": cur["ts"],
+                    "iso": cur["iso"],
+                    "item": MediaItem(
+                        file_id=chunk_fids[0],
+                        file_unique_id=cur["file_unique_id"],
+                        is_document=True,
+                        mime_type=mime_guess,
+                        msg_id=chunk_mids[0],
+                        media_type=mtype,
+                        filename=base_fn,
+                        thumb_file_id=t_fid,
+                        file_size=total_sz,
+                        chunk_file_ids=chunk_fids,
+                        chunk_msg_ids=chunk_mids,
+                        processing_status="ready",
+                    ),
+                })
+                i = j
+                continue
+
+            mime = cur["mime"]
+            if mime == "application/octet-stream":
+                if fn_low.endswith((".mp4", ".mov", ".webm", ".mkv")):
+                    mime = "video/mp4"
+                elif fn_low.endswith(".png"):
+                    mime = "image/png"
+                elif fn_low.endswith(".webp"):
+                    mime = "image/webp"
+                else:
+                    mime = "image/jpeg"
+            mtype = infer_media_type(mime)
+            t_fid = cur["thumb_id"]
+            if mtype == "video" and pending_thumb is not None:
+                t_fid = pending_thumb["file_id"]
+                pending_thumb = None
+            elif pending_thumb is not None and not fn_low.startswith("thumb_"):
+                pending_thumb = None
+
+            items_seq.append({
+                "mids": [cur["mid"]],
+                "caption": cur["caption"],
+                "ts": cur["ts"],
+                "iso": cur["iso"],
+                "item": MediaItem(
+                    file_id=cur["file_id"],
+                    file_unique_id=cur["file_unique_id"],
+                    is_document=cur["is_document"],
+                    mime_type=mime,
+                    msg_id=cur["mid"],
+                    media_type=mtype,
+                    filename=cur["filename"],
+                    thumb_file_id=t_fid,
+                    width=int(cur.get("width", 0) or 0),
+                    height=int(cur.get("height", 0) or 0),
+                    file_size=cur["file_size"],
+                    duration_sec=float(cur.get("duration_sec", 0.0) or 0.0),
+                    processing_status="ready",
+                ),
+            })
+            i += 1
+
+        # Группируем соседние файлы (в пределах 45 сек и без новой подписи) в альбомы
+        groups: list[list[dict[str, Any]]] = []
+        for entry in items_seq:
+            if not groups:
+                groups.append([entry])
+                continue
+            prev_group = groups[-1]
+            prev_last = prev_group[-1]
+            same_window = abs(entry["ts"] - prev_last["ts"]) <= 45.0
+            has_new_caption = bool(entry["caption"]) and any(e["caption"] for e in prev_group)
+            if same_window and not has_new_caption and len(prev_group) < 20:
+                prev_group.append(entry)
+            else:
+                groups.append([entry])
+
+        # Сохраняем восстановленные публикации (пропуская уже существующие по msg_id)
+        restored_pubs = 0
+        restored_files = 0
+        async with self._lock:
+            existing_mids: set[int] = set()
+            for r in self._by_code.values():
+                existing_mids.update(int(x) for x in r.msg_ids)
+
+            if str(owner_profile.id) not in self._profiles:
+                self._profiles[str(owner_profile.id)] = owner_profile
+
+            for grp in groups:
+                grp_mids: list[int] = []
+                grp_items: list[MediaItem] = []
+                grp_title = ""
+                for e in grp:
+                    grp_mids.extend(e["mids"])
+                    grp_items.append(e["item"])
+                    if not grp_title and e["caption"]:
+                        grp_title = e["caption"]
+                if any(m in existing_mids for m in grp_mids):
+                    continue
+                code = encode_publication_code(grp_mids, self.link_secret)
+                if code in self._by_code:
+                    continue
+                title_clean = grp_title[:120] if grp_title else (
+                    "Видео" if any(it.media_type == "video" for it in grp_items) else "Фотография"
+                )
+                rec = PublicationRecord(
+                    code=code,
+                    msg_ids=grp_mids,
+                    owner_id=owner_profile.id,
+                    kind="album" if len(grp_items) > 1 else "photo",
+                    count=len(grp_items),
+                    caption=title_clean,
+                    title=title_clean,
+                    author_name=owner_profile.display_name,
+                    created_at=grp[0]["iso"],
+                    items=grp_items,
+                    visibility="public",
+                )
+                self._users.setdefault(str(owner_profile.id), []).insert(0, rec)
+                self._by_code[rec.code] = rec
+                restored_pubs += 1
+                restored_files += len(grp_items)
+
+            if restored_pubs > 0:
+                snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+            else:
+                snap_data, snap_seq = None, 0
+
+        if snap_data is not None:
+            await self._flush_index_bytes(bot, snap_data, snap_seq)
+
+        return {
+            "mode": "channel_media",
+            "scanned": scanned,
+            "restored_publications": restored_pubs,
+            "restored_profiles": len(self._profiles),
+            "restored_files": restored_files,
+        }
 
     async def purge_test_accounts(
         self,
