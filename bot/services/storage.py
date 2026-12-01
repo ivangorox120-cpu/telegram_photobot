@@ -3341,15 +3341,15 @@ class TelegramChannelStorage:
         bot: Bot,
         *,
         owner_profile: UserProfile,
-        max_scan: int = 400,
+        max_scan: int = 600,
         progress_cb: Any | None = None,
     ) -> dict[str, Any]:
-        """Сканирует приватный канал-хранилище через forward_message+delete_message:
+        """Сканирует приватный канал-хранилище через forward_message+delete_message в личку админа
+        (лимит Telegram ~25-30 msg/s вместо 20 msg/min в канале):
         1) Сначала ищет старую копию photobot_index*.json с непустыми публикациями и восстанавливает её.
         2) Если старого индекса нет — собирает все сохранённые фото/видео/альбомы из канала и восстанавливает публикации в ленте.
         """
         await self.ensure_loaded(bot)
-        # Определяем верхний message_id в канале с помощью служебного probe-сообщения
         probe = await bot.send_message(
             chat_id=self.channel_id,
             text="🔄 Проверка канала-хранилища…",
@@ -3362,6 +3362,9 @@ class TelegramChannelStorage:
             pass
 
         start_mid = max(1, max_mid - max(20, int(max_scan)))
+        total_to_scan = max(1, max_mid - start_mid)
+        # Пересылаем в ЛС админа (высокий лимит API) и сразу удаляем копию; если нельзя — fallback в канал
+        fwd_target = int(owner_profile.id) if int(owner_profile.id) > 0 else self.channel_id
         scanned = 0
         best_backup_bytes: bytes | None = None
         best_backup_pubs = 0
@@ -3372,13 +3375,14 @@ class TelegramChannelStorage:
             "par_1.png", "par_2.png", "par_3.png", "bot_post.png",
         }
 
-        for mid in range(start_mid, max_mid):
+        # Сканируем от новых к старым, чтобы сразу поймать последние бэкапы и свежие посты
+        for mid in range(max_mid - 1, start_mid - 1, -1):
             if mid == self._pinned_message_id:
                 continue
             scanned += 1
-            if progress_cb and scanned % 25 == 0:
+            if progress_cb and (scanned == 1 or scanned % 20 == 0 or scanned == total_to_scan):
                 try:
-                    await progress_cb(scanned, max_mid - start_mid, len(raw_media))
+                    await progress_cb(scanned, total_to_scan, len(raw_media), max_mid)
                 except Exception:
                     pass
 
@@ -3386,16 +3390,21 @@ class TelegramChannelStorage:
             for attempt in range(2):
                 try:
                     fwd = await bot.forward_message(
-                        chat_id=self.channel_id,
+                        chat_id=fwd_target,
                         from_chat_id=self.channel_id,
                         message_id=mid,
                         disable_notification=True,
                     )
                     break
                 except TelegramRetryAfter as exc:
-                    wait_s = min(float(getattr(exc, "retry_after", 2.0) or 2.0), 5.0)
+                    wait_s = min(float(getattr(exc, "retry_after", 2.0) or 2.0), 6.0)
                     await asyncio.sleep(wait_s)
-                except (TelegramBadRequest, TelegramForbiddenError):
+                except TelegramForbiddenError:
+                    if fwd_target != self.channel_id:
+                        fwd_target = self.channel_id
+                        continue
+                    break
+                except TelegramBadRequest:
                     break
                 except Exception:
                     break
@@ -3404,7 +3413,7 @@ class TelegramChannelStorage:
                 continue
 
             try:
-                await bot.delete_message(chat_id=self.channel_id, message_id=fwd.message_id)
+                await bot.delete_message(chat_id=fwd_target, message_id=fwd.message_id)
             except Exception:
                 pass
 
@@ -3415,7 +3424,7 @@ class TelegramChannelStorage:
             doc = getattr(fwd, "document", None)
             photo = getattr(fwd, "photo", None)
             video = getattr(fwd, "video", None)
-            msg_date = getattr(fwd, "date", None)
+            msg_date = getattr(fwd, "forward_date", None) or getattr(fwd, "date", None)
             if isinstance(msg_date, datetime):
                 ts_val = msg_date.timestamp()
                 iso_date = msg_date.astimezone(timezone.utc).isoformat(timespec="seconds")
@@ -3426,7 +3435,6 @@ class TelegramChannelStorage:
                 ts_val = float(mid) * 5.0
                 iso_date = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-            # 1) Проверяем, не является ли документ старым бэкапом photobot_index*.json
             if doc is not None:
                 fn = (getattr(doc, "file_name", None) or "").strip()
                 fn_low = fn.lower()
@@ -3441,6 +3449,7 @@ class TelegramChannelStorage:
                             if pub_cnt > best_backup_pubs:
                                 best_backup_pubs = pub_cnt
                                 best_backup_bytes = b_bytes
+                                break  # Нашли самый свежий непустой бэкап индекса — можно сразу восстанавливать!
                     except Exception:
                         pass
                     continue
@@ -3495,20 +3504,22 @@ class TelegramChannelStorage:
                     "height": int(getattr(best_p, "height", 0) or 0),
                 })
 
-            await asyncio.sleep(0.04)
+            await asyncio.sleep(0.03)
 
-        # Если нашли старый бэкап photobot_index*.json с публикациями — восстанавливаем его целиком!
         if best_backup_bytes and best_backup_pubs > len(self._by_code):
             restored = await self.restore_index_bytes(bot, best_backup_bytes)
             return {
                 "mode": "backup_json",
                 "scanned": scanned,
+                "max_mid": max_mid,
                 "restored_publications": restored["publications"],
                 "restored_profiles": restored["profiles"],
                 "restored_files": sum(len(r.items) for r in self._by_code.values()),
             }
 
-        # Иначе собираем MediaItem'ы (склеивая .part000/.part001 и привязывая thumb_*.jpg к видео)
+        # Сортируем найденные медиа по возрастанию message_id для правильной склейки чанков и альбомов
+        raw_media.sort(key=lambda x: x["mid"])
+
         pending_thumb: dict[str, Any] | None = None
         items_seq: list[dict[str, Any]] = []
         i = 0
@@ -3520,7 +3531,6 @@ class TelegramChannelStorage:
                 i += 1
                 continue
 
-            # Чанкованный файл (<name>.part000, .part001, ...)
             part_m = re.match(r"^(.*)\.part(\d{3})$", cur["filename"])
             if part_m:
                 base_fn = part_m.group(1)
@@ -3608,7 +3618,6 @@ class TelegramChannelStorage:
             })
             i += 1
 
-        # Группируем соседние файлы (в пределах 45 сек и без новой подписи) в альбомы
         groups: list[list[dict[str, Any]]] = []
         for entry in items_seq:
             if not groups:
@@ -3623,7 +3632,6 @@ class TelegramChannelStorage:
             else:
                 groups.append([entry])
 
-        # Сохраняем восстановленные публикации (пропуская уже существующие по msg_id)
         restored_pubs = 0
         restored_files = 0
         async with self._lock:
@@ -3680,6 +3688,7 @@ class TelegramChannelStorage:
         return {
             "mode": "channel_media",
             "scanned": scanned,
+            "max_mid": max_mid,
             "restored_publications": restored_pubs,
             "restored_profiles": len(self._profiles),
             "restored_files": restored_files,

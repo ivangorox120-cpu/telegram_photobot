@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import html
 from typing import Any
 
@@ -575,42 +577,86 @@ async def cb_admin(
         return
 
     if cmd == "recover":
-        await callback.answer("Запускаю сканирование канала…")
+        if getattr(suite, "_recovery_running", False):
+            await callback.answer("Восстановление уже запущено, подождите…", show_alert=True)
+            return
+        suite._recovery_running = True
+        await callback.answer("Сканирование запущено в фоне!")
         owner_id = callback.from_user.id if callback.from_user else (settings.admin_ids[0] if settings.admin_ids else 8414054937)
         owner_name = (callback.from_user.full_name if callback.from_user else "") or "Администратор"
         owner_uname = (callback.from_user.username if callback.from_user else "") or ""
         owner_prof = storage.get_cached_profile(owner_id) or UserProfile(
             id=owner_id, display_name=owner_name, username=owner_uname
         )
+        msg_chat_id = callback.message.chat.id if callback.message else owner_id
+        msg_id = callback.message.message_id if callback.message else None
+        back_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]])
+
         await _safe_edit(
             callback,
-            "🛠 <b>Восстановление публикаций из канала-хранилища…</b>\n\n"
-            "Сканирую сообщения в приватном канале (ищу старый бэкап индекса или сохранённые фото/видео). "
-            "Обычно это занимает 10–30 секунд.",
-            InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]]),
+            "🛠 <b>Восстановление публикаций запущено в фоне…</b>\n\n"
+            "Прогресс будет обновляться прямо в этом сообщении.",
+            back_kb,
         )
-        try:
-            res = await storage.recover_from_channel(bot, owner_profile=owner_prof, max_scan=400)
-            mode_label = (
-                "из старой копии photobot_index.json"
-                if res["mode"] == "backup_json"
-                else "из медиафайлов приватного канала"
-            )
-            await _safe_edit(
-                callback,
-                f"✅ <b>Восстановление завершено ({mode_label})</b>\n\n"
-                f"• Проверено сообщений: <b>{res['scanned']}</b>\n"
-                f"• Восстановлено публикаций: <b>{res['restored_publications']}</b>\n"
-                f"• Восстановлено файлов: <b>{res['restored_files']}</b>\n\n"
-                "Откройте Mini App и обновите ленту.",
-                InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]]),
-            )
-        except Exception as exc:
-            await _safe_edit(
-                callback,
-                f"❌ <b>Ошибка восстановления:</b> {html.escape(str(exc))}",
-                InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]]),
-            )
+
+        async def _bg_recover() -> None:
+            try:
+                async def _on_prog(scanned: int, total: int, found_files: int, max_mid: int) -> None:
+                    if msg_id is None:
+                        return
+                    try:
+                        await bot.edit_message_text(
+                            chat_id=msg_chat_id,
+                            message_id=msg_id,
+                            text=(
+                                "🛠 <b>Восстановление публикаций из канала…</b>\n\n"
+                                f"• Проверено: <b>{scanned} / {total}</b> (до ID {max_mid})\n"
+                                f"• Найдено медиафайлов: <b>{found_files}</b>"
+                            ),
+                            reply_markup=back_kb,
+                            parse_mode="HTML",
+                        )
+                    except Exception:
+                        pass
+
+                res = await storage.recover_from_channel(
+                    bot, owner_profile=owner_prof, max_scan=600, progress_cb=_on_prog
+                )
+                mode_label = (
+                    "из старой копии photobot_index.json"
+                    if res["mode"] == "backup_json"
+                    else "из медиафайлов приватного канала"
+                )
+                final_txt = (
+                    f"✅ <b>Восстановление завершено ({mode_label})</b>\n\n"
+                    f"• Проверено сообщений: <b>{res['scanned']}</b> (верхний ID: {res.get('max_mid', 0)})\n"
+                    f"• Восстановлено публикаций: <b>{res['restored_publications']}</b>\n"
+                    f"• Восстановлено файлов: <b>{res['restored_files']}</b>\n\n"
+                    "Откройте Mini App и обновите ленту."
+                )
+                if msg_id is not None:
+                    try:
+                        await bot.edit_message_text(
+                            chat_id=msg_chat_id,
+                            message_id=msg_id,
+                            text=final_txt,
+                            reply_markup=back_kb,
+                            parse_mode="HTML",
+                        )
+                    except Exception:
+                        await bot.send_message(chat_id=msg_chat_id, text=final_txt, reply_markup=back_kb, parse_mode="HTML")
+                else:
+                    await bot.send_message(chat_id=msg_chat_id, text=final_txt, reply_markup=back_kb, parse_mode="HTML")
+            except Exception as exc:
+                err_txt = f"❌ <b>Ошибка восстановления:</b> {html.escape(str(exc))}"
+                try:
+                    await bot.send_message(chat_id=msg_chat_id, text=err_txt, reply_markup=back_kb, parse_mode="HTML")
+                except Exception:
+                    pass
+            finally:
+                suite._recovery_running = False
+
+        asyncio.create_task(_bg_recover())
         return
 
     await callback.answer("Неизвестная команда")
