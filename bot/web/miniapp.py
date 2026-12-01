@@ -5068,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v77</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v78</div>
       </div>
     </section>
   </main>
@@ -5216,7 +5216,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div class="pe-section">
         <div class="pe-title">Основная информация</div>
         <input id="peDisplayName" class="input" type="text" maxlength="60" placeholder="Имя профиля" />
-        <input id="peUsername" class="input" type="text" maxlength="25" placeholder="@уникальный_username (латиница, цифры, _)" />
+        <input id="peUsername" class="input" type="text" maxlength="33" placeholder="@username (англ. буквы и любые символы, от 1)" />
         <textarea id="peBio" class="textarea" maxlength="400" placeholder="О себе (поддерживает переносы, **жирный**, *курсив*, :spark: и ссылки)"></textarea>
         <label class="toggle-row">
           <span>Разрешить комментарии в профиле</span>
@@ -6191,7 +6191,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           </div>
           <div class="card-body">
             ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
-            ${{(item.hashtags && item.hashtags.length) ? `<div style="font-size:11px;color:var(--muted);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${{item.hashtags.slice(0, 3).map((t) => "#" + escapeHtml(t)).join(" ")}}</div>` : ""}}
             <h3 class="card-title"></h3>
             <div class="card-sub">
               <span class="card-author"></span>
@@ -12146,7 +12145,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const offset = append ? state.myPostsOffset : 0;
         let data = (!append && !forceRefresh) ? state.profileCache.get(uid) : null;
         if (!data) {{
-          const res = await apiFetch(`/api/authors/${{uid}}?offset=${{offset}}&limit=18`);
+          const res = await apiFetch(`/api/authors/${{uid}}?offset=${{offset}}&limit=18${{forceRefresh ? `&_ts=${{Date.now()}}` : ""}}`, {{ cache: "no-store" }});
           data = res.author;
           if (!append) state.profileCache.set(uid, data);
         }}
@@ -12884,6 +12883,17 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
 
       $("peSaveBtn").addEventListener("click", async () => {{
         const btn = $("peSaveBtn");
+        const rawUserCheck = String(peDraft.custom_username || "").replace(/^@+/, "");
+        if (rawUserCheck) {{
+          if (/\s/.test(rawUserCheck)) {{
+            showToast("Юзернейм не должен содержать пробелы");
+            return;
+          }}
+          if (!/^[\x21-\x7E]{1,32}$/.test(rawUserCheck)) {{
+            showToast("Юзернейм может содержать только английские буквы (A–Z, a–z) и символы");
+            return;
+          }}
+        }}
         btn.disabled = true;
         btn.textContent = "Сохранение…";
         try {{
@@ -12919,7 +12929,15 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           }});
           if (res && res.user) {{
             state.user = {{ ...state.user, ...res.user }};
+            state.myProfileData = {{ ...(state.myProfileData || {{}}), ...res.user }};
             state.profileCache.delete(state.user.id);
+            applyProfileVisuals(
+              $("myProfileShell"), $("myProfileBgLayer"), $("myProfileBanner"), $("myProfileDecoRow"),
+              $("profileAvWrap"), $("profileAvatar"), $("profileName"), $("profileUsername"),
+              $("profileBio"), $("profileLinks"), state.myProfileData
+            );
+            $("userName").textContent = state.user.display_name || "Пользователь";
+            setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
           }}
           $("profileEditorModal").classList.remove("open");
           await loadMyRichProfile(false, true);

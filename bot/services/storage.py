@@ -758,6 +758,7 @@ class TelegramChannelStorage:
         self._admin_reports: list[dict[str, Any]] = []
         self._tag_index: dict[str, set[str]] = {}
         self._game_index: dict[str, set[str]] = {}
+        self._username_index: dict[str, str] = {}
         self._signal_dirty_count: int = 0
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
@@ -859,6 +860,15 @@ class TelegramChannelStorage:
                 game_idx.setdefault(ng, set()).add(code)
         self._tag_index = tag_idx
         self._game_index = game_idx
+        u_idx: dict[str, str] = {}
+        for uid_k, p_obj in self._profiles.items():
+            eff_u = p_obj.effective_username().lower()
+            if eff_u and eff_u not in u_idx:
+                u_idx[eff_u] = str(uid_k)
+            base_u = (p_obj.username or "").strip().lstrip("@").lower()
+            if base_u and base_u not in u_idx:
+                u_idx[base_u] = str(uid_k)
+        self._username_index = u_idx
 
     def _serialize_index(self) -> bytes:
         payload = {
@@ -1022,16 +1032,25 @@ class TelegramChannelStorage:
                     pub.author_name = dn
 
             if "custom_username" in updates:
-                raw_u = str(updates.get("custom_username") or "").strip().lstrip("@")
+                raw_in = str(updates.get("custom_username") or "")
+                raw_u = raw_in.lstrip("@")
                 if raw_u:
-                    if not re.fullmatch(r"[A-Za-z0-9_]{3,24}", raw_u):
-                        raise ValidationError("Username должен содержать 3–24 символа: латиница, цифры или _.")
+                    if any(ch.isspace() for ch in raw_u):
+                        raise ValidationError("Юзернейм не должен содержать пробелы.")
+                    if len(raw_u) < 1 or len(raw_u) > 32:
+                        raise ValidationError("Длина юзернейма должна быть от 1 до 32 символов.")
+                    if not re.fullmatch(r"[\x21-\x7E]+", raw_u):
+                        raise ValidationError("Юзернейм может содержать только английские буквы (A–Z, a–z) и символы без пробелов.")
                     low = raw_u.lower()
+                    self._rebuild_indexes_unlocked()
+                    owner_uid = self._username_index.get(low)
+                    if owner_uid is not None and str(owner_uid) != str(user_id):
+                        raise ValidationError("Этот юзернейм уже занят")
                     for oid, op in self._profiles.items():
                         if str(oid) == str(user_id):
                             continue
-                        if op.effective_username().lower() == low:
-                            raise ValidationError(f"Username @{raw_u} уже занят другим пользователем.")
+                        if op.effective_username().lower() == low or (op.username or "").strip().lstrip("@").lower() == low:
+                            raise ValidationError("Этот юзернейм уже занят")
                     prof.custom_username = raw_u
                 else:
                     prof.custom_username = ""
