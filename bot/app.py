@@ -11,6 +11,7 @@ from bot.config import Settings
 from bot.handlers import admin, errors, publications, start, upload
 from bot.middlewares.album import AlbumMiddleware
 from bot.middlewares.antispam import ThrottlingMiddleware
+from bot.services.admin_suite import AdminSuite
 from bot.services.storage import TelegramChannelStorage
 
 
@@ -34,6 +35,7 @@ def create_dispatcher(settings: Settings, *, enable_album_middleware: bool = Tru
 
     dp["settings"] = settings
     dp["storage"] = storage
+    dp["admin_suite"] = AdminSuite()
 
     throttling = ThrottlingMiddleware(rate_limit=settings.rate_limit_seconds)
     dp.message.middleware(throttling)

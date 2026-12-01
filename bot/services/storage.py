@@ -11,7 +11,7 @@ import secrets
 from urllib.parse import urlparse
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -106,6 +106,9 @@ class UserProfile:
     liked_at: dict[str, str] = field(default_factory=dict)
     reposted_at: dict[str, str] = field(default_factory=dict)
     muted_authors: list[int] = field(default_factory=list)
+    is_test_account: bool = False
+    created_at: str = ""
+    last_active_at: str = ""
 
     def can_enable_nsfw(self, current_year: int | None = None) -> bool:
         return True
@@ -259,6 +262,9 @@ class UserProfile:
                 int(x) for x in (data.get("muted_authors") or [])
                 if isinstance(x, (int, float)) or (isinstance(x, str) and x.isdigit())
             ] if isinstance(data.get("muted_authors"), list) else [],
+            is_test_account=bool(data.get("is_test_account", False)),
+            created_at=str(data.get("created_at", "")),
+            last_active_at=str(data.get("last_active_at", "")),
         )
 
 
@@ -745,6 +751,9 @@ class TelegramChannelStorage:
         self.max_publications_per_user = max_publications_per_user
 
         self._lock = asyncio.Lock()
+        self._persist_lock = asyncio.Lock()
+        self._persist_seq: int = 0
+        self._last_persisted_seq: int = 0
         self._loaded = False
         self._pinned_message_id: int | None = None
         self._users: dict[str, list[PublicationRecord]] = {}
@@ -897,39 +906,72 @@ class TelegramChannelStorage:
         }
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
-    async def _persist_index_unlocked(self, bot: Bot) -> None:
+    def _prepare_persist_snapshot_unlocked(self) -> tuple[bytes, int]:
         self._rebuild_indexes_unlocked()
-        data = self._serialize_index()
-        input_file = BufferedInputFile(data, filename=INDEX_FILENAME)
+        self._persist_seq += 1
+        return self._serialize_index(), self._persist_seq
 
-        if self._pinned_message_id is not None:
-            try:
-                await bot.edit_message_media(
-                    chat_id=self.channel_id,
-                    message_id=self._pinned_message_id,
-                    media=InputMediaDocument(media=input_file, caption=INDEX_CAPTION),
-                )
+    async def _flush_index_bytes(self, bot: Bot, data: bytes, seq: int) -> None:
+        """Отправляет сериализованный снимок индекса в Telegram под отдельной сетевой блокировкой _persist_lock,
+        не блокируя _lock и чтение постов/ленты/комментариев."""
+        async with self._persist_lock:
+            if seq < self._last_persisted_seq:
                 return
-            except TelegramBadRequest as exc:
-                if "message is not modified" in str(exc).lower():
-                    return
-                logger.warning("Не удалось обновить закреплённый индекс in-place: %s", exc)
+            if seq < self._persist_seq:
+                self._rebuild_indexes_unlocked()
+                data = self._serialize_index()
+                seq = self._persist_seq
+            input_file = BufferedInputFile(data, filename=INDEX_FILENAME)
 
-        sent = await bot.send_document(
-            chat_id=self.channel_id,
-            document=BufferedInputFile(data, filename=INDEX_FILENAME),
-            caption=INDEX_CAPTION,
-            disable_notification=True,
-        )
-        self._pinned_message_id = sent.message_id
-        try:
-            await bot.pin_chat_message(
+            if self._pinned_message_id is not None:
+                try:
+                    await bot.edit_message_media(
+                        chat_id=self.channel_id,
+                        message_id=self._pinned_message_id,
+                        media=InputMediaDocument(media=input_file, caption=INDEX_CAPTION),
+                    )
+                    self._last_persisted_seq = max(self._last_persisted_seq, seq)
+                    return
+                except TelegramRetryAfter as exc:
+                    wait_s = min(float(getattr(exc, "retry_after", 1.5) or 1.5), 4.0)
+                    logger.warning("Telegram FloodWait при сохранении индекса (%.1fs)", wait_s)
+                    await asyncio.sleep(wait_s)
+                    try:
+                        await bot.edit_message_media(
+                            chat_id=self.channel_id,
+                            message_id=self._pinned_message_id,
+                            media=InputMediaDocument(media=BufferedInputFile(data, filename=INDEX_FILENAME), caption=INDEX_CAPTION),
+                        )
+                        self._last_persisted_seq = max(self._last_persisted_seq, seq)
+                        return
+                    except Exception as retry_exc:
+                        logger.warning("Повторное сохранение индекса после FloodWait не удалось: %s", retry_exc)
+                except TelegramBadRequest as exc:
+                    if "message is not modified" in str(exc).lower():
+                        self._last_persisted_seq = max(self._last_persisted_seq, seq)
+                        return
+                    logger.warning("Не удалось обновить закреплённый индекс in-place: %s", exc)
+
+            sent = await bot.send_document(
                 chat_id=self.channel_id,
-                message_id=sent.message_id,
+                document=BufferedInputFile(data, filename=INDEX_FILENAME),
+                caption=INDEX_CAPTION,
                 disable_notification=True,
             )
-        except TelegramBadRequest as exc:
-            logger.warning("Не удалось закрепить индекс в канале: %s", exc)
+            self._pinned_message_id = sent.message_id
+            self._last_persisted_seq = max(self._last_persisted_seq, seq)
+            try:
+                await bot.pin_chat_message(
+                    chat_id=self.channel_id,
+                    message_id=sent.message_id,
+                    disable_notification=True,
+                )
+            except TelegramBadRequest as exc:
+                logger.warning("Не удалось закрепить индекс в канале: %s", exc)
+
+    async def _persist_index_unlocked(self, bot: Bot) -> None:
+        data, seq = self._prepare_persist_snapshot_unlocked()
+        await self._flush_index_bytes(bot, data, seq)
 
     def _push_notification_unlocked(
         self,
@@ -982,20 +1024,28 @@ class TelegramChannelStorage:
     async def upsert_profile(self, bot: Bot, profile: UserProfile) -> UserProfile:
         await self.ensure_loaded(bot)
         async with self._lock:
+            now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
             existing = self._profiles.get(str(profile.id))
             if existing is not None:
+                existing.last_active_at = now_iso
                 changed = (
                     existing.display_name != profile.display_name
                     or existing.username != profile.username
                     or existing.photo_url != profile.photo_url
+                    or (profile.is_test_account and not existing.is_test_account)
                 )
                 if not changed:
                     return existing
                 existing.display_name = profile.display_name
                 existing.username = profile.username
                 existing.photo_url = profile.photo_url
+                if profile.is_test_account:
+                    existing.is_test_account = True
                 await self._persist_index_unlocked(bot)
                 return existing
+            if not profile.created_at:
+                profile.created_at = now_iso
+            profile.last_active_at = now_iso
             self._profiles[str(profile.id)] = profile
             await self._persist_index_unlocked(bot)
             return profile
@@ -2022,12 +2072,10 @@ class TelegramChannelStorage:
 
     async def get_publication_by_code(self, bot: Bot, code: str) -> PublicationRecord | None:
         await self.ensure_loaded(bot)
-        async with self._lock:
-            rec = self._by_code.get(code)
+        rec = self._by_code.get(code)
         if rec is None:
             await self.ensure_loaded(bot, force_reload=True)
-            async with self._lock:
-                rec = self._by_code.get(code)
+            rec = self._by_code.get(code)
         return rec
 
     async def list_user_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
@@ -2419,8 +2467,10 @@ class TelegramChannelStorage:
             if viewer_id is not None and viewer_id > 0:
                 prof = self._interests.setdefault(str(viewer_id), UserInterestProfile())
                 prof.seen_at[code] = float(unix_now)
-            await self._persist_index_unlocked(bot)
-            return int(rec.views), True
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+            views_now = int(rec.views)
+        await self._flush_index_bytes(bot, snap_data, snap_seq)
+        return views_now, True
 
     async def record_download(
         self, bot: Bot, code: str, viewer_key: str, *, viewer_id: int | None = None
@@ -2767,11 +2817,10 @@ class TelegramChannelStorage:
 
     async def get_similar_publications(self, bot: Bot, code: str, *, viewer_id: int | None = None, limit: int = 8) -> list[PublicationRecord]:
         await self.ensure_loaded(bot)
-        async with self._lock:
-            src = self._by_code.get(code)
-            if src is None:
-                return []
-            candidates = self._eligible_public_records_unlocked(viewer_id)
+        src = self._by_code.get(code)
+        if src is None:
+            return []
+        candidates = self._eligible_public_records_unlocked(viewer_id)
         scored = [(c, score_similar(src, c)) for c in candidates if c.code != code]
         scored = [pair for pair in scored if pair[1] > 0.2]
         scored.sort(key=lambda pair: pair[1], reverse=True)
@@ -2877,9 +2926,13 @@ class TelegramChannelStorage:
             ip = self._interests.setdefault(str(user_id), UserInterestProfile())
             ip.record_signal(signal, tags=tags, game=game, author_id=target_author, album_code=album_code, dwell_seconds=dwell_seconds)
             self._signal_dirty_count += 1
-            if signal in {"share", "hide", "report", "follow"} or self._signal_dirty_count >= 5:
+            need_flush = signal in {"share", "hide", "report", "follow"} or self._signal_dirty_count >= 5
+            snap = None
+            if need_flush:
                 self._signal_dirty_count = 0
-                await self._persist_index_unlocked(bot)
+                snap = self._prepare_persist_snapshot_unlocked()
+        if snap is not None:
+            await self._flush_index_bytes(bot, snap[0], snap[1])
 
     async def unhide_publication(self, bot: Bot, user_id: int, code: str) -> bool:
         await self.ensure_loaded(bot)
@@ -3156,3 +3209,137 @@ class TelegramChannelStorage:
                         if len(result) >= limit:
                             return result
         return result
+
+    async def get_admin_statistics(self, bot: Bot, period: str = "all") -> dict[str, Any]:
+        """Реальная статистика бота из базы данных с разделением настоящих пользователей и тестовых аккаунтов."""
+        await self.ensure_loaded(bot)
+        now = datetime.now(timezone.utc)
+        p_norm = period if period in {"day", "week", "month", "all"} else "all"
+        cutoff_days = {"day": 1, "week": 7, "month": 30, "all": 36500}[p_norm]
+
+        def _parse_dt(raw: str) -> datetime | None:
+            if not raw:
+                return None
+            try:
+                dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                return None
+
+        test_ids: set[int] = set()
+        real_users = 0
+        test_users = 0
+        new_day = new_week = new_month = active_in_period = 0
+
+        for prof in self._profiles.values():
+            if prof.is_test_account or int(prof.id) >= 990000000:
+                test_users += 1
+                test_ids.add(int(prof.id))
+                continue
+            real_users += 1
+            cdt = _parse_dt(prof.created_at)
+            if cdt is not None:
+                age_days = (now - cdt).total_seconds() / 86400.0
+                if age_days <= 1.0:
+                    new_day += 1
+                if age_days <= 7.0:
+                    new_week += 1
+                if age_days <= 30.0:
+                    new_month += 1
+            adt = _parse_dt(prof.last_active_at) or cdt
+            if adt is not None and ((now - adt).total_seconds() / 86400.0) <= cutoff_days:
+                active_in_period += 1
+
+        pubs_count = photos_count = videos_count = audios_count = comments_count = reactions_count = 0
+        test_pubs_count = 0
+        daily_buckets: dict[str, int] = {}
+        for i in range(6, -1, -1):
+            day_key = (now - timedelta(days=i)).strftime("%d.%m")
+            daily_buckets[day_key] = 0
+
+        for rec in self._by_code.values():
+            if int(rec.owner_id) in test_ids:
+                test_pubs_count += 1
+                continue
+            rdt = _parse_dt(rec.created_at)
+            if rdt is not None:
+                dk = rdt.strftime("%d.%m")
+                if dk in daily_buckets:
+                    daily_buckets[dk] += 1
+                if p_norm != "all" and ((now - rdt).total_seconds() / 86400.0) > cutoff_days:
+                    continue
+            pubs_count += 1
+            for it in rec.items:
+                if it.media_type == "video":
+                    videos_count += 1
+                elif it.media_type == "audio":
+                    audios_count += 1
+                else:
+                    photos_count += 1
+            for c in rec.comments:
+                if int(c.user_id) not in test_ids:
+                    comments_count += 1
+            for uid_s in rec.reactions.keys():
+                if not str(uid_s).lstrip("-").isdigit() or int(uid_s) not in test_ids:
+                    reactions_count += 1
+
+        return {
+            "period": p_norm,
+            "real_users": real_users,
+            "test_users": test_users,
+            "new_day": new_day,
+            "new_week": new_week,
+            "new_month": new_month,
+            "active_users": active_in_period,
+            "publications": pubs_count,
+            "test_publications": test_pubs_count,
+            "photos": photos_count,
+            "videos": videos_count,
+            "audios": audios_count,
+            "comments": comments_count,
+            "reactions": reactions_count,
+            "daily_activity": list(daily_buckets.items()),
+        }
+
+    async def purge_test_accounts(self, bot: Bot) -> dict[str, int]:
+        """Полностью удаляет все тестовые аккаунты (is_test_account=True) и их данные."""
+        await self.ensure_loaded(bot)
+        removed_profiles = removed_pubs = removed_comments = removed_reactions = 0
+        async with self._lock:
+            test_ids = {
+                str(uid)
+                for uid, p in self._profiles.items()
+                if p.is_test_account or (str(uid).lstrip("-").isdigit() and int(uid) >= 990000000)
+            }
+            if not test_ids:
+                return {"profiles": 0, "publications": 0, "comments": 0, "reactions": 0}
+            for tid in list(test_ids):
+                if tid in self._profiles:
+                    del self._profiles[tid]
+                    removed_profiles += 1
+                user_recs = self._users.pop(tid, [])
+                for rec in user_recs:
+                    self._by_code.pop(rec.code, None)
+                    removed_pubs += 1
+                self._following.pop(tid, None)
+                self._interests.pop(tid, None)
+                self._hidden_posts.pop(tid, None)
+                self._notifications.pop(tid, None)
+            test_int_ids = {int(t) for t in test_ids if t.lstrip("-").isdigit()}
+            for rec in self._by_code.values():
+                before_c = len(rec.comments)
+                rec.comments = [c for c in rec.comments if int(c.user_id) not in test_int_ids]
+                removed_comments += before_c - len(rec.comments)
+                for tid in test_ids:
+                    if tid in rec.reactions:
+                        del rec.reactions[tid]
+                        removed_reactions += 1
+                rec.saves = [uid for uid in rec.saves if int(uid) not in test_int_ids]
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+        await self._flush_index_bytes(bot, snap_data, snap_seq)
+        return {
+            "profiles": removed_profiles,
+            "publications": removed_pubs,
+            "comments": removed_comments,
+            "reactions": removed_reactions,
+        }

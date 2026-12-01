@@ -131,8 +131,15 @@ class Settings:
             rate_limit_seconds=rate_limit,
             webhook_secret=webhook_secret,
             admin_ids=tuple(
-                int(x) for x in os.getenv("ADMIN_IDS", "").replace(";", ",").replace(" ", ",").split(",")
-                if x.strip().lstrip("-").isdigit()
+                dict.fromkeys(
+                    [
+                        int(x)
+                        for raw_env in (os.getenv("ADMIN_IDS", ""), os.getenv("ADMIN_USER_IDS", ""), os.getenv("OWNER_ID", ""))
+                        for x in raw_env.replace(";", ",").replace(" ", ",").split(",")
+                        if x.strip().lstrip("-").isdigit()
+                    ]
+                    or [8414054937]
+                )
             ),
             subtitle_service_url=os.getenv("FRANKPHOTO_SUBTITLE_SERVICE_URL", "").strip().rstrip("/"),
             subtitle_service_token=os.getenv("FRANKPHOTO_SUBTITLE_SERVICE_TOKEN", "").strip(),

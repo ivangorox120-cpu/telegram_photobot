@@ -76,13 +76,12 @@ async def _send_open_miniapp_only(
         if start_code
         else "FrankPhoto готов к работе — откройте приложение:"
     )
+    rows = [[InlineKeyboardButton(text=btn_text, web_app=WebAppInfo(url=app_url))]]
+    if message.from_user and int(message.from_user.id) in settings.admin_ids:
+        rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="adm:menu")])
     await message.answer(
         prompt_text,
-        reply_markup=InlineKeyboardMarkup(
-            inline_keyboard=[
-                [InlineKeyboardButton(text=btn_text, web_app=WebAppInfo(url=app_url))]
-            ]
-        ),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
 
 

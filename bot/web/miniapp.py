@@ -5068,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v81</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v83</div>
       </div>
     </section>
   </main>
@@ -6019,7 +6019,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}, 750);
       }}
 
+      const _inflightGetMap = new Map();
+
       async function apiFetch(url, options = {{}}) {{
+        const method = String((options && options.method) || "GET").toUpperCase();
+        const isGet = method === "GET";
+        const canRetry = isGet || Boolean(options && options.retryOnBusy);
+        const maxAttempts = canRetry ? 3 : 1;
         const headers = new Headers(options.headers || {{}});
         if (state.initData) {{
           headers.set("X-Telegram-Init-Data", state.initData);
@@ -6027,21 +6033,59 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (state.authToken) {{
           headers.set("X-Telegram-Auth-Token", state.authToken);
         }}
-        const res = await fetch(url, {{ ...options, headers }});
-        let data = null;
-        try {{ data = await res.json(); }} catch (_) {{}}
-        if (!res.ok) {{
-          let fallbackMsg = `Сбой соединения с сервером (код ${{res.status}})`;
-          if (res.status === 401 || res.status === 403) fallbackMsg = "Сессия истекла — перезапустите приложение";
-          else if (res.status === 413) fallbackMsg = "Слишком большой размер фрагмента";
-          else if (res.status === 502 || res.status === 503 || res.status === 504) fallbackMsg = "Сервер временно занят — нажмите «Продолжить загрузку»";
-          const err = new Error((data && data.error) || fallbackMsg);
-          err.status = res.status;
-          err.code = (data && data.code) || "";
-          err.data = data;
-          throw err;
+
+        const execOnce = async () => {{
+          let lastErr = null;
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {{
+            if (options.signal && options.signal.aborted) {{
+              throw new DOMException("Aborted", "AbortError");
+            }}
+            try {{
+              const res = await fetch(url, {{ ...options, headers }});
+              let data = null;
+              try {{ data = await res.json(); }} catch (_) {{}}
+              if (!res.ok) {{
+                const isBusy = res.status === 502 || res.status === 503 || res.status === 504;
+                if (isBusy && attempt < maxAttempts - 1) {{
+                  await new Promise((r) => setTimeout(r, attempt === 0 ? 450 : 1100));
+                  continue;
+                }}
+                let fallbackMsg = `Сбой соединения с сервером (код ${{res.status}})`;
+                if (res.status === 401 || res.status === 403) fallbackMsg = "Сессия истекла — перезапустите приложение";
+                else if (res.status === 413) fallbackMsg = "Слишком большой размер фрагмента";
+                else if (isBusy) {{
+                  fallbackMsg = String(url).includes("/api/upload/")
+                    ? "Сервер временно занят — нажмите «Продолжить загрузку»"
+                    : "Сервер временно перегружен — попробуйте через пару секунд";
+                }}
+                const err = new Error((data && data.error) || fallbackMsg);
+                err.status = res.status;
+                err.code = (data && data.code) || "";
+                err.data = data;
+                throw err;
+              }}
+              return data;
+            }} catch (err) {{
+              if (err && err.name === "AbortError") throw err;
+              lastErr = err;
+              if (canRetry && !err.status && attempt < maxAttempts - 1) {{
+                await new Promise((r) => setTimeout(r, attempt === 0 ? 450 : 1100));
+                continue;
+              }}
+              throw err;
+            }}
+          }}
+          throw lastErr || new Error("Сбой соединения с сервером");
+        }};
+
+        if (isGet && !options.signal && String(url).startsWith("/api/album/")) {{
+          const key = String(url);
+          if (_inflightGetMap.has(key)) return _inflightGetMap.get(key);
+          const p = execOnce().finally(() => _inflightGetMap.delete(key));
+          _inflightGetMap.set(key, p);
+          return p;
         }}
-        return data;
+        return execOnce();
       }}
 
       function setAvatar(el, name, photoUrl) {{

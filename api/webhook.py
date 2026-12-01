@@ -1106,6 +1106,15 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
+        try:
+            dp_m = _RUNTIME.dp
+            suite_m = dp_m.get("admin_suite") if dp_m is not None else None
+            if suite_m is not None:
+                req_t0 = getattr(self, "_req_started_mono", None)
+                dur_ms = (time.monotonic() - req_t0) * 1000.0 if req_t0 else 1.0
+                suite_m.metrics.record_request(status_code, dur_ms, path=getattr(self, "path", ""))
+        except Exception:
+            pass
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1185,6 +1194,7 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
+        self._req_started_mono = time.monotonic()
         parsed = urlparse(self.path)
         raw_path = parsed.path.rstrip("/") or "/"
         path_lower = raw_path.lower()
@@ -1704,6 +1714,7 @@ class handler(BaseHTTPRequestHandler):
         self._send_html(render_miniapp_html(init_code, _RUNTIME.bot_username, settings.miniapp_short_name))
 
     def do_POST(self) -> None:  # noqa: N802
+        self._req_started_mono = time.monotonic()
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
 

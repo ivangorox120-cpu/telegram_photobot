@@ -1,47 +1,240 @@
-"""Админ-панель FrankPhoto — доступна исключительно администраторам внутри Telegram-бота."""
+"""Админ-панель FrankPhoto — доступна исключительно владельцу и администраторам внутри Telegram-бота."""
 
 from __future__ import annotations
 
 import html
+from typing import Any
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from bot.config import Settings
+from bot.services.admin_suite import AdminSuite
 from bot.services.storage import TelegramChannelStorage
 
 router = Router(name="admin")
+
+_FALLBACK_SUITE = AdminSuite()
+
+
+def _get_suite(admin_suite: AdminSuite | None) -> AdminSuite:
+    return admin_suite if admin_suite is not None else _FALLBACK_SUITE
 
 
 def _is_admin(user_id: int | None, settings: Settings) -> bool:
     return bool(user_id and int(user_id) in settings.admin_ids)
 
 
-def _admin_menu_kb(reports_count: int, blocked_count: int) -> InlineKeyboardMarkup:
+def _render_bar_chart(daily_activity: list[tuple[str, int]]) -> str:
+    if not daily_activity:
+        return "нет данных"
+    max_val = max((v for _, v in daily_activity), default=0)
+    lines: list[str] = []
+    for day_lbl, val in daily_activity:
+        bars = int(round((val / max_val) * 8)) if max_val > 0 else 0
+        bar_str = ("█" * bars) + ("░" * (8 - bars))
+        lines.append(f"<code>{day_lbl} {bar_str} {val}</code>")
+    return "\n".join(lines)
+
+
+def _admin_menu_kb(reports_count: int, blocked_count: int, sim_running: bool) -> InlineKeyboardMarkup:
+    bot_status = "🟢" if sim_running else "⚪"
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=f"📋 Жалобы ({reports_count})", callback_data="adm:reports")],
-            [InlineKeyboardButton(text=f"🚫 Заблокированные ({blocked_count})", callback_data="adm:blocked")],
+            [
+                InlineKeyboardButton(text="📊 Статистика", callback_data="adm:stats:all"),
+                InlineKeyboardButton(text="🧪 Тест загрузок", callback_data="adm:uploads"),
+            ],
+            [
+                InlineKeyboardButton(text=f"🤖 Тест-боты {bot_status}", callback_data="adm:bots"),
+                InlineKeyboardButton(text="⚡ Нагрузка", callback_data="adm:load"),
+            ],
+            [
+                InlineKeyboardButton(text=f"📋 Жалобы ({reports_count})", callback_data="adm:reports"),
+                InlineKeyboardButton(text=f"🚫 Бан-лист ({blocked_count})", callback_data="adm:blocked"),
+            ],
             [InlineKeyboardButton(text="🔄 Обновить", callback_data="adm:menu")],
         ]
     )
 
 
-async def _render_admin_home(bot: Bot, storage: TelegramChannelStorage) -> tuple[str, InlineKeyboardMarkup]:
+async def _render_admin_home(
+    bot: Bot, storage: TelegramChannelStorage, suite: AdminSuite
+) -> tuple[str, InlineKeyboardMarkup]:
     data = await storage.get_admin_overview(bot)
+    stats = await storage.get_admin_statistics(bot, period="all")
+    m = suite.metrics.snapshot()
     reports = data.get("reports") or []
     blocked = data.get("blocked_users") or []
     text = (
         "🛡 <b>Админ-панель FrankPhoto</b>\n\n"
-        f"• Активных жалоб: <b>{len(reports)}</b>\n"
-        f"• Заблокированных пользователей: <b>{len(blocked)}</b>\n\n"
+        f"• Пользователей: <b>{stats['real_users']}</b> (тестовых: {stats['test_users']})\n"
+        f"• Публикаций: <b>{stats['publications']}</b> (фото: {stats['photos']}, видео: {stats['videos']})\n"
+        f"• Онлайн (5 мин): <b>{m['online_users']}</b> · Ср. ответ: <b>{m['avg_response_ms']} мс</b>\n"
+        f"• Активных жалоб: <b>{len(reports)}</b> · Заблокировано: <b>{len(blocked)}</b>\n\n"
         "Команды:\n"
-        "<code>/ban &lt;telegram_id&gt;</code> — заблокировать пользователя\n"
-        "<code>/unban &lt;telegram_id&gt;</code> — разблокировать пользователя\n"
-        "<code>/delpost &lt;код_альбома&gt;</code> — удалить публикацию"
+        "<code>/admin</code> — открыть панель\n"
+        "<code>/ban &lt;id&gt;</code> / <code>/unban &lt;id&gt;</code> — бан/разбан\n"
+        "<code>/delpost &lt;код&gt;</code> — удалить пост"
     )
-    return text, _admin_menu_kb(len(reports), len(blocked))
+    return text, _admin_menu_kb(len(reports), len(blocked), suite.simulator.running)
+
+
+async def _render_stats(
+    bot: Bot, storage: TelegramChannelStorage, suite: AdminSuite, period: str = "all"
+) -> tuple[str, InlineKeyboardMarkup]:
+    st = await storage.get_admin_statistics(bot, period=period)
+    m = suite.metrics.snapshot()
+    p_names = {"day": "Сегодня", "week": "Неделя", "month": "Месяц", "all": "Всё время"}
+    p_lbl = p_names.get(st["period"], "Всё время")
+    chart = _render_bar_chart(st.get("daily_activity") or [])
+    text = (
+        f"📊 <b>Статистика FrankPhoto ({p_lbl})</b>\n\n"
+        f"👥 <b>Пользователи (реальные):</b>\n"
+        f"• Всего: <b>{st['real_users']}</b>\n"
+        f"• Новых: сегодня <b>{st['new_day']}</b> · неделя <b>{st['new_week']}</b> · месяц <b>{st['new_month']}</b>\n"
+        f"• Активных за период: <b>{st['active_users']}</b> · Онлайн (5 мин): <b>{m['online_users']}</b>\n"
+        f"• Тестовых аккаунтов (отдельно): <b>{st['test_users']}</b> (тест. постов: {st['test_publications']})\n\n"
+        f"🗂 <b>Контент и активность:</b>\n"
+        f"• Публикаций: <b>{st['publications']}</b> (фото: {st['photos']}, видео: {st['videos']})\n"
+        f"• Комментариев: <b>{st['comments']}</b> · Реакций: <b>{st['reactions']}</b>\n\n"
+        f"⚙️ <b>Серверные метрики:</b>\n"
+        f"• Запросов: <b>{m['total_requests']}</b> · Ошибок 5xx: <b>{m['server_errors']}</b> · Неудачных: <b>{m['failed_requests']}</b>\n"
+        f"• Загрузок: <b>{m['upload_attempts']}</b> (успешно: {m['upload_success']}, сбоев: {m['upload_failed']})\n"
+        f"• Ср. время ответа: <b>{m['avg_response_ms']} мс</b>\n\n"
+        f"📈 <b>Публикации за 7 дней:</b>\n{chart}"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=("• День" if period == "day" else "День"), callback_data="adm:stats:day"),
+                InlineKeyboardButton(text=("• Неделя" if period == "week" else "Неделя"), callback_data="adm:stats:week"),
+                InlineKeyboardButton(text=("• Месяц" if period == "month" else "Месяц"), callback_data="adm:stats:month"),
+                InlineKeyboardButton(text=("• Всё" if period == "all" else "Всё"), callback_data="adm:stats:all"),
+            ],
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+        ]
+    )
+    return text, kb
+
+
+def _render_uploads_panel(suite: AdminSuite) -> tuple[str, InlineKeyboardMarkup]:
+    rep = suite.upload_runner.last_report
+    lines = ["🧪 <b>Тестовые загрузки медиа</b>\n"]
+    if suite.upload_runner.running:
+        lines.append("⏳ Выполняется проверка загрузок…")
+    elif rep:
+        status_ico = "✅" if rep["ok"] else "⚠️"
+        lines.append(
+            f"{status_ico} Последний прогон ({rep['finished_at']}, режим: <code>{rep['mode']}</code>):\n"
+            f"• Успешно: <b>{rep['passed']}</b> · Ошибок: <b>{rep['failed']}</b>\n"
+            f"• Общее время: <b>{rep['total_ms']} мс</b> · Автоочищено: <b>{rep['cleaned']}</b>\n"
+        )
+        for c in rep.get("cases", []):
+            ico = "✅" if c["ok"] else "❌"
+            lines.append(
+                f"{ico} {html.escape(c['name'])}: {c['duration_ms']} мс ({c['speed_kbps']} КБ/с)"
+            )
+    else:
+        lines.append("Запустите проверку загрузки фото, видео или параллельной отправки. Все тестовые файлы автоматически удаляются после проверки.")
+
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🖼 Тест фото", callback_data="adm:up_run:photo"),
+                InlineKeyboardButton(text="🎬 Тест видео", callback_data="adm:up_run:video"),
+            ],
+            [
+                InlineKeyboardButton(text="⚡ Параллельно (×3)", callback_data="adm:up_run:parallel"),
+                InlineKeyboardButton(text="🚀 Полный тест", callback_data="adm:up_run:all"),
+            ],
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+        ]
+    )
+    return "\n".join(lines), kb
+
+
+def _render_bots_panel(suite: AdminSuite) -> tuple[str, InlineKeyboardMarkup]:
+    sim = suite.simulator
+    status = "🟢 Запущены" if sim.running else "⚪ Остановлены"
+    int_lbl = {"low": "Низкая", "medium": "Средняя", "high": "Высокая"}.get(sim.intensity, "Средняя")
+    lines = [
+        "🤖 <b>Тестовые боты-пользователи</b>\n",
+        f"• Статус: <b>{status}</b>",
+        f"• Создано аккаунтов: <b>{len(sim.bots)}</b>",
+        f"• Интенсивность: <b>{int_lbl}</b> · Длительность: <b>{sim.duration_sec} сек</b>",
+        "\nТестовые аккаунты помечены <code>is_test_account=True</code> и не смешиваются с реальной статистикой.",
+    ]
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="+2 бота", callback_data="adm:bot_add:2"),
+                InlineKeyboardButton(text="+5 ботов", callback_data="adm:bot_add:5"),
+                InlineKeyboardButton(text="+10 ботов", callback_data="adm:bot_add:10"),
+            ],
+            [
+                InlineKeyboardButton(text="▶ Запустить", callback_data="adm:bot_start"),
+                InlineKeyboardButton(text="⏹ Остановить", callback_data="adm:bot_stop"),
+            ],
+            [
+                InlineKeyboardButton(text="Инт: Низк", callback_data="adm:bot_int:low"),
+                InlineKeyboardButton(text="Инт: Сред", callback_data="adm:bot_int:medium"),
+                InlineKeyboardButton(text="Инт: Выс", callback_data="adm:bot_int:high"),
+            ],
+            [
+                InlineKeyboardButton(text="⏱ 1 мин", callback_data="adm:bot_dur:60"),
+                InlineKeyboardButton(text="⏱ 3 мин", callback_data="adm:bot_dur:180"),
+                InlineKeyboardButton(text="⏱ 5 мин", callback_data="adm:bot_dur:300"),
+            ],
+            [
+                InlineKeyboardButton(text="📋 Активность ботов", callback_data="adm:bot_log"),
+                InlineKeyboardButton(text="🗑 Удалить тестовых", callback_data="adm:bot_purge"),
+            ],
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+        ]
+    )
+    return "\n".join(lines), kb
+
+
+def _render_load_panel(suite: AdminSuite) -> tuple[str, InlineKeyboardMarkup]:
+    sim = suite.simulator
+    rep = sim.last_load_report
+    lines = [
+        "⚡ <b>Безопасное нагрузочное тестирование</b>\n",
+        f"• Состояние: <b>{'🟢 Идёт нагрузочный тест' if (sim.running and sim.load_mode) else '⚪ Остановлен'}</b>",
+        f"• Тестовых ботов в пуле: <b>{len(sim.bots)}</b> · Длительность: <b>{sim.duration_sec} сек</b>",
+        "• Плавный ramp-up, лимит 2 параллельных загрузки, автостоп при задержке &gt; 3000 мс или ошибках &gt; 20%.",
+    ]
+    if rep:
+        lines.append(
+            f"\n📊 <b>Последний отчёт ({rep['finished_at']}):</b>\n"
+            f"• Операций: <b>{rep['total_ops']}</b> · Ошибок: <b>{rep['errors']}</b>\n"
+            f"• Ср. задержка: <b>{rep['avg_ms']} мс</b> · Пик: <b>{rep['max_ms']} мс</b>\n"
+            f"• Пик активных ботов: <b>{rep['peak_active_bots']}</b> · Время: <b>{rep['duration_sec']} с</b>"
+        )
+        if rep.get("auto_stopped_reason"):
+            lines.append(f"⚠️ {html.escape(rep['auto_stopped_reason'])}")
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🚀 Старт нагрузки", callback_data="adm:load_start"),
+                InlineKeyboardButton(text="⏹ Стоп", callback_data="adm:bot_stop"),
+            ],
+            [InlineKeyboardButton(text="🔄 Обновить отчёт", callback_data="adm:load")],
+            [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+        ]
+    )
+    return "\n".join(lines), kb
+
+
+async def _safe_edit(callback: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
+    if not callback.message:
+        return
+    try:
+        await callback.message.edit_text(text, reply_markup=kb)
+    except Exception:
+        pass
 
 
 @router.message(Command("admin"))
@@ -50,22 +243,18 @@ async def cmd_admin(
     bot: Bot,
     storage: TelegramChannelStorage,
     settings: Settings,
+    admin_suite: AdminSuite | None = None,
 ) -> None:
     uid = message.from_user.id if message.from_user else None
     if not _is_admin(uid, settings):
         await message.answer("⛔ Доступ запрещён. Админ-панель доступна только администраторам бота.")
         return
-    text, kb = await _render_admin_home(bot, storage)
+    text, kb = await _render_admin_home(bot, storage, _get_suite(admin_suite))
     await message.answer(text, reply_markup=kb)
 
 
 @router.message(Command("ban"))
-async def cmd_ban(
-    message: Message,
-    bot: Bot,
-    storage: TelegramChannelStorage,
-    settings: Settings,
-) -> None:
+async def cmd_ban(message: Message, bot: Bot, storage: TelegramChannelStorage, settings: Settings) -> None:
     uid = message.from_user.id if message.from_user else None
     if not _is_admin(uid, settings):
         await message.answer("⛔ Доступ запрещён.")
@@ -84,12 +273,7 @@ async def cmd_ban(
 
 
 @router.message(Command("unban"))
-async def cmd_unban(
-    message: Message,
-    bot: Bot,
-    storage: TelegramChannelStorage,
-    settings: Settings,
-) -> None:
+async def cmd_unban(message: Message, bot: Bot, storage: TelegramChannelStorage, settings: Settings) -> None:
     uid = message.from_user.id if message.from_user else None
     if not _is_admin(uid, settings):
         await message.answer("⛔ Доступ запрещён.")
@@ -105,12 +289,7 @@ async def cmd_unban(
 
 
 @router.message(Command("delpost"))
-async def cmd_delpost(
-    message: Message,
-    bot: Bot,
-    storage: TelegramChannelStorage,
-    settings: Settings,
-) -> None:
+async def cmd_delpost(message: Message, bot: Bot, storage: TelegramChannelStorage, settings: Settings) -> None:
     uid = message.from_user.id if message.from_user else None
     if not _is_admin(uid, settings):
         await message.answer("⛔ Доступ запрещён.")
@@ -133,21 +312,122 @@ async def cb_admin(
     bot: Bot,
     storage: TelegramChannelStorage,
     settings: Settings,
+    admin_suite: AdminSuite | None = None,
 ) -> None:
     uid = callback.from_user.id if callback.from_user else None
     if not _is_admin(uid, settings):
         await callback.answer("Доступ только для администраторов.", show_alert=True)
         return
 
+    suite = _get_suite(admin_suite)
     action = (callback.data or "").split(":", 2)
     cmd = action[1] if len(action) > 1 else "menu"
     arg = action[2] if len(action) > 2 else ""
 
     if cmd == "menu":
-        text, kb = await _render_admin_home(bot, storage)
-        if callback.message:
-            await callback.message.edit_text(text, reply_markup=kb)
+        text, kb = await _render_admin_home(bot, storage, suite)
+        await _safe_edit(callback, text, kb)
         await callback.answer()
+        return
+
+    if cmd == "stats":
+        text, kb = await _render_stats(bot, storage, suite, period=arg or "all")
+        await _safe_edit(callback, text, kb)
+        await callback.answer()
+        return
+
+    if cmd == "uploads":
+        text, kb = _render_uploads_panel(suite)
+        await _safe_edit(callback, text, kb)
+        await callback.answer()
+        return
+
+    if cmd == "up_run":
+        await callback.answer("Запущен тест загрузок…")
+        await suite.upload_runner.run_suite(bot, storage, mode=arg or "all", auto_cleanup=True)
+        text, kb = _render_uploads_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "bots":
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        await callback.answer()
+        return
+
+    if cmd == "bot_add" and arg.isdigit():
+        created = await suite.simulator.create_bots(bot, storage, int(arg))
+        await callback.answer(f"Создано тестовых ботов: {len(created)}")
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "bot_int":
+        suite.simulator.set_intensity(arg)
+        await callback.answer("Интенсивность обновлена")
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "bot_dur" and arg.isdigit():
+        suite.simulator.set_duration(int(arg))
+        await callback.answer(f"Длительность: {arg} сек")
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "bot_start":
+        started = await suite.simulator.start(bot, storage, load_test=False)
+        await callback.answer("Тестовые боты запущены" if started else "Уже запущены")
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "bot_stop":
+        await suite.simulator.stop()
+        await callback.answer("Тестовые боты остановлены")
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "bot_log":
+        bots = list(suite.simulator.bots.values())
+        if not bots:
+            lines = ["📋 <b>Активность тестовых ботов</b>\n\nТестовых аккаунтов пока нет."]
+        else:
+            lines = [f"📋 <b>Активность тестовых ботов ({len(bots)})</b>\n"]
+            for b in bots[:12]:
+                lines.append(
+                    f"• <b>{html.escape(b.display_name)}</b> ({b.role}): "
+                    f"действ. {b.actions} (👁{b.views} 👍{b.reactions} 💬{b.comments} 📤{b.uploads})\n"
+                    f"  └ <i>{html.escape(b.last_action)}</i>"
+                )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🔄 Обновить", callback_data="adm:bot_log")],
+            [InlineKeyboardButton(text="⬅️ К ботам", callback_data="adm:bots")],
+        ])
+        await _safe_edit(callback, "\n".join(lines), kb)
+        await callback.answer()
+        return
+
+    if cmd == "bot_purge":
+        removed = await suite.simulator.purge_all(bot, storage)
+        await callback.answer(f"Удалено ботов: {removed['profiles']}, постов: {removed['publications']}", show_alert=True)
+        text, kb = _render_bots_panel(suite)
+        await _safe_edit(callback, text, kb)
+        return
+
+    if cmd == "load":
+        text, kb = _render_load_panel(suite)
+        await _safe_edit(callback, text, kb)
+        await callback.answer()
+        return
+
+    if cmd == "load_start":
+        started = await suite.simulator.start(bot, storage, load_test=True)
+        await callback.answer("Нагрузочный тест запущен" if started else "Уже выполняется")
+        text, kb = _render_load_panel(suite)
+        await _safe_edit(callback, text, kb)
         return
 
     if cmd == "reports":
@@ -155,8 +435,7 @@ async def cb_admin(
         reports = data.get("reports") or []
         if not reports:
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="adm:menu")]])
-            if callback.message:
-                await callback.message.edit_text("📋 <b>Жалобы</b>\n\nАктивных жалоб нет.", reply_markup=kb)
+            await _safe_edit(callback, "📋 <b>Жалобы</b>\n\nАктивных жалоб нет.", kb)
             await callback.answer()
             return
         lines = ["📋 <b>Активные жалобы</b> (показаны до 5):\n"]
@@ -175,8 +454,7 @@ async def cb_admin(
                 InlineKeyboardButton(text=f"🚫 Бан #{idx}", callback_data=f"adm:ban:{aid}"),
             ])
         rows.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")])
-        if callback.message:
-            await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await _safe_edit(callback, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
         return
 
@@ -185,8 +463,7 @@ async def cb_admin(
         blocked = data.get("blocked_users") or []
         if not blocked:
             kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="adm:menu")]])
-            if callback.message:
-                await callback.message.edit_text("🚫 <b>Заблокированные</b>\n\nСписок пуст.", reply_markup=kb)
+            await _safe_edit(callback, "🚫 <b>Заблокированные</b>\n\nСписок пуст.", kb)
             await callback.answer()
             return
         lines = ["🚫 <b>Заблокированные пользователи</b> (показаны до 10):\n"]
@@ -197,25 +474,22 @@ async def cb_admin(
             lines.append(f"• {b_name} (<code>{b_id}</code>)")
             rows.append([InlineKeyboardButton(text=f"✅ Разблокировать {b_id}", callback_data=f"adm:unban:{b_id}")])
         rows.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")])
-        if callback.message:
-            await callback.message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await _safe_edit(callback, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
         return
 
     if cmd == "dismiss" and arg:
         await storage.dismiss_report(bot, arg)
         await callback.answer("Жалоба отклонена")
-        text, kb = await _render_admin_home(bot, storage)
-        if callback.message:
-            await callback.message.edit_text(text, reply_markup=kb)
+        text, kb = await _render_admin_home(bot, storage, suite)
+        await _safe_edit(callback, text, kb)
         return
 
     if cmd == "del" and arg:
         await storage.admin_delete_publication(bot, arg)
         await callback.answer("Публикация удалена")
-        text, kb = await _render_admin_home(bot, storage)
-        if callback.message:
-            await callback.message.edit_text(text, reply_markup=kb)
+        text, kb = await _render_admin_home(bot, storage, suite)
+        await _safe_edit(callback, text, kb)
         return
 
     if cmd == "ban" and arg.isdigit():
@@ -225,18 +499,16 @@ async def cb_admin(
             return
         await storage.admin_block_user(bot, target_id)
         await callback.answer(f"Пользователь {target_id} заблокирован")
-        text, kb = await _render_admin_home(bot, storage)
-        if callback.message:
-            await callback.message.edit_text(text, reply_markup=kb)
+        text, kb = await _render_admin_home(bot, storage, suite)
+        await _safe_edit(callback, text, kb)
         return
 
     if cmd == "unban" and arg.isdigit():
         target_id = int(arg)
         await storage.admin_unblock_user(bot, target_id)
         await callback.answer(f"Пользователь {target_id} разблокирован")
-        text, kb = await _render_admin_home(bot, storage)
-        if callback.message:
-            await callback.message.edit_text(text, reply_markup=kb)
+        text, kb = await _render_admin_home(bot, storage, suite)
+        await _safe_edit(callback, text, kb)
         return
 
     await callback.answer("Неизвестная команда")
