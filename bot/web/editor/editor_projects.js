@@ -277,6 +277,7 @@
     { id: "slide_right", name: "Слева направо" },
     { id: "rotate_in", name: "Поворот" },
     { id: "bounce", name: "Пружина" },
+    { id: "typewriter", name: "Печатающийся текст" },
   ];
 
   const ANIM_OUT = [
@@ -593,6 +594,341 @@
     }
   }
 
+
+  /* CapCut-уровень: библиотека шрифтов, шаблонов, эффектов, пузырьков и рендерер текста */
+  const TEXT_FONTS = [
+    { id: "system-ui, -apple-system, sans-serif", name: "Стандарт" },
+    { id: "Impact, 'Arial Black', sans-serif", name: "Плакат" },
+    { id: "Georgia, 'Times New Roman', serif", name: "Классика" },
+    { id: "'Courier New', monospace", name: "Моно" },
+    { id: "'Trebuchet MS', sans-serif", name: "Модерн" },
+    { id: "Verdana, Geneva, sans-serif", name: "Широкий" },
+    { id: "'Palatino Linotype', Georgia, serif", name: "Кино" },
+    { id: "'Comic Sans MS', cursive", name: "Рукописный" },
+    { id: "Tahoma, sans-serif", name: "Чёткий" },
+    { id: "'Segoe UI', Helvetica, Arial, sans-serif", name: "Минимал" },
+  ];
+
+  const TEXT_EFFECTS = [
+    { id: "none", name: "Нет" },
+    { id: "neon", name: "Неон" },
+    { id: "shadow3d", name: "3D-тень" },
+    { id: "glitch", name: "Глитч RGB" },
+    { id: "gold", name: "Золото" },
+    { id: "cyber", name: "Кибер" },
+    { id: "outline", name: "Контур" },
+    { id: "fire", name: "Огонь" },
+  ];
+
+  const TEXT_BUBBLES = [
+    { id: "none", name: "Нет" },
+    { id: "classic", name: "Плашка" },
+    { id: "pill", name: "Капсула" },
+    { id: "speech", name: "Облако речи" },
+    { id: "thought", name: "Мысль" },
+    { id: "tape", name: "Стикер" },
+    { id: "neon_box", name: "Неон-рамка" },
+    { id: "comic", name: "Комикс" },
+  ];
+
+  const TEXT_TEMPLATES = [
+    {
+      id: "headline", name: "Заголовок",
+      patch: { font: TEXT_FONTS[1].id, fontSize: 42, color: "#ffffff", strokeWidth: 3, strokeColor: "#000000", shadow: true, gradientOn: false, effect: "none", bubble: "none", bgOpacity: 0, animIn: "zoom_in" },
+    },
+    {
+      id: "youtube", name: "YouTube",
+      patch: { font: TEXT_FONTS[0].id, fontSize: 32, color: "#ffffff", strokeWidth: 0, shadow: false, gradientOn: false, effect: "none", bubble: "classic", bgColor: "#e11d48", bgOpacity: 0.92, bgRadius: 10, bgPadding: 10, animIn: "slide_up" },
+    },
+    {
+      id: "cyber_neon", name: "Кибер Неон",
+      patch: { font: TEXT_FONTS[4].id, fontSize: 38, color: "#38bdf8", gradientOn: true, gradColor1: "#38bdf8", gradColor2: "#ec4899", glowBlur: 18, glowColor: "#38bdf8", strokeWidth: 1, strokeColor: "#0f172a", effect: "neon", bubble: "neon_box", bgColor: "#090d16", bgOpacity: 0.55, animIn: "fade" },
+    },
+    {
+      id: "cinema", name: "Кино Титры",
+      patch: { font: TEXT_FONTS[6].id, fontSize: 30, color: "#f8fafc", letterSpacing: 4, lineHeight: 1.35, shadow: true, strokeWidth: 0, gradientOn: false, effect: "none", bubble: "none", bgOpacity: 0, animIn: "typewriter" },
+    },
+    {
+      id: "gold_lux", name: "Золото",
+      patch: { font: TEXT_FONTS[2].id, fontSize: 40, gradientOn: true, gradColor1: "#fef08a", gradColor2: "#d97706", strokeWidth: 2, strokeColor: "#451a03", shadow: true, effect: "gold", bubble: "none", bgOpacity: 0, animIn: "zoom_in" },
+    },
+    {
+      id: "comic_pop", name: "Комикс",
+      patch: { font: TEXT_FONTS[1].id, fontSize: 34, color: "#111827", strokeWidth: 0, shadow: false, gradientOn: false, effect: "none", bubble: "comic", bgColor: "#facc15", bgOpacity: 1, bgRadius: 12, bgPadding: 12, animIn: "bounce" },
+    },
+    {
+      id: "speech_note", name: "Реплика",
+      patch: { font: TEXT_FONTS[0].id, fontSize: 28, color: "#0f172a", strokeWidth: 0, shadow: false, gradientOn: false, effect: "none", bubble: "speech", bgColor: "#ffffff", bgOpacity: 0.96, bgRadius: 14, bgPadding: 12, animIn: "bounce" },
+    },
+    {
+      id: "minimal_pill", name: "Бейдж",
+      patch: { font: TEXT_FONTS[9].id, fontSize: 26, color: "#ffffff", letterSpacing: 1, strokeWidth: 0, shadow: false, gradientOn: false, effect: "none", bubble: "pill", bgColor: "#111827", bgOpacity: 0.85, bgRadius: 99, bgPadding: 10, animIn: "slide_left" },
+    },
+  ];
+
+  function createDefaultTextProps(overrides) {
+    return Object.assign({
+      text: "Новый текст",
+      font: TEXT_FONTS[0].id,
+      fontSize: 34,
+      color: "#ffffff",
+      gradientOn: false,
+      gradColor1: "#38bdf8",
+      gradColor2: "#a855f7",
+      opacity: 1,
+      align: "center",
+      lineHeight: 1.25,
+      letterSpacing: 0,
+      maxWidthPct: 86,
+      strokeColor: "#000000",
+      strokeWidth: 2,
+      shadow: true,
+      glowColor: "#38bdf8",
+      glowBlur: 0,
+      bgColor: "#000000",
+      bgOpacity: 0,
+      bgRadius: 10,
+      bgPadding: 10,
+      rotate: 0,
+      curve: 0,
+      effect: "none",
+      bubble: "none",
+      animIn: "fade",
+      animOut: "none",
+      animCombo: "none",
+      animDur: 0.6,
+      animDelay: 0,
+      animEasing: "easeOut",
+      comboSpeed: 1,
+      visible: true,
+      locked: false,
+    }, overrides || {});
+  }
+
+  function applyTextEffectPreset(tx, effId) {
+    tx.effect = effId;
+    if (effId === "none") {
+      tx.glowBlur = 0; tx.gradientOn = false;
+    } else if (effId === "neon") {
+      tx.glowColor = tx.color || "#38bdf8"; tx.glowBlur = 18; tx.strokeWidth = 1; tx.strokeColor = "#ffffff";
+    } else if (effId === "shadow3d") {
+      tx.shadow = true; tx.strokeWidth = 2; tx.strokeColor = "#0f172a"; tx.glowBlur = 0;
+    } else if (effId === "glitch") {
+      tx.shadow = true; tx.glowColor = "#ec4899"; tx.glowBlur = 10; tx.strokeWidth = 1; tx.strokeColor = "#22d3ee";
+    } else if (effId === "gold") {
+      tx.gradientOn = true; tx.gradColor1 = "#fef08a"; tx.gradColor2 = "#d97706"; tx.strokeWidth = 2; tx.strokeColor = "#451a03"; tx.shadow = true;
+    } else if (effId === "cyber") {
+      tx.gradientOn = true; tx.gradColor1 = "#38bdf8"; tx.gradColor2 = "#f472b6"; tx.glowColor = "#f472b6"; tx.glowBlur = 16;
+    } else if (effId === "outline") {
+      tx.strokeWidth = Math.max(3, tx.strokeWidth || 3); tx.strokeColor = tx.color || "#ffffff"; tx.glowBlur = 0;
+    } else if (effId === "fire") {
+      tx.gradientOn = true; tx.gradColor1 = "#fde047"; tx.gradColor2 = "#ef4444"; tx.glowColor = "#f97316"; tx.glowBlur = 16;
+    }
+  }
+
+  function hexAlpha(hex, a) {
+    const h = String(hex || "#000000").replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16) || 0;
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, Number(a) || 0)).toFixed(2)})`;
+  }
+
+  function getVisibleTextForTime(tx, localT) {
+    const raw = String(tx.text || "");
+    if (tx.animIn === "typewriter" && typeof localT === "number") {
+      const delay = Math.max(0, Number(tx.animDelay) || 0);
+      const aDur = Math.max(0.2, Number(tx.animDur) || 0.8);
+      const p = Math.max(0, Math.min(1, (localT - delay) / aDur));
+      const count = Math.ceil(raw.length * p);
+      return raw.slice(0, count);
+    }
+    return raw;
+  }
+
+  function wrapLinesCanvas(g, text, maxPx, letterSp) {
+    const out = [];
+    const paras = String(text || "").split("\n");
+    const measure = (str) => g.measureText(str).width + Math.max(0, str.length - 1) * letterSp;
+    paras.forEach((p) => {
+      if (!maxPx || measure(p) <= maxPx) { out.push(p); return; }
+      const words = p.split(/\s+/);
+      let line = "";
+      words.forEach((w) => {
+        const cand = line ? `${line} ${w}` : w;
+        if (measure(cand) <= maxPx || !line) line = cand;
+        else { out.push(line); line = w; }
+      });
+      if (line) out.push(line);
+    });
+    return out.length ? out : [""];
+  }
+
+  /* Универсальный Canvas-рендерер текста для фоторедактора и экспорта видео (100% соответствие всем настройкам) */
+  function drawRichTextOnCanvas(g, tx, outW, outH, localT, dur) {
+    const visibleText = getVisibleTextForTime(tx, localT);
+    if (!visibleText && tx.animIn === "typewriter") return;
+
+    const anim = (typeof localT === "number" && typeof dur === "number")
+      ? evalObjectAnimation(tx, localT, Math.max(0.1, dur))
+      : { dx: 0, dy: 0, scale: 1, rotate: 0, opacity: 1 };
+
+    const scaleK = outW / 420;
+    const fs = Math.max(12, Math.round((tx.fontSize || 34) * scaleK));
+    const lh = fs * (Number(tx.lineHeight) || 1.25);
+    const lsp = (Number(tx.letterSpacing) || 0) * scaleK;
+    const maxW = outW * (Math.max(25, Math.min(100, Number(tx.maxWidthPct) || 86)) / 100);
+
+    g.save();
+    g.globalAlpha = Math.max(0, Math.min(1, Number(tx.opacity ?? 1) * anim.opacity));
+    const cx = ((tx.x ?? 0.5) + anim.dx / 100) * outW;
+    const cy = ((tx.y ?? 0.5) + anim.dy / 100) * outH;
+    g.translate(cx, cy);
+    g.rotate((((tx.rotate || 0) + anim.rotate) * Math.PI) / 180);
+    const sc = (tx.scale || 1) * anim.scale;
+    g.scale(sc, sc);
+    g.font = `800 ${fs}px ${tx.font || TEXT_FONTS[0].id}`;
+    g.textBaseline = "middle";
+
+    const lines = wrapLinesCanvas(g, visibleText, maxW, lsp);
+    const measureLine = (str) => g.measureText(str).width + Math.max(0, str.length - 1) * lsp;
+    let boxW = 0;
+    lines.forEach((l) => { boxW = Math.max(boxW, measureLine(l)); });
+    const boxH = lines.length * lh;
+    const pad = Math.max(4, (Number(tx.bgPadding) || 10) * scaleK);
+
+    /* Фон / Пузырёк */
+    const bubble = tx.bubble || "none";
+    const bgOp = Number(tx.bgOpacity) || 0;
+    const hasBubble = bubble !== "none" || bgOp > 0.01;
+    if (hasBubble) {
+      const rw = boxW + pad * 2.2;
+      const rh = boxH + pad * 1.6;
+      const rad = bubble === "pill" ? rh / 2 : (bubble === "classic" || bubble === "speech" || bubble === "comic" ? Math.max(6, (Number(tx.bgRadius) || 10) * scaleK) : (Number(tx.bgRadius) || 10) * scaleK);
+      const fillAlpha = bgOp > 0.01 ? bgOp : (bubble === "neon_box" ? 0.45 : 0.9);
+      g.save();
+      if (bubble === "tape") g.rotate(-0.04);
+      if (bubble === "comic") {
+        g.fillStyle = "#000000";
+        g.beginPath(); g.roundRect(-rw / 2 + 5 * scaleK, -rh / 2 + 5 * scaleK, rw, rh, rad); g.fill();
+      }
+      g.fillStyle = hexAlpha(tx.bgColor || (bubble === "speech" || bubble === "thought" ? "#ffffff" : "#111827"), fillAlpha);
+      g.beginPath();
+      g.roundRect(-rw / 2, -rh / 2, rw, rh, rad);
+      g.fill();
+      if (bubble === "speech") {
+        g.beginPath();
+        g.moveTo(-rw * 0.16, rh / 2 - 1);
+        g.lineTo(-rw * 0.28, rh / 2 + 12 * scaleK);
+        g.lineTo(-rw * 0.02, rh / 2 - 1);
+        g.closePath();
+        g.fill();
+      } else if (bubble === "thought") {
+        g.beginPath(); g.arc(-rw * 0.2, rh / 2 + 7 * scaleK, 5 * scaleK, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(-rw * 0.28, rh / 2 + 15 * scaleK, 3 * scaleK, 0, Math.PI * 2); g.fill();
+      } else if (bubble === "neon_box") {
+        g.strokeStyle = tx.glowColor || "#38bdf8";
+        g.lineWidth = Math.max(2, 2.2 * scaleK);
+        g.shadowColor = tx.glowColor || "#38bdf8";
+        g.shadowBlur = 12 * scaleK;
+        g.stroke();
+      } else if (bubble === "comic") {
+        g.strokeStyle = "#000000";
+        g.lineWidth = Math.max(2, 2.8 * scaleK);
+        g.stroke();
+      }
+      g.restore();
+    }
+
+    /* Заливка (цвет или градиент) */
+    let fillStyle = tx.color || "#ffffff";
+    if (tx.gradientOn) {
+      const grad = g.createLinearGradient(-boxW / 2, -boxH / 2, boxW / 2, boxH / 2);
+      grad.addColorStop(0, tx.gradColor1 || "#38bdf8");
+      grad.addColorStop(1, tx.gradColor2 || "#a855f7");
+      fillStyle = grad;
+    }
+
+    const drawSingleLine = (str, yPos) => {
+      const wLine = measureLine(str);
+      let startX = -wLine / 2;
+      if (tx.align === "left") startX = -boxW / 2;
+      else if (tx.align === "right") startX = boxW / 2 - wLine;
+
+      /* Кривая / дуга текста */
+      const curveVal = Number(tx.curve) || 0;
+      if (Math.abs(curveVal) >= 5 && str.length > 1) {
+        const radius = Math.max(fs * 1.4, (outW * 1.35) / (Math.abs(curveVal) / 18));
+        const sign = curveVal > 0 ? 1 : -1;
+        const totalAngle = wLine / radius;
+        let curAng = -totalAngle / 2;
+        for (let i = 0; i < str.length; i += 1) {
+          const ch = str[i];
+          const cw = g.measureText(ch).width + lsp;
+          const midAng = curAng + (cw / 2) / radius;
+          g.save();
+          g.translate(0, yPos + sign * radius);
+          g.rotate(sign * midAng);
+          g.translate(0, -sign * radius);
+          paintGlyph(g, ch, 0, 0, tx, fillStyle, scaleK, fs);
+          g.restore();
+          curAng += cw / radius;
+        }
+        return;
+      }
+
+      if (Math.abs(lsp) > 0.2) {
+        let curX = startX;
+        for (let i = 0; i < str.length; i += 1) {
+          const ch = str[i];
+          const cw = g.measureText(ch).width;
+          paintGlyph(g, ch, curX + cw / 2, yPos, tx, fillStyle, scaleK, fs);
+          curX += cw + lsp;
+        }
+      } else {
+        g.textAlign = "center";
+        paintGlyph(g, str, startX + wLine / 2, yPos, tx, fillStyle, scaleK, fs);
+      }
+    };
+
+    lines.forEach((line, idx) => {
+      const ly = (idx - (lines.length - 1) / 2) * lh;
+      drawSingleLine(line, ly);
+    });
+    g.restore();
+  }
+
+  function paintGlyph(g, str, x, y, tx, fillStyle, scaleK, fs) {
+    g.textAlign = "center";
+    if (tx.effect === "glitch") {
+      g.fillStyle = "rgba(34,211,238,0.85)";
+      g.fillText(str, x - 2.5 * scaleK, y);
+      g.fillStyle = "rgba(244,63,94,0.85)";
+      g.fillText(str, x + 2.5 * scaleK, y);
+    } else if (tx.effect === "shadow3d") {
+      g.fillStyle = "rgba(15,23,42,0.9)";
+      for (let d = 1; d <= 4; d += 1) g.fillText(str, x + d * 1.4 * scaleK, y + d * 1.4 * scaleK);
+    }
+    g.save();
+    if ((tx.glowBlur || 0) > 0) {
+      g.shadowColor = tx.glowColor || "#38bdf8";
+      g.shadowBlur = tx.glowBlur * scaleK;
+    } else if (tx.shadow) {
+      g.shadowColor = "rgba(0,0,0,0.8)";
+      g.shadowBlur = Math.max(4, fs * 0.22);
+      g.shadowOffsetY = Math.max(2, fs * 0.08);
+    }
+    if ((tx.strokeWidth || 0) > 0) {
+      g.lineWidth = tx.strokeWidth * scaleK;
+      g.strokeStyle = tx.strokeColor || "#000000";
+      g.lineJoin = "round";
+      g.strokeText(str, x, y);
+    }
+    if (tx.effect !== "outline") {
+      g.fillStyle = fillStyle;
+      g.fillText(str, x, y);
+    }
+    g.restore();
+  }
+
   window.FrankPhotoStudioCore = {
     icon,
     saveProject,
@@ -616,5 +952,13 @@
     BUILTIN_SFX,
     synthesizeSfxBlob,
     extractWaveformPeaks,
+    TEXT_FONTS,
+    TEXT_EFFECTS,
+    TEXT_BUBBLES,
+    TEXT_TEMPLATES,
+    createDefaultTextProps,
+    applyTextEffectPreset,
+    getVisibleTextForTime,
+    drawRichTextOnCanvas,
   };
 })();

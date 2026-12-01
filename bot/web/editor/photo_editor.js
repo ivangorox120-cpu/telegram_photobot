@@ -413,27 +413,21 @@
       g.scale(sc, sc);
 
       if (layer.type === "text") {
-        const fs = Math.max(12, Math.round((layer.fontSize || 34) * (w / 600)));
-        g.font = `700 ${fs}px ${layer.font || "sans-serif"}`;
-        g.textAlign = layer.align || "center";
-        g.textBaseline = "middle";
-        if (layer.shadow) {
-          g.shadowColor = "rgba(0,0,0,0.75)";
-          g.shadowBlur = Math.max(4, fs * 0.25);
-          g.shadowOffsetY = Math.max(2, fs * 0.08);
+        g.restore();
+        if (core && core.drawRichTextOnCanvas) {
+          core.drawRichTextOnCanvas(g, layer, w, h);
         }
-        const lines = String(layer.text || "").split("\n");
-        const lh = fs * 1.2;
-        lines.forEach((line, idx) => {
-          const ly = (idx - (lines.length - 1) / 2) * lh;
-          if ((layer.strokeWidth || 0) > 0) {
-            g.lineWidth = layer.strokeWidth * (w / 600);
-            g.strokeStyle = layer.strokeColor || "#000000";
-            g.strokeText(line, 0, ly);
-          }
-          g.fillStyle = layer.color || "#ffffff";
-          g.fillText(line, 0, ly);
-        });
+        if (!isExport && layer.id === state.selectedLayerId && !compareOriginal) {
+          g.save();
+          g.translate((layer.x ?? 0.5) * w, (layer.y ?? 0.5) * h);
+          g.rotate(((layer.rotate || 0) * Math.PI) / 180);
+          g.strokeStyle = layer.locked ? "#f59e0b" : "#38bdf8";
+          g.lineWidth = Math.max(1.5, w / 300);
+          g.setLineDash([5, 4]);
+          g.strokeRect(-64, -30, 128, 60);
+          g.restore();
+        }
+        return;
       } else if (layer.type === "sticker") {
         const fs = Math.max(24, Math.round((layer.size || 64) * (w / 600)));
         g.font = `${fs}px sans-serif`;
@@ -1119,27 +1113,15 @@
         addBtn.className = "fpe-chip is-accent";
         addBtn.textContent = sel ? "+ Новый слой" : "+ Добавить текст";
         addBtn.addEventListener("click", () => {
-          const layer = {
+          const layer = Object.assign(core.createDefaultTextProps({ text: inp.value || "Новый текст", fontSize: 36 }), {
             id: uid("txt"),
             type: "text",
             name: (inp.value || "Текст").slice(0, 18),
-            text: inp.value || "Новый текст",
-            font: FONTS[0].id,
-            fontSize: 38,
-            color: "#ffffff",
-            strokeColor: "#000000",
-            strokeWidth: 2,
-            shadow: true,
-            align: "center",
-            visible: true,
-            locked: false,
-            opacity: 1,
             blendMode: "source-over",
             x: 0.5,
             y: 0.5,
             scale: 1,
-            rotate: 0,
-          };
+          });
           state.layers.push(layer);
           state.selectedLayerId = layer.id;
           pushHistory("Добавлен текст");
@@ -1208,6 +1190,23 @@
           addSlider(dr, "Обводка", 0, 12, sel.strokeWidth, (v) => { sel.strokeWidth = v; scheduleRender(); }, () => pushHistory("Обводка"), () => { sel.strokeWidth = 0; renderDrawer(); scheduleRender(); });
           addSlider(dr, "Поворот (°)", -180, 180, sel.rotate, (v) => { sel.rotate = v; scheduleRender(); }, () => pushHistory("Поворот текста"), () => { sel.rotate = 0; renderDrawer(); scheduleRender(); });
           addSlider(dr, "Прозрачность", 10, 100, Math.round((sel.opacity ?? 1) * 100), (v) => { sel.opacity = v / 100; scheduleRender(); }, () => pushHistory("Прозрачность"), () => { sel.opacity = 1; renderDrawer(); scheduleRender(); });
+          addSlider(dr, "Свечение", 0, 30, sel.glowBlur || 0, (v) => { sel.glowBlur = v; scheduleRender(); }, () => pushHistory("Свечение"), () => { sel.glowBlur = 0; renderDrawer(); scheduleRender(); });
+          addSlider(dr, "Межбуквенный", 0, 14, sel.letterSpacing || 0, (v) => { sel.letterSpacing = v; scheduleRender(); }, () => pushHistory("Интервал"), () => { sel.letterSpacing = 0; renderDrawer(); scheduleRender(); });
+          addSlider(dr, "Кривая (дуга)", -100, 100, sel.curve || 0, (v) => { sel.curve = v; scheduleRender(); }, () => pushHistory("Кривая текста"), () => { sel.curve = 0; renderDrawer(); scheduleRender(); });
+          const tplRow = document.createElement("div"); tplRow.className = "fpe-row";
+          (core.TEXT_TEMPLATES || []).forEach((tpl) => {
+            const tb = document.createElement("button"); tb.type = "button"; tb.className = "fpe-chip"; tb.textContent = tpl.name;
+            tb.addEventListener("click", () => { Object.assign(sel, tpl.patch); pushHistory(`Шаблон: ${tpl.name}`); renderDrawer(); scheduleRender(); });
+            tplRow.appendChild(tb);
+          });
+          dr.appendChild(tplRow);
+          const bubRow = document.createElement("div"); bubRow.className = "fpe-row";
+          (core.TEXT_BUBBLES || []).forEach((bub) => {
+            const bb = document.createElement("button"); bb.type = "button"; bb.className = `fpe-chip ${sel.bubble === bub.id ? "is-active" : ""}`; bb.textContent = bub.name;
+            bb.addEventListener("click", () => { sel.bubble = bub.id; if (bub.id !== "none" && !sel.bgOpacity) sel.bgOpacity = 0.88; pushHistory(`Пузырёк: ${bub.name}`); renderDrawer(); scheduleRender(); });
+            bubRow.appendChild(bb);
+          });
+          dr.appendChild(bubRow);
         }
       } else if (activeCat === "stickers") {
         const sRow = document.createElement("div");

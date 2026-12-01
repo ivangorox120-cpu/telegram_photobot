@@ -103,6 +103,7 @@
     const ic = (name, size) => (core && core.icon ? core.icon(name, size) : "");
     let destroyed = false;
     let activeCat = null;
+    let activeTextSubtab = "styles";
     let compareOriginal = false;
     let fitMode = "contain";
     let viewTransform = { zoom: 1, panX: 0, panY: 0 };
@@ -608,31 +609,86 @@
         overlayNodes.set(p.id, { el, type: "pip", item: p });
       });
 
+      const boxW = Math.max(200, videoBox.clientWidth || 320);
+      const scaleK = boxW / 420;
+
       state.texts.forEach((tx) => {
         const el = document.createElement("div");
-        el.className = `fpe-stage-item ${state.selectedItem && state.selectedItem.id === tx.id ? "is-selected" : ""}`;
-        el.style.fontFamily = tx.font || "sans-serif";
-        el.style.fontSize = `${Math.max(12, Math.round((tx.fontSize || 28) * 0.72))}px`;
-        el.style.fontWeight = "800";
-        el.style.color = tx.color || "#ffffff";
-        el.style.textAlign = tx.align || "center";
-        if ((tx.bgOpacity || 0) > 0) {
-          el.style.background = hexToRgba(tx.bgColor || "#000000", tx.bgOpacity);
-          el.style.padding = "5px 10px";
+        const isSel = Boolean(state.selectedItem && state.selectedItem.id === tx.id);
+        el.className = `fpe-stage-item ${isSel ? "is-selected" : ""}`;
+        el.style.maxWidth = `${Math.max(25, Math.min(100, Number(tx.maxWidthPct) || 86))}%`;
+
+        let textContentEl = null;
+        const useCanvasText = Math.abs(Number(tx.curve) || 0) >= 5 || tx.bubble === "speech" || tx.bubble === "thought" || tx.effect === "glitch" || tx.effect === "shadow3d";
+
+        if (useCanvasText && core && core.drawRichTextOnCanvas) {
+          const cv = document.createElement("canvas");
+          cv.className = "fpe-stage-text-canvas";
+          const cw = Math.max(180, Math.round(boxW * 0.92));
+          const ch = Math.max(96, Math.round((tx.fontSize || 34) * scaleK * 4.2));
+          cv.width = cw;
+          cv.height = ch;
+          cv.style.width = `${cw}px`;
+          cv.style.height = `${ch}px`;
+          const cg = cv.getContext("2d");
+          core.drawRichTextOnCanvas(cg, Object.assign({}, tx, { x: 0.5, y: 0.5, rotate: 0, opacity: 1 }), cw, ch);
+          el.style.padding = "2px";
+          el.appendChild(cv);
+          textContentEl = cv;
+        } else {
+          el.style.fontFamily = tx.font || "system-ui, sans-serif";
+          el.style.fontSize = `${Math.max(10, Math.round((tx.fontSize || 34) * scaleK))}px`;
+          el.style.fontWeight = "800";
+          el.style.lineHeight = String(Number(tx.lineHeight) || 1.25);
+          el.style.letterSpacing = `${((Number(tx.letterSpacing) || 0) * scaleK).toFixed(1)}px`;
+          el.style.textAlign = tx.align || "center";
+
+          const bubble = tx.bubble || "none";
+          const bgOp = Number(tx.bgOpacity) || 0;
+          if (bubble !== "none" || bgOp > 0.01) {
+            const pad = Math.max(3, Math.round((Number(tx.bgPadding) || 10) * scaleK));
+            el.style.padding = `${pad}px ${Math.round(pad * 1.35)}px`;
+            el.style.background = hexToRgba(tx.bgColor || "#111827", bgOp > 0.01 ? bgOp : 0.88);
+            el.style.borderRadius = bubble === "pill" ? "999px" : `${Math.round((Number(tx.bgRadius) || 10) * scaleK)}px`;
+            if (bubble === "neon_box") {
+              el.style.borderColor = tx.glowColor || "#38bdf8";
+              el.style.boxShadow = `0 0 14px ${tx.glowColor || "#38bdf8"}`;
+            } else if (bubble === "comic") {
+              el.style.border = "2.5px solid #000";
+              el.style.boxShadow = "4px 4px 0 #000";
+            } else if (bubble === "tape") {
+              el.style.borderRadius = "3px";
+            }
+          }
+
+          const span = document.createElement("span");
+          span.textContent = tx.text || "";
+          if (tx.gradientOn) {
+            span.style.backgroundImage = `linear-gradient(135deg, ${tx.gradColor1 || "#38bdf8"}, ${tx.gradColor2 || "#a855f7"})`;
+            span.style.webkitBackgroundClip = "text";
+            span.style.backgroundClip = "text";
+            span.style.color = "transparent";
+          } else if (tx.effect === "outline") {
+            span.style.color = "transparent";
+          } else {
+            span.style.color = tx.color || "#ffffff";
+          }
+          if ((tx.strokeWidth || 0) > 0) {
+            span.style.webkitTextStroke = `${Math.max(0.5, tx.strokeWidth * scaleK).toFixed(1)}px ${tx.strokeColor || "#000"}`;
+          }
+          if ((tx.glowBlur || 0) > 0) {
+            span.style.textShadow = `0 0 ${Math.round(tx.glowBlur * scaleK)}px ${tx.glowColor || "#38bdf8"}`;
+          } else if (tx.shadow) {
+            span.style.textShadow = "0 2px 8px rgba(0,0,0,0.85)";
+          }
+          el.appendChild(span);
+          textContentEl = span;
         }
-        if ((tx.strokeWidth || 0) > 0) el.style.webkitTextStroke = `${tx.strokeWidth}px ${tx.strokeColor || "#000"}`;
-        if (tx.shadow) el.style.textShadow = "0 2px 8px rgba(0,0,0,0.85)";
-        const span = document.createElement("span");
-        span.textContent = tx.text || "";
-        el.appendChild(span);
-        attachStageDeleteBtn(el, () => {
-          state.texts = state.texts.filter((x) => x.id !== tx.id);
-          state.selectedItem = null;
-          pushHistory("Удаление текста"); renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
-        });
+
+        attachTextTransformHandles(el, tx);
         bindDraggableOverlay(el, tx, "text");
         ovlLayer.appendChild(el);
-        overlayNodes.set(tx.id, { el, type: "text", item: tx });
+        overlayNodes.set(tx.id, { el, type: "text", item: tx, textContentEl, useCanvasText, lastVisLen: -1 });
       });
 
       state.stickers.forEach((st) => {
@@ -681,6 +737,16 @@
         el.style.top = `${((item.y + anim.dy / 100) * 100).toFixed(1)}%`;
         el.style.opacity = String(((item.opacity ?? 1) * anim.opacity).toFixed(3));
         el.style.transform = `translate3d(-50%, -50%, 0) scale(${anim.scale.toFixed(3)}) rotate(${((item.rotate || 0) + anim.rotate).toFixed(1)}deg)`;
+        if (type === "text" && item.animIn === "typewriter" && core && core.getVisibleTextForTime) {
+          const node = overlayNodes.get(item.id);
+          if (node && node.textContentEl && !node.useCanvasText) {
+            const vis = core.getVisibleTextForTime(item, t - item.start);
+            if (node.lastVisLen !== vis.length) {
+              node.lastVisLen = vis.length;
+              node.textContentEl.textContent = vis;
+            }
+          }
+        }
       });
 
       if (subStageEl) {
@@ -713,20 +779,122 @@
       parentEl.appendChild(btn);
     }
 
-    function bindDraggableOverlay(el, item, type) {
-      let ptrId = null, startX = 0, startY = 0, origX = 0, origY = 0;
-      el.addEventListener("pointerdown", (e) => {
-        if (e.target.closest(".fpe-stage-item-del")) return;
+    function attachTextTransformHandles(el, tx) {
+      const mkHandle = (cls, iconName, title) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `fpe-stage-handle ${cls}`;
+        b.innerHTML = ic(iconName, 12);
+        b.title = title;
+        el.appendChild(b);
+        return b;
+      };
+
+      const dupBtn = mkHandle("tl", "copy", "Дублировать текст");
+      dupBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      dupBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        const cp = clone(tx);
+        cp.id = uid("tx");
+        cp.x = Math.min(0.9, (tx.x || 0.5) + 0.05);
+        cp.y = Math.min(0.9, (tx.y || 0.5) + 0.05);
+        state.texts.push(cp);
+        state.selectedItem = { type: "text", id: cp.id };
+        pushHistory("Дублирование текста");
+        renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+      });
+
+      const delBtn = mkHandle("tr", "x", "Удалить текст");
+      delBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.texts = state.texts.filter((x) => x.id !== tx.id);
+        state.selectedItem = null;
+        pushHistory("Удаление текста");
+        renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+      });
+
+      /* Ручка вращения пальцем вокруг центра текста */
+      const rotBtn = mkHandle("bl", "rotate-cw", "Повернуть текст");
+      rotBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (tx.locked) return;
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const startAng = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+        const origRot = Number(tx.rotate) || 0;
+        const onMove = (ev) => {
+          const ang = Math.atan2(ev.clientY - cy, ev.clientX - cx) * (180 / Math.PI);
+          tx.rotate = Math.round(origRot + (ang - startAng));
+          updateOverlaysFrame(currentTl);
+        };
+        const onEnd = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onEnd);
+          window.removeEventListener("pointercancel", onEnd);
+          pushHistory("Поворот текста");
+          renderDrawer();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onEnd);
+        window.addEventListener("pointercancel", onEnd);
+      });
+
+      /* Ручка масштабирования пальцем (меняет fontSize) */
+      const scaleBtn = mkHandle("br", "maximize", "Изменить размер");
+      scaleBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (tx.locked) return;
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const startDist = Math.max(16, Math.hypot(e.clientX - cx, e.clientY - cy));
+        const origFs = Number(tx.fontSize) || 34;
+        const onMove = (ev) => {
+          const dist = Math.max(16, Math.hypot(ev.clientX - cx, ev.clientY - cy));
+          tx.fontSize = Math.max(12, Math.min(96, Math.round(origFs * (dist / startDist))));
+          rebuildOverlaysDOM();
+        };
+        const onEnd = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onEnd);
+          window.removeEventListener("pointercancel", onEnd);
+          pushHistory("Размер текста");
+          renderDrawer();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onEnd);
+        window.addEventListener("pointercancel", onEnd);
+      });
+    }
+
+    function bindDraggableOverlay(el, item, type) {
+      let ptrId = null, startX = 0, startY = 0, origX = 0, origY = 0, moved = false;
+      el.addEventListener("pointerdown", (e) => {
+        if (e.target.closest(".fpe-stage-item-del, .fpe-stage-handle")) return;
+        e.stopPropagation();
+        const wasSel = state.selectedItem && state.selectedItem.id === item.id;
         state.selectedItem = { type, id: item.id };
+        if (type === "text" && activeCat !== "text") {
+          activeCat = "text";
+          renderDock();
+        }
+        if (!wasSel) {
+          rebuildOverlaysDOM();
+          renderDrawer();
+        }
         if (item.locked) { mount.showToast("Слой заблокирован"); return; }
         ptrId = e.pointerId;
+        moved = false;
         try { el.setPointerCapture(ptrId); } catch (_) {}
         startX = e.clientX; startY = e.clientY;
         origX = item.x; origY = item.y;
       });
       el.addEventListener("pointermove", (e) => {
         if (e.pointerId !== ptrId) return;
+        if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+        moved = true;
         const r = ovlLayer.getBoundingClientRect();
         item.x = Math.max(0.05, Math.min(0.95, origX + (e.clientX - startX) / (r.width || 1)));
         item.y = Math.max(0.05, Math.min(0.95, origY + (e.clientY - startY) / (r.height || 1)));
@@ -736,8 +904,11 @@
       const finish = (e) => {
         if (e.pointerId !== ptrId) return;
         ptrId = null;
-        pushHistory("Позиция слоя");
-        renderOverlays(); renderDrawer();
+        if (moved) {
+          pushHistory("Позиция слоя");
+          rebuildOverlaysDOM();
+          renderDrawer();
+        }
       };
       el.addEventListener("pointerup", finish);
       el.addEventListener("pointercancel", finish);
@@ -1325,22 +1496,53 @@
       handle.addEventListener("pointercancel", finish);
     }
 
+    function bindRangeTrim(handle, item, side, pxPerSec) {
+      let ptrId = null, startX = 0, origStart = 0, origEnd = 0;
+      handle.addEventListener("pointerdown", (e) => {
+        e.stopPropagation(); stopPlayback();
+        ptrId = e.pointerId; startX = e.clientX; origStart = item.start; origEnd = item.end;
+        try { handle.setPointerCapture(ptrId); } catch (_) {}
+      });
+      handle.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== ptrId) return;
+        const dSec = (e.clientX - startX) / pxPerSec;
+        if (side === "left") item.start = snapTime(Math.max(0, Math.min(origEnd - 0.2, origStart + dSec)));
+        else item.end = snapTime(Math.max(origStart + 0.2, Math.min(totalDuration(), origEnd + dSec)));
+        updateOverlaysFrame(currentTl);
+      });
+      const finish = (e) => {
+        if (e.pointerId !== ptrId) return;
+        ptrId = null; pushHistory("Длительность слоя"); renderTimeline(); renderDrawer();
+      };
+      handle.addEventListener("pointerup", finish);
+      handle.addEventListener("pointercancel", finish);
+    }
+
     function makeRangeBlock(item, type, cls, label, pxPerSec) {
       const el = document.createElement("div");
       const isSel = state.selectedItem && state.selectedItem.id === item.id;
       el.className = `fpe-tl-clip ${cls} ${isSel ? "is-active" : ""}`;
       el.style.left = `${Math.round(item.start * pxPerSec)}px`;
       el.style.width = `${Math.max(24, Math.round((item.end - item.start) * pxPerSec))}px`;
-      el.innerHTML = `<div class="fpe-tl-clip-meta">${label}</div>`;
+      const meta = document.createElement("div");
+      meta.className = "fpe-tl-clip-meta";
+      meta.textContent = label;
+      const hL = document.createElement("div"); hL.className = "fpe-tl-trim-handle left"; hL.innerHTML = ic("chevron-left", 10);
+      const hR = document.createElement("div"); hR.className = "fpe-tl-trim-handle right"; hR.innerHTML = ic("chevron-right", 10);
+      el.append(meta, hL, hR);
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         state.selectedItem = { type, id: item.id };
         if (activeCat !== "anim") {
           activeCat = type === "sub" ? "subs" : (type === "pip" ? "crop" : (type === "sticker" ? "stickers" : "text"));
         }
-        renderDock(); renderDrawer(); renderTimeline();
+        renderDock(); renderDrawer(); renderTimeline(); rebuildOverlaysDOM();
       });
-      if (isSel) bindHorizontalTimelineDrag(el, item, "range", pxPerSec);
+      if (isSel) {
+        bindHorizontalTimelineDrag(el, item, "range", pxPerSec);
+        bindRangeTrim(hL, item, "left", pxPerSec);
+        bindRangeTrim(hR, item, "right", pxPerSec);
+      }
       return el;
     }
 
@@ -1808,48 +2010,267 @@
           addSlider(dr, "Баланс (L / R)", -1, 1, selAud.pan || 0, (v) => { selAud.pan = v; }, () => pushHistory("Баланс"), () => { selAud.pan = 0; renderDrawer(); }, 0.1);
         }
       } else if (activeCat === "text") {
-        const selTx = state.texts.find((t) => state.selectedItem && state.selectedItem.id === t.id);
-        const row = document.createElement("div"); row.className = "fpe-row-wrap";
-        const inp = document.createElement("input"); inp.className = "fpe-input"; inp.placeholder = "Текст на видео…"; inp.value = selTx ? selTx.text : "";
+        const selTx = state.texts.find((t) => state.selectedItem && state.selectedItem.id === t.id) || state.texts[state.texts.length - 1] || null;
+        if (selTx && (!state.selectedItem || state.selectedItem.id !== selTx.id)) {
+          state.selectedItem = { type: "text", id: selTx.id };
+        }
+
+        /* Верхняя строка действий с текстовым слоем */
+        const actRow = document.createElement("div"); actRow.className = "fpe-row";
         const addBtn = document.createElement("button"); addBtn.type = "button"; addBtn.className = "fpe-chip is-accent";
         addBtn.innerHTML = `${ic("plus", 14)}<span>Добавить текст</span>`;
         addBtn.addEventListener("click", () => {
-          const tx = {
-            id: uid("tx"), text: inp.value || "Заголовок", start: currentTl, end: Math.min(totalDuration(), currentTl + 2.5),
-            x: 0.5, y: 0.5, font: FONTS[0].id, fontSize: 32, color: "#ffffff", strokeColor: "#000000", strokeWidth: 2,
-            bgColor: "#000000", bgOpacity: 0, shadow: true, align: "center", rotate: 0, opacity: 1,
-            animIn: "fade", animOut: "none", animCombo: "none", animDur: 0.5, animDelay: 0, animEasing: "easeOut", comboSpeed: 1,
-            visible: true, locked: false,
-          };
-          state.texts.push(tx); state.selectedItem = { type: "text", id: tx.id };
-          pushHistory("Добавлен текст"); renderTimeline(); renderOverlays(); renderDrawer();
+          const tx = Object.assign(core.createDefaultTextProps({ text: "Введите текст" }), {
+            id: uid("tx"),
+            start: currentTl,
+            end: Math.min(totalDuration(), currentTl + Math.min(3, Math.max(1.2, totalDuration() - currentTl))),
+            x: 0.5,
+            y: 0.5,
+          });
+          state.texts.push(tx);
+          state.selectedItem = { type: "text", id: tx.id };
+          pushHistory("Добавлен текст");
+          renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
         });
-        inp.addEventListener("input", () => { if (selTx) { selTx.text = inp.value; renderOverlays(); renderTimeline(); } });
-        inp.addEventListener("change", () => { if (selTx) pushHistory("Редактирование текста"); });
-        row.append(inp, addBtn); dr.appendChild(row);
+        actRow.appendChild(addBtn);
 
         if (selTx) {
-          const fRow = document.createElement("div"); fRow.className = "fpe-row";
-          FONTS.forEach((f) => {
-            const b = document.createElement("button"); b.type = "button";
-            b.className = `fpe-chip ${selTx.font === f.id ? "is-active" : ""}`; b.textContent = f.name;
-            b.addEventListener("click", () => { selTx.font = f.id; pushHistory("Шрифт"); renderOverlays(); renderDrawer(); });
-            fRow.appendChild(b);
+          const splitTxBtn = document.createElement("button"); splitTxBtn.type = "button"; splitTxBtn.className = "fpe-chip";
+          splitTxBtn.innerHTML = `${ic("scissors", 14)}<span>Разделить</span>`;
+          splitTxBtn.addEventListener("click", () => {
+            if (currentTl <= selTx.start + 0.15 || currentTl >= selTx.end - 0.15) {
+              mount.showToast("Поставьте курсор внутрь текстового слоя");
+              return;
+            }
+            const right = clone(selTx);
+            right.id = uid("tx");
+            right.start = currentTl;
+            selTx.end = currentTl;
+            state.texts.push(right);
+            state.selectedItem = { type: "text", id: right.id };
+            pushHistory("Разделение текста");
+            renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
           });
-          const colIn = document.createElement("input"); colIn.type = "color"; colIn.className = "fpe-input"; colIn.style.maxWidth = "48px"; colIn.value = selTx.color; colIn.title = "Цвет текста";
-          colIn.addEventListener("input", () => { selTx.color = colIn.value; renderOverlays(); });
-          const bgIn = document.createElement("input"); bgIn.type = "color"; bgIn.className = "fpe-input"; bgIn.style.maxWidth = "48px"; bgIn.value = selTx.bgColor || "#000000"; bgIn.title = "Цвет фона";
-          bgIn.addEventListener("input", () => { selTx.bgColor = bgIn.value; if (!selTx.bgOpacity) selTx.bgOpacity = 0.65; renderOverlays(); });
-          const animBtn = document.createElement("button"); animBtn.type = "button"; animBtn.className = "fpe-chip";
-          animBtn.innerHTML = `${ic("diamond", 13)}<span>Анимация</span>`;
-          animBtn.addEventListener("click", () => { activeCat = "anim"; renderDock(); renderDrawer(); });
-          fRow.append(colIn, bgIn, animBtn); dr.appendChild(fRow);
 
-          addSlider(dr, "Размер", 14, 72, selTx.fontSize, (v) => { selTx.fontSize = v; renderOverlays(); }, () => pushHistory("Размер текста"), () => { selTx.fontSize = 32; renderOverlays(); renderDrawer(); });
-          addSlider(dr, "Фон (%)", 0, 100, Math.round((selTx.bgOpacity || 0) * 100), (v) => { selTx.bgOpacity = v / 100; renderOverlays(); }, () => pushHistory("Фон текста"), () => { selTx.bgOpacity = 0; renderOverlays(); renderDrawer(); });
-          addSlider(dr, "Поворот (°)", -180, 180, selTx.rotate || 0, (v) => { selTx.rotate = v; renderOverlays(); }, () => pushHistory("Поворот текста"), () => { selTx.rotate = 0; renderOverlays(); renderDrawer(); });
-          addSlider(dr, "Начало (сек)", 0, Math.max(0.1, selTx.end - 0.1), selTx.start, (v) => { selTx.start = v; renderTimeline(); renderOverlays(); }, () => pushHistory("Тайминг текста"), () => { selTx.start = 0; renderTimeline(); renderDrawer(); }, 0.1);
-          addSlider(dr, "Конец (сек)", Math.min(totalDuration(), selTx.start + 0.2), totalDuration(), selTx.end, (v) => { selTx.end = v; renderTimeline(); renderOverlays(); }, () => pushHistory("Тайминг текста"), () => { selTx.end = totalDuration(); renderTimeline(); renderDrawer(); }, 0.1);
+          const copyTxBtn = document.createElement("button"); copyTxBtn.type = "button"; copyTxBtn.className = "fpe-chip";
+          copyTxBtn.innerHTML = `${ic("copy", 14)}<span>Копировать</span>`;
+          copyTxBtn.addEventListener("click", () => {
+            const cp = clone(selTx);
+            cp.id = uid("tx");
+            cp.x = Math.min(0.9, (selTx.x || 0.5) + 0.05);
+            cp.y = Math.min(0.9, (selTx.y || 0.5) + 0.05);
+            state.texts.push(cp);
+            state.selectedItem = { type: "text", id: cp.id };
+            pushHistory("Копирование текста");
+            renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+          });
+
+          const delTxBtn = document.createElement("button"); delTxBtn.type = "button"; delTxBtn.className = "fpe-chip is-danger";
+          delTxBtn.innerHTML = `${ic("trash", 14)}<span>Удалить</span>`;
+          delTxBtn.addEventListener("click", () => {
+            state.texts = state.texts.filter((x) => x.id !== selTx.id);
+            state.selectedItem = null;
+            pushHistory("Удаление текста");
+            renderTimeline(); rebuildOverlaysDOM(); renderDrawer();
+          });
+          actRow.append(splitTxBtn, copyTxBtn, delTxBtn);
+        }
+        dr.appendChild(actRow);
+
+        if (selTx) {
+          /* Многострочное редактирование текста */
+          const ta = document.createElement("textarea");
+          ta.className = "fpe-textarea";
+          ta.placeholder = "Введите текст (Enter — новая строка)…";
+          ta.value = selTx.text || "";
+          ta.style.marginBottom = "8px";
+          ta.addEventListener("input", () => {
+            selTx.text = ta.value;
+            rebuildOverlaysDOM();
+            renderTimeline();
+          });
+          ta.addEventListener("change", () => pushHistory("Редактирование текста"));
+          dr.appendChild(ta);
+
+          /* 6 подвкладок CapCut: Шаблоны, Шрифты, Стили, Эффекты, Анимации, Пузырьки */
+          const subTabs = [
+            { id: "templates", label: "Шаблоны" },
+            { id: "fonts", label: "Шрифты" },
+            { id: "styles", label: "Стили" },
+            { id: "effects", label: "Эффекты" },
+            { id: "anim", label: "Анимации" },
+            { id: "bubbles", label: "Пузырьки" },
+          ];
+          const tabBar = document.createElement("div");
+          tabBar.className = "fpe-text-subtabs";
+          subTabs.forEach((st) => {
+            const tb = document.createElement("button");
+            tb.type = "button";
+            tb.className = `fpe-text-subtab ${activeTextSubtab === st.id ? "is-active" : ""}`;
+            tb.textContent = st.label;
+            tb.addEventListener("click", () => { activeTextSubtab = st.id; renderDrawer(); });
+            tabBar.appendChild(tb);
+          });
+          dr.appendChild(tabBar);
+
+          if (activeTextSubtab === "templates") {
+            const r = document.createElement("div"); r.className = "fpe-row-wrap";
+            (core.TEXT_TEMPLATES || []).forEach((tpl) => {
+              const b = document.createElement("button"); b.type = "button"; b.className = "fpe-chip";
+              b.textContent = tpl.name;
+              b.addEventListener("click", () => {
+                Object.assign(selTx, tpl.patch);
+                pushHistory(`Шаблон: ${tpl.name}`);
+                rebuildOverlaysDOM(); renderDrawer();
+                playPreviewSnippet(selTx.start, Math.min(1.5, Math.max(0.8, selTx.end - selTx.start)));
+              });
+              r.appendChild(b);
+            });
+            dr.appendChild(r);
+          } else if (activeTextSubtab === "fonts") {
+            const r = document.createElement("div"); r.className = "fpe-row-wrap";
+            (core.TEXT_FONTS || []).forEach((f) => {
+              const b = document.createElement("button"); b.type = "button";
+              b.className = `fpe-chip ${selTx.font === f.id ? "is-active" : ""}`;
+              b.style.fontFamily = f.id;
+              b.textContent = f.name;
+              b.addEventListener("click", () => { selTx.font = f.id; pushHistory(`Шрифт: ${f.name}`); rebuildOverlaysDOM(); renderDrawer(); });
+              r.appendChild(b);
+            });
+            dr.appendChild(r);
+          } else if (activeTextSubtab === "styles") {
+            const cRow = document.createElement("div"); cRow.className = "fpe-row-wrap";
+            const colIn = document.createElement("input"); colIn.type = "color"; colIn.className = "fpe-input"; colIn.style.maxWidth = "48px"; colIn.value = selTx.color || "#ffffff"; colIn.title = "Цвет текста";
+            colIn.addEventListener("input", () => { selTx.color = colIn.value; selTx.gradientOn = false; rebuildOverlaysDOM(); });
+            colIn.addEventListener("change", () => pushHistory("Цвет текста"));
+
+            const gradBtn = document.createElement("button"); gradBtn.type = "button";
+            gradBtn.className = `fpe-chip ${selTx.gradientOn ? "is-active" : ""}`; gradBtn.textContent = "Градиент";
+            gradBtn.addEventListener("click", () => { selTx.gradientOn = !selTx.gradientOn; pushHistory("Градиент текста"); rebuildOverlaysDOM(); renderDrawer(); });
+
+            const shBtn = document.createElement("button"); shBtn.type = "button";
+            shBtn.className = `fpe-chip ${selTx.shadow ? "is-active" : ""}`; shBtn.textContent = "Тень";
+            shBtn.addEventListener("click", () => { selTx.shadow = !selTx.shadow; pushHistory("Тень текста"); rebuildOverlaysDOM(); renderDrawer(); });
+
+            ["left", "center", "right"].forEach((al) => {
+              const ab = document.createElement("button"); ab.type = "button";
+              ab.className = `fpe-chip ${(selTx.align || "center") === al ? "is-active" : ""}`;
+              ab.textContent = al === "left" ? "Слева" : (al === "center" ? "Центр" : "Справа");
+              ab.addEventListener("click", () => { selTx.align = al; pushHistory("Выравнивание"); rebuildOverlaysDOM(); renderDrawer(); });
+              cRow.appendChild(ab);
+            });
+            cRow.prepend(colIn, gradBtn, shBtn);
+            dr.appendChild(cRow);
+
+            if (selTx.gradientOn) {
+              const gRow = document.createElement("div"); gRow.className = "fpe-row-wrap";
+              const g1 = document.createElement("input"); g1.type = "color"; g1.className = "fpe-input"; g1.style.maxWidth = "56px"; g1.value = selTx.gradColor1 || "#38bdf8";
+              const g2 = document.createElement("input"); g2.type = "color"; g2.className = "fpe-input"; g2.style.maxWidth = "56px"; g2.value = selTx.gradColor2 || "#a855f7";
+              g1.addEventListener("input", () => { selTx.gradColor1 = g1.value; rebuildOverlaysDOM(); });
+              g2.addEventListener("input", () => { selTx.gradColor2 = g2.value; rebuildOverlaysDOM(); });
+              g1.addEventListener("change", () => pushHistory("Цвет градиента"));
+              g2.addEventListener("change", () => pushHistory("Цвет градиента"));
+              gRow.append(g1, g2);
+              dr.appendChild(gRow);
+            }
+
+            const strBgRow = document.createElement("div"); strBgRow.className = "fpe-row-wrap";
+            const strCol = document.createElement("input"); strCol.type = "color"; strCol.className = "fpe-input"; strCol.style.maxWidth = "48px"; strCol.value = selTx.strokeColor || "#000000"; strCol.title = "Цвет обводки";
+            strCol.addEventListener("input", () => { selTx.strokeColor = strCol.value; rebuildOverlaysDOM(); });
+            const glowCol = document.createElement("input"); glowCol.type = "color"; glowCol.className = "fpe-input"; glowCol.style.maxWidth = "48px"; glowCol.value = selTx.glowColor || "#38bdf8"; glowCol.title = "Цвет свечения";
+            glowCol.addEventListener("input", () => { selTx.glowColor = glowCol.value; rebuildOverlaysDOM(); });
+            const bgCol = document.createElement("input"); bgCol.type = "color"; bgCol.className = "fpe-input"; bgCol.style.maxWidth = "48px"; bgCol.value = selTx.bgColor || "#000000"; bgCol.title = "Цвет фона";
+            bgCol.addEventListener("input", () => { selTx.bgColor = bgCol.value; if (!selTx.bgOpacity) selTx.bgOpacity = 0.72; rebuildOverlaysDOM(); });
+            strBgRow.append(strCol, glowCol, bgCol);
+            dr.appendChild(strBgRow);
+
+            addSlider(dr, "Размер", 12, 96, selTx.fontSize || 34, (v) => { selTx.fontSize = v; rebuildOverlaysDOM(); }, () => pushHistory("Размер текста"), () => { selTx.fontSize = 34; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Прозрачность", 10, 100, Math.round((selTx.opacity ?? 1) * 100), (v) => { selTx.opacity = v / 100; updateOverlaysFrame(currentTl); }, () => pushHistory("Прозрачность"), () => { selTx.opacity = 1; updateOverlaysFrame(currentTl); renderDrawer(); });
+            addSlider(dr, "Обводка", 0, 10, selTx.strokeWidth || 0, (v) => { selTx.strokeWidth = v; rebuildOverlaysDOM(); }, () => pushHistory("Обводка"), () => { selTx.strokeWidth = 0; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Свечение", 0, 32, selTx.glowBlur || 0, (v) => { selTx.glowBlur = v; rebuildOverlaysDOM(); }, () => pushHistory("Свечение"), () => { selTx.glowBlur = 0; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Межстрочный", 0.8, 2.2, selTx.lineHeight || 1.25, (v) => { selTx.lineHeight = v; rebuildOverlaysDOM(); }, () => pushHistory("Межстрочный"), () => { selTx.lineHeight = 1.25; rebuildOverlaysDOM(); renderDrawer(); }, 0.05);
+            addSlider(dr, "Межбуквенный", 0, 14, selTx.letterSpacing || 0, (v) => { selTx.letterSpacing = v; rebuildOverlaysDOM(); }, () => pushHistory("Межбуквенный"), () => { selTx.letterSpacing = 0; rebuildOverlaysDOM(); renderDrawer(); }, 0.5);
+            addSlider(dr, "Перенос (%)", 30, 100, selTx.maxWidthPct || 86, (v) => { selTx.maxWidthPct = v; rebuildOverlaysDOM(); }, () => pushHistory("Ширина переноса"), () => { selTx.maxWidthPct = 86; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Фон (%)", 0, 100, Math.round((selTx.bgOpacity || 0) * 100), (v) => { selTx.bgOpacity = v / 100; rebuildOverlaysDOM(); }, () => pushHistory("Фон текста"), () => { selTx.bgOpacity = 0; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Скругление", 0, 40, selTx.bgRadius || 10, (v) => { selTx.bgRadius = v; rebuildOverlaysDOM(); }, () => pushHistory("Скругление фона"), () => { selTx.bgRadius = 10; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Отступы фона", 2, 28, selTx.bgPadding || 10, (v) => { selTx.bgPadding = v; rebuildOverlaysDOM(); }, () => pushHistory("Отступы фона"), () => { selTx.bgPadding = 10; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Поворот (°)", -180, 180, selTx.rotate || 0, (v) => { selTx.rotate = v; updateOverlaysFrame(currentTl); }, () => pushHistory("Поворот текста"), () => { selTx.rotate = 0; updateOverlaysFrame(currentTl); renderDrawer(); });
+            addSlider(dr, "Кривая (дуга)", -100, 100, selTx.curve || 0, (v) => { selTx.curve = v; rebuildOverlaysDOM(); }, () => pushHistory("Кривая текста"), () => { selTx.curve = 0; rebuildOverlaysDOM(); renderDrawer(); });
+            addSlider(dr, "Начало (сек)", 0, Math.max(0.1, selTx.end - 0.1), selTx.start, (v) => { selTx.start = v; renderTimeline(); updateOverlaysFrame(currentTl); }, () => pushHistory("Тайминг текста"), () => { selTx.start = 0; renderTimeline(); renderDrawer(); }, 0.1);
+            addSlider(dr, "Конец (сек)", Math.min(totalDuration(), selTx.start + 0.2), totalDuration(), selTx.end, (v) => { selTx.end = v; renderTimeline(); updateOverlaysFrame(currentTl); }, () => pushHistory("Тайминг текста"), () => { selTx.end = totalDuration(); renderTimeline(); renderDrawer(); }, 0.1);
+          } else if (activeTextSubtab === "effects") {
+            const r = document.createElement("div"); r.className = "fpe-row-wrap";
+            (core.TEXT_EFFECTS || []).forEach((ef) => {
+              const b = document.createElement("button"); b.type = "button";
+              b.className = `fpe-chip ${(selTx.effect || "none") === ef.id ? "is-active" : ""}`;
+              b.textContent = ef.name;
+              b.addEventListener("click", () => {
+                core.applyTextEffectPreset(selTx, ef.id);
+                pushHistory(`Эффект текста: ${ef.name}`);
+                rebuildOverlaysDOM(); renderDrawer();
+              });
+              r.appendChild(b);
+            });
+            dr.appendChild(r);
+          } else if (activeTextSubtab === "anim") {
+            const inRow = document.createElement("div"); inRow.className = "fpe-row";
+            core.ANIM_IN.forEach((a) => {
+              const b = document.createElement("button"); b.type = "button";
+              b.className = `fpe-chip ${selTx.animIn === a.id ? "is-active" : ""}`; b.textContent = `Вход: ${a.name}`;
+              b.addEventListener("click", () => {
+                selTx.animIn = a.id; pushHistory(`Анимация текста: ${a.name}`);
+                rebuildOverlaysDOM(); renderDrawer();
+                playPreviewSnippet(selTx.start, Math.max(1.2, (selTx.animDur || 0.6) + 0.5));
+              });
+              inRow.appendChild(b);
+            });
+            dr.appendChild(inRow);
+
+            const outRow = document.createElement("div"); outRow.className = "fpe-row";
+            core.ANIM_OUT.forEach((a) => {
+              const b = document.createElement("button"); b.type = "button";
+              b.className = `fpe-chip ${selTx.animOut === a.id ? "is-active" : ""}`; b.textContent = `Выход: ${a.name}`;
+              b.addEventListener("click", () => {
+                selTx.animOut = a.id; pushHistory(`Выход текста: ${a.name}`);
+                renderDrawer();
+                playPreviewSnippet(Math.max(0, selTx.end - (selTx.animDur || 0.6) - 0.3), (selTx.animDur || 0.6) + 0.4);
+              });
+              outRow.appendChild(b);
+            });
+            dr.appendChild(outRow);
+
+            const cRow = document.createElement("div"); cRow.className = "fpe-row";
+            core.ANIM_COMBO.forEach((a) => {
+              const b = document.createElement("button"); b.type = "button";
+              b.className = `fpe-chip ${selTx.animCombo === a.id ? "is-active" : ""}`; b.textContent = `Комбо: ${a.name}`;
+              b.addEventListener("click", () => {
+                selTx.animCombo = a.id; pushHistory(`Комбо текста: ${a.name}`);
+                renderDrawer(); playPreviewSnippet(selTx.start, 1.6);
+              });
+              cRow.appendChild(b);
+            });
+            dr.appendChild(cRow);
+
+            addSlider(dr, "Длительность (с)", 0.2, 2.5, selTx.animDur || 0.6, (v) => { selTx.animDur = v; }, () => pushHistory("Длительность анимации"), () => { selTx.animDur = 0.6; renderDrawer(); }, 0.1);
+            addSlider(dr, "Задержка (с)", 0, 2.0, selTx.animDelay || 0, (v) => { selTx.animDelay = v; }, () => pushHistory("Задержка анимации"), () => { selTx.animDelay = 0; renderDrawer(); }, 0.1);
+          } else if (activeTextSubtab === "bubbles") {
+            const r = document.createElement("div"); r.className = "fpe-row-wrap";
+            (core.TEXT_BUBBLES || []).forEach((bub) => {
+              const b = document.createElement("button"); b.type = "button";
+              b.className = `fpe-chip ${(selTx.bubble || "none") === bub.id ? "is-active" : ""}`;
+              b.textContent = bub.name;
+              b.addEventListener("click", () => {
+                selTx.bubble = bub.id;
+                if (bub.id !== "none" && !selTx.bgOpacity) selTx.bgOpacity = 0.9;
+                if (bub.id === "speech" || bub.id === "thought") { selTx.bgColor = "#ffffff"; selTx.color = "#0f172a"; }
+                else if (bub.id === "comic") { selTx.bgColor = "#facc15"; selTx.color = "#111827"; }
+                pushHistory(`Пузырёк: ${bub.name}`);
+                rebuildOverlaysDOM(); renderDrawer();
+              });
+              r.appendChild(b);
+            });
+            dr.appendChild(r);
+          }
         }
       } else if (activeCat === "subs") {
         const addRow = document.createElement("div"); addRow.className = "fpe-row-wrap";
@@ -2138,27 +2559,11 @@
           });
         }
 
-        /* Текст с фоном и анимацией */
-        if (!state.trackMuted.text) {
+        /* Текст (единый рендерер CapCut: градиент, обводка, свечение, пузырьки, кривая, typewriter и анимации) */
+        if (!state.trackMuted.text && core && core.drawRichTextOnCanvas) {
           state.texts.forEach((tx) => {
             if (tx.visible === false || t < tx.start || t > tx.end) return;
-            const anim = core.evalObjectAnimation(tx, t - tx.start, Math.max(0.1, tx.end - tx.start));
-            g.save();
-            g.globalAlpha = (tx.opacity ?? 1) * anim.opacity;
-            g.translate((tx.x + anim.dx / 100) * outW, (tx.y + anim.dy / 100) * outH);
-            g.rotate((((tx.rotate || 0) + anim.rotate) * Math.PI) / 180);
-            g.scale(anim.scale, anim.scale);
-            const fs = Math.round((tx.fontSize || 32) * (outW / 420));
-            g.font = `800 ${fs}px ${tx.font || "sans-serif"}`;
-            g.textAlign = tx.align || "center"; g.textBaseline = "middle";
-            if ((tx.bgOpacity || 0) > 0) {
-              const tw = g.measureText(tx.text || "").width + fs * 0.8;
-              g.fillStyle = hexToRgba(tx.bgColor || "#000000", tx.bgOpacity);
-              g.beginPath(); g.roundRect(-tw / 2, -fs * 0.72, tw, fs * 1.44, 10); g.fill();
-            }
-            if ((tx.strokeWidth || 0) > 0) { g.lineWidth = tx.strokeWidth * (outW / 420); g.strokeStyle = tx.strokeColor || "#000"; g.strokeText(tx.text || "", 0, 0); }
-            g.fillStyle = tx.color || "#fff"; g.fillText(tx.text || "", 0, 0);
-            g.restore();
+            core.drawRichTextOnCanvas(g, tx, outW, outH, t - tx.start, Math.max(0.1, tx.end - tx.start));
           });
         }
 

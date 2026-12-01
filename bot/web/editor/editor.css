@@ -1100,3 +1100,85 @@
     padding: 2px 3px;
   }
 }
+
+
+/* CapCut-редактор текста: 4 угловых ручки на рамке, 6 подвкладок и пузырьки */
+.fpe-stage-item.is-selected::after {
+  display: none;
+}
+.fpe-stage-item {
+  word-break: break-word;
+  overflow-wrap: break-word;
+}
+.fpe-stage-handle {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: #141824;
+  color: #ffffff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  z-index: 12;
+  touch-action: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.fpe-stage-item.is-selected .fpe-stage-handle,
+.fpe-stage-pip.is-selected .fpe-stage-handle {
+  display: inline-flex;
+}
+.fpe-stage-handle.tl { top: -12px; left: -12px; background: #1e293b; }
+.fpe-stage-handle.tr { top: -12px; right: -12px; background: #ef4444; }
+.fpe-stage-handle.bl { bottom: -12px; left: -12px; background: #6366f1; cursor: grab; }
+.fpe-stage-handle.br { bottom: -12px; right: -12px; background: #0ea5e9; cursor: nwse-resize; }
+
+.fpe-text-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--fpe-border);
+}
+.fpe-text-subtabs::-webkit-scrollbar { display: none; }
+.fpe-text-subtab {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--fpe-border);
+  background: var(--fpe-surface-2);
+  color: var(--fpe-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.fpe-text-subtab.is-active {
+  background: #ffffff;
+  color: #0b0d12;
+  border-color: #ffffff;
+}
+.fpe-textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 86px;
+  border-radius: 10px;
+  border: 1px solid var(--fpe-border-strong);
+  background: #0d1018;
+  color: #ffffff;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: none;
+  box-sizing: border-box;
+}
+.fpe-stage-text-canvas {
+  display: block;
+  pointer-events: none;
+}
