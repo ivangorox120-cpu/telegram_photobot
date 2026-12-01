@@ -4661,8 +4661,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       display: none;
     }}
     .upload-top-plus-btn {{
-      width: 68px;
-      height: 68px;
+      width: 78px;
+      height: 168px;
       flex-shrink: 0;
       border-radius: 14px;
       border: 1.5px dashed var(--border-strong);
@@ -4689,9 +4689,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       margin: 0;
     }}
     .upload-top-media-bar .upload-item {{
-      width: 84px;
-      height: 84px;
+      width: 168px;
+      height: 168px;
       flex-shrink: 0;
+      border-radius: 14px;
     }}
   </style>
 </head>
@@ -4707,6 +4708,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div class="bell-wrap">
         <button id="notifBtn" class="icon-btn" type="button" aria-label="Уведомления">{ic_bell}</button>
         <span id="notifBadge" class="bell-badge">0</span>
+      </div>
+      <div class="top-menu-wrap">
+        <button id="topSettingsBtn" class="icon-btn" type="button" aria-label="Настройки" title="Настройки">{ic_settings}</button>
       </div>
 
       <div id="userChip" class="user-chip">
@@ -4955,7 +4959,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             </div>
             <div id="profileCardActions" class="prof-card-actions">
               <button id="profileEditIconBtn" class="prof-card-icon-btn" type="button" aria-label="Редактировать профиль" title="Редактировать профиль">{ic_edit}</button>
-              <button id="profileSettingsIconBtn" class="prof-card-icon-btn" type="button" aria-label="Настройки" title="Настройки">{ic_settings}</button>
             </div>
           </div>
           <div id="profileName" class="prof-name-line">—</div>
@@ -5065,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v70</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v71</div>
       </div>
     </section>
   </main>
@@ -10567,8 +10570,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.remove("open"));
 
       // ===== v64: Иконки редактирования и настроек в карточке профиля + интерактивный стек галереи =====
-      $("profileSettingsIconBtn").addEventListener("click", () => {{
-        if (state.currentView !== "settings") state.previousTab = state.currentView || "profile";
+      $("topSettingsBtn").addEventListener("click", () => {{
+        if (state.currentView !== "settings") state.previousTab = state.currentView || "feed";
         switchView("settings", "Настройки");
       }});
       $("profileEditIconBtn").addEventListener("click", () => {{
