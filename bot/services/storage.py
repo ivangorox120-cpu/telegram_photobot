@@ -778,6 +778,8 @@ class TelegramChannelStorage:
         self._game_index: dict[str, set[str]] = {}
         self._username_index: dict[str, str] = {}
         self._signal_dirty_count: int = 0
+        self._last_auto_backup_ts: float = 0.0
+        self._last_auto_backup_pubs: int = 0
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
         async with self._lock:
@@ -936,6 +938,7 @@ class TelegramChannelStorage:
                         media=InputMediaDocument(media=input_file, caption=INDEX_CAPTION),
                     )
                     self._last_persisted_seq = max(self._last_persisted_seq, seq)
+                    await self._maybe_save_rolling_backup(bot, data)
                     return
                 except TelegramRetryAfter as exc:
                     wait_s = min(float(getattr(exc, "retry_after", 1.5) or 1.5), 4.0)
@@ -973,6 +976,35 @@ class TelegramChannelStorage:
                 )
             except TelegramBadRequest as exc:
                 logger.warning("Не удалось закрепить индекс в канале: %s", exc)
+
+
+    async def _maybe_save_rolling_backup(self, bot: Bot, data: bytes) -> None:
+        """Автоматически сохраняет резервную копию photobot_index_backup_*.json в канал
+        при росте числа публикаций или раз в 6 часов, чтобы при любом сбое авторы, ссылки,
+        комментарии и статистика восстанавливались автоматически."""
+        pub_count = len(self._by_code)
+        if pub_count <= 0 or not data:
+            return
+        now_ts = time.monotonic()
+        need_backup = (
+            (self._last_auto_backup_ts == 0.0 and pub_count >= 1)
+            or (pub_count > self._last_auto_backup_pubs and (now_ts - self._last_auto_backup_ts) >= 300.0)
+            or ((now_ts - self._last_auto_backup_ts) >= 21600.0)
+        )
+        if not need_backup:
+            return
+        self._last_auto_backup_ts = now_ts
+        self._last_auto_backup_pubs = pub_count
+        try:
+            ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            await bot.send_document(
+                chat_id=self.channel_id,
+                document=BufferedInputFile(data, filename=f"photobot_index_backup_{ts_str}.json"),
+                caption=f"Автобэкап FrankPhoto ({pub_count} публ., {ts_str} UTC)",
+                disable_notification=True,
+            )
+        except Exception as exc:
+            logger.debug("Не удалось сохранить автобэкап индекса: %s", exc)
 
     async def _persist_index_unlocked(self, bot: Bot) -> None:
         data, seq = self._prepare_persist_snapshot_unlocked()
@@ -1776,7 +1808,7 @@ class TelegramChannelStorage:
                     filename,
                     payload,
                     mime_type,
-                    caption=clean_title if idx == 0 and clean_title else None,
+                    caption=(f"{clean_title}\n#fp_meta uid={profile.id} author={profile.display_name[:60]}" if idx == 0 else None),
                     thumb_tuple=thumbnails.get(idx) if thumbnails else None,
                 )
 
@@ -3802,13 +3834,41 @@ class TelegramChannelStorage:
             for grp in groups:
                 grp_mids: list[int] = []
                 grp_items: list[MediaItem] = []
+                grp_cover: MediaItem | None = None
                 grp_title = ""
-                for e in grp:
+                rec_owner_id = owner_profile.id
+                rec_author_name = owner_profile.display_name
+                for e_idx, e in enumerate(grp):
+                    fn_l = (e["item"].filename or "").lower()
+                    # Отдельная обложка (cover.jpg/png/webp в конце группы без подписи) не должна менять msg_ids/код ссылки
+                    if (
+                        e_idx == len(grp) - 1
+                        and len(grp) > 1
+                        and not e["caption"]
+                        and fn_l in {"cover.jpg", "cover.jpeg", "cover.png", "cover.webp"}
+                    ):
+                        grp_cover = e["item"]
+                        continue
                     grp_mids.extend(e["mids"])
                     grp_items.append(e["item"])
                     if not grp_title and e["caption"]:
-                        grp_title = e["caption"]
-                if any(m in existing_mids for m in grp_mids):
+                        raw_cap = e["caption"]
+                        meta_m = re.search(r"#fp_meta\s+uid=(\d+)\s+author=(.+)$", raw_cap, re.M)
+                        if meta_m:
+                            parsed_uid = int(meta_m.group(1))
+                            parsed_author = meta_m.group(2).strip()[:64]
+                            rec_owner_id = parsed_uid
+                            prof_ex = self._profiles.get(str(parsed_uid))
+                            if prof_ex is not None:
+                                rec_author_name = prof_ex.display_name or parsed_author or rec_author_name
+                            else:
+                                rec_author_name = parsed_author or f"Пользователь {parsed_uid}"
+                                self._profiles[str(parsed_uid)] = UserProfile(
+                                    id=parsed_uid, display_name=rec_author_name
+                                )
+                            raw_cap = re.sub(r"\n?#fp_meta\s+uid=\d+\s+author=.+$", "", raw_cap, flags=re.M).strip()
+                        grp_title = raw_cap
+                if not grp_items or any(m in existing_mids for m in grp_mids):
                     continue
                 code = encode_publication_code(grp_mids, self.link_secret)
                 if code in self._by_code:
@@ -3819,17 +3879,18 @@ class TelegramChannelStorage:
                 rec = PublicationRecord(
                     code=code,
                     msg_ids=grp_mids,
-                    owner_id=owner_profile.id,
+                    owner_id=rec_owner_id,
                     kind="album" if len(grp_items) > 1 else "photo",
                     count=len(grp_items),
                     caption=title_clean,
                     title=title_clean,
-                    author_name=owner_profile.display_name,
+                    author_name=rec_author_name,
+                    cover_item=grp_cover,
                     created_at=grp[0]["iso"],
                     items=grp_items,
                     visibility="public",
                 )
-                self._users.setdefault(str(owner_profile.id), []).insert(0, rec)
+                self._users.setdefault(str(rec_owner_id), []).insert(0, rec)
                 self._by_code[rec.code] = rec
                 restored_pubs += 1
                 restored_files += len(grp_items)
