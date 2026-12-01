@@ -3397,140 +3397,149 @@ class TelegramChannelStorage:
                     except Exception:
                         pass
 
-        # Сканируем от новых к старым, чтобы сразу поймать последние бэкапы и свежие посты
-        for mid in range(max_mid - 1, start_mid - 1, -1):
-            if mid == self._pinned_message_id:
-                continue
-            scanned += 1
-            if progress_cb and (scanned == 1 or scanned % 25 == 0 or scanned == total_to_scan):
-                try:
-                    await progress_cb(scanned, total_to_scan, len(raw_media), max_mid)
-                except Exception:
-                    pass
-
-            fwd = None
-            for attempt in range(3):
-                try:
-                    fwd = await bot.forward_message(
-                        chat_id=fwd_target,
-                        from_chat_id=self.channel_id,
-                        message_id=mid,
-                        disable_notification=True,
-                    )
-                    break
-                except TelegramRetryAfter as exc:
-                    wait_s = min(float(getattr(exc, "retry_after", 5.0) or 5.0) + 1.0, 45.0)
-                    logger.warning("FloodWait при восстановлении канала: ждём %.1f сек (mid=%s)", wait_s, mid)
-                    await asyncio.sleep(wait_s)
-                except TelegramForbiddenError:
-                    if fwd_target != self.channel_id:
-                        await _cleanup_temp_fwds()
-                        fwd_target = self.channel_id
-                        continue
-                    break
-                except TelegramBadRequest:
-                    break
-                except Exception:
-                    break
-
-            if fwd is None:
-                continue
-
-            temp_fwd_ids.append(int(fwd.message_id))
-            if len(temp_fwd_ids) >= 50:
-                await _cleanup_temp_fwds()
-
-            cap = (getattr(fwd, "caption", None) or "").strip()
-            if cap.startswith("[TEST]") or cap.startswith("[BOT]"):
-                continue
-
-            doc = getattr(fwd, "document", None)
-            photo = getattr(fwd, "photo", None)
-            video = getattr(fwd, "video", None)
-            origin = getattr(fwd, "forward_origin", None)
-            msg_date = (getattr(origin, "date", None) if origin is not None else None) or getattr(fwd, "forward_date", None) or getattr(fwd, "date", None)
-            if isinstance(msg_date, datetime):
-                ts_val = msg_date.timestamp()
-                iso_date = msg_date.astimezone(timezone.utc).isoformat(timespec="seconds")
-            elif isinstance(msg_date, (int, float)):
-                ts_val = float(msg_date)
-                iso_date = datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat(timespec="seconds")
-            else:
-                ts_val = float(mid) * 5.0
-                iso_date = datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-            if doc is not None:
-                fn = (getattr(doc, "file_name", None) or "").strip()
-                fn_low = fn.lower()
-                if fn_low.startswith("photobot_index") and fn_low.endswith(".json"):
+        # Сканируем от новых к старым: пустые ID пролетают за 0.02s, а реальные пересылки идут по 0.75s (<1 msg/s на чат)
+        try:
+            for mid in range(max_mid - 1, start_mid - 1, -1):
+                if mid == self._pinned_message_id:
+                    continue
+                scanned += 1
+                if progress_cb and (scanned == 1 or scanned % 25 == 0 or scanned == total_to_scan):
                     try:
-                        buf = io.BytesIO()
-                        await bot.download(doc, destination=buf)
-                        b_bytes = buf.getvalue()
-                        payload = json.loads(b_bytes.decode("utf-8"))
-                        if isinstance(payload, dict) and isinstance(payload.get("users"), dict):
-                            pub_cnt = sum(len(v) for v in payload["users"].values() if isinstance(v, list))
-                            if pub_cnt > best_backup_pubs:
-                                best_backup_pubs = pub_cnt
-                                best_backup_bytes = b_bytes
-                                break
+                        await progress_cb(scanned, total_to_scan, len(raw_media), max_mid)
                     except Exception:
                         pass
-                    continue
-                if fn_low in skip_names or fn_low.startswith("avatar_") or fn_low.startswith("banner_"):
-                    continue
-                mime = (getattr(doc, "mime_type", None) or "").strip() or "application/octet-stream"
-                raw_media.append({
-                    "mid": mid,
-                    "file_id": doc.file_id,
-                    "file_unique_id": getattr(doc, "file_unique_id", "") or "",
-                    "filename": fn or f"media_{mid}",
-                    "mime": mime,
-                    "file_size": int(getattr(doc, "file_size", 0) or 0),
-                    "is_document": True,
-                    "caption": cap,
-                    "ts": ts_val,
-                    "iso": iso_date,
-                    "thumb_id": getattr(getattr(doc, "thumbnail", None), "file_id", "") or "",
-                })
-            elif video is not None:
-                raw_media.append({
-                    "mid": mid,
-                    "file_id": video.file_id,
-                    "file_unique_id": getattr(video, "file_unique_id", "") or "",
-                    "filename": getattr(video, "file_name", None) or f"video_{mid}.mp4",
-                    "mime": getattr(video, "mime_type", None) or "video/mp4",
-                    "file_size": int(getattr(video, "file_size", 0) or 0),
-                    "is_document": False,
-                    "caption": cap,
-                    "ts": ts_val,
-                    "iso": iso_date,
-                    "thumb_id": getattr(getattr(video, "thumbnail", None), "file_id", "") or "",
-                    "width": int(getattr(video, "width", 0) or 0),
-                    "height": int(getattr(video, "height", 0) or 0),
-                    "duration_sec": float(getattr(video, "duration", 0.0) or 0.0),
-                })
-            elif photo:
-                best_p = photo[-1] if isinstance(photo, list) else photo
-                raw_media.append({
-                    "mid": mid,
-                    "file_id": best_p.file_id,
-                    "file_unique_id": getattr(best_p, "file_unique_id", "") or "",
-                    "filename": f"photo_{mid}.jpg",
-                    "mime": "image/jpeg",
-                    "file_size": int(getattr(best_p, "file_size", 0) or 0),
-                    "is_document": False,
-                    "caption": cap,
-                    "ts": ts_val,
-                    "iso": iso_date,
-                    "thumb_id": "",
-                    "width": int(getattr(best_p, "width", 0) or 0),
-                    "height": int(getattr(best_p, "height", 0) or 0),
-                })
 
-            await asyncio.sleep(0.08)
+                fwd = None
+                for attempt in range(3):
+                    try:
+                        fwd = await bot.forward_message(
+                            chat_id=fwd_target,
+                            from_chat_id=self.channel_id,
+                            message_id=mid,
+                            disable_notification=True,
+                        )
+                        break
+                    except TelegramRetryAfter as exc:
+                        wait_s = min(float(getattr(exc, "retry_after", 10.0) or 10.0) + 2.0, 120.0)
+                        logger.warning("FloodWait при восстановлении канала: ждём %.1f сек (mid=%s)", wait_s, mid)
+                        await asyncio.sleep(wait_s)
+                    except TelegramForbiddenError:
+                        if fwd_target != self.channel_id:
+                            await _cleanup_temp_fwds()
+                            fwd_target = self.channel_id
+                            continue
+                        break
+                    except TelegramBadRequest:
+                        break
+                    except Exception:
+                        break
 
-        await _cleanup_temp_fwds()
+                if fwd is None:
+                    await asyncio.sleep(0.02)
+                    continue
+
+                temp_fwd_ids.append(int(fwd.message_id))
+                if len(temp_fwd_ids) >= 30:
+                    await _cleanup_temp_fwds()
+
+                cap = (getattr(fwd, "caption", None) or "").strip()
+                if cap.startswith("[TEST]") or cap.startswith("[BOT]"):
+                    await asyncio.sleep(0.75)
+                    continue
+
+                doc = getattr(fwd, "document", None)
+                photo = getattr(fwd, "photo", None)
+                video = getattr(fwd, "video", None)
+                origin = getattr(fwd, "forward_origin", None)
+                msg_date = (
+                    (getattr(origin, "date", None) if origin is not None else None)
+                    or getattr(fwd, "forward_date", None)
+                    or getattr(fwd, "date", None)
+                )
+                if isinstance(msg_date, datetime):
+                    ts_val = msg_date.timestamp()
+                    iso_date = msg_date.astimezone(timezone.utc).isoformat(timespec="seconds")
+                elif isinstance(msg_date, (int, float)):
+                    ts_val = float(msg_date)
+                    iso_date = datetime.fromtimestamp(ts_val, tz=timezone.utc).isoformat(timespec="seconds")
+                else:
+                    ts_val = float(mid) * 5.0
+                    iso_date = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+                if doc is not None:
+                    fn = (getattr(doc, "file_name", None) or "").strip()
+                    fn_low = fn.lower()
+                    if fn_low.startswith("photobot_index") and fn_low.endswith(".json"):
+                        try:
+                            buf = io.BytesIO()
+                            await bot.download(doc, destination=buf)
+                            b_bytes = buf.getvalue()
+                            payload = json.loads(b_bytes.decode("utf-8"))
+                            if isinstance(payload, dict) and isinstance(payload.get("users"), dict):
+                                pub_cnt = sum(len(v) for v in payload["users"].values() if isinstance(v, list))
+                                if pub_cnt > best_backup_pubs:
+                                    best_backup_pubs = pub_cnt
+                                    best_backup_bytes = b_bytes
+                                    break
+                        except Exception:
+                            pass
+                        await asyncio.sleep(0.75)
+                        continue
+                    if fn_low in skip_names or fn_low.startswith("avatar_") or fn_low.startswith("banner_"):
+                        await asyncio.sleep(0.75)
+                        continue
+                    mime = (getattr(doc, "mime_type", None) or "").strip() or "application/octet-stream"
+                    raw_media.append({
+                        "mid": mid,
+                        "file_id": doc.file_id,
+                        "file_unique_id": getattr(doc, "file_unique_id", "") or "",
+                        "filename": fn or f"media_{mid}",
+                        "mime": mime,
+                        "file_size": int(getattr(doc, "file_size", 0) or 0),
+                        "is_document": True,
+                        "caption": cap,
+                        "ts": ts_val,
+                        "iso": iso_date,
+                        "thumb_id": getattr(getattr(doc, "thumbnail", None), "file_id", "") or "",
+                    })
+                elif video is not None:
+                    raw_media.append({
+                        "mid": mid,
+                        "file_id": video.file_id,
+                        "file_unique_id": getattr(video, "file_unique_id", "") or "",
+                        "filename": getattr(video, "file_name", None) or f"video_{mid}.mp4",
+                        "mime": getattr(video, "mime_type", None) or "video/mp4",
+                        "file_size": int(getattr(video, "file_size", 0) or 0),
+                        "is_document": False,
+                        "caption": cap,
+                        "ts": ts_val,
+                        "iso": iso_date,
+                        "thumb_id": getattr(getattr(video, "thumbnail", None), "file_id", "") or "",
+                        "width": int(getattr(video, "width", 0) or 0),
+                        "height": int(getattr(video, "height", 0) or 0),
+                        "duration_sec": float(getattr(video, "duration", 0.0) or 0.0),
+                    })
+                elif photo:
+                    best_p = photo[-1] if isinstance(photo, list) else photo
+                    raw_media.append({
+                        "mid": mid,
+                        "file_id": best_p.file_id,
+                        "file_unique_id": getattr(best_p, "file_unique_id", "") or "",
+                        "filename": f"photo_{mid}.jpg",
+                        "mime": "image/jpeg",
+                        "file_size": int(getattr(best_p, "file_size", 0) or 0),
+                        "is_document": False,
+                        "caption": cap,
+                        "ts": ts_val,
+                        "iso": iso_date,
+                        "thumb_id": "",
+                        "width": int(getattr(best_p, "width", 0) or 0),
+                        "height": int(getattr(best_p, "height", 0) or 0),
+                    })
+
+                await asyncio.sleep(0.75)
+        finally:
+            await _cleanup_temp_fwds()
 
         if best_backup_bytes and best_backup_pubs > len(self._by_code):
             restored = await self.restore_index_bytes(bot, best_backup_bytes)
