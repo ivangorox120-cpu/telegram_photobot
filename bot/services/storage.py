@@ -3505,6 +3505,8 @@ class TelegramChannelStorage:
         scanned = 0
         best_backup_bytes: bytes | None = None
         best_backup_pubs = 0
+        best_backup_score: tuple[int, int, int] = (0, 0, 0)
+        backups_checked = 0
         raw_media: list[dict[str, Any]] = []
 
         skip_names = {
@@ -3613,10 +3615,26 @@ class TelegramChannelStorage:
                             payload = json.loads(b_bytes.decode("utf-8"))
                             if isinstance(payload, dict) and isinstance(payload.get("users"), dict):
                                 pub_cnt = sum(len(v) for v in payload["users"].values() if isinstance(v, list))
-                                if pub_cnt > best_backup_pubs:
+                                backups_checked += 1
+                                users_map = payload["users"]
+                                distinct_authors = sum(
+                                    1 for uid_k, plist in users_map.items()
+                                    if isinstance(plist, list) and len(plist) > 0
+                                )
+                                engagement = 0
+                                for plist in users_map.values():
+                                    if not isinstance(plist, list):
+                                        continue
+                                    for it_p in plist:
+                                        if isinstance(it_p, dict):
+                                            engagement += int(it_p.get("views", 0) or 0)
+                                            engagement += len(it_p.get("comments", []) or []) * 5
+                                            engagement += len(it_p.get("reactions", {}) or {}) * 5
+                                score = (distinct_authors, engagement, pub_cnt)
+                                if pub_cnt > 0 and score > best_backup_score:
+                                    best_backup_score = score
                                     best_backup_pubs = pub_cnt
                                     best_backup_bytes = b_bytes
-                                    break
                         except Exception:
                             pass
                         await asyncio.sleep(0.75)
@@ -3677,12 +3695,14 @@ class TelegramChannelStorage:
         finally:
             await _cleanup_temp_fwds()
 
-        if best_backup_bytes and best_backup_pubs >= max(1, len(self._by_code)):
+        if best_backup_bytes and best_backup_pubs >= 1:
             restored = await self.restore_index_bytes(bot, best_backup_bytes)
             return {
                 "mode": "backup_json",
                 "scanned": scanned,
                 "max_mid": max_mid,
+                "backups_checked": backups_checked,
+                "distinct_authors": best_backup_score[0],
                 "restored_publications": restored["publications"],
                 "restored_profiles": restored["profiles"],
                 "restored_files": sum(len(r.items) for r in self._by_code.values()),

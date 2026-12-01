@@ -676,8 +676,12 @@ async def cb_admin(
                     f"✅ <b>Восстановление завершено ({mode_label})</b>\n\n"
                     f"• Проверено сообщений: <b>{res['scanned']}</b> (верхний ID: {res.get('max_mid', 0)})\n"
                     f"• Восстановлено публикаций: <b>{res['restored_publications']}</b>\n"
-                    f"• Восстановлено файлов: <b>{res['restored_files']}</b>\n\n"
-                    "Откройте Mini App и обновите ленту."
+                    f"• Восстановлено файлов: <b>{res['restored_files']}</b>\n"
+                    + (
+                        f"• Проверено бэкапов в канале: <b>{res.get('backups_checked', 0)}</b> (авторов: <b>{res.get('distinct_authors', 0)}</b>)\n\n"
+                        if res["mode"] == "backup_json" else "\n"
+                    )
+                    + "Откройте Mini App и обновите ленту."
                 )
                 if msg_id is not None:
                     try:
