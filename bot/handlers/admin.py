@@ -87,6 +87,7 @@ async def _render_admin_home(
         "<code>/admin</code> — открыть панель\n"
         "<code>/ban &lt;id&gt;</code> / <code>/unban &lt;id&gt;</code> — бан/разбан\n"
         "<code>/delpost &lt;код&gt;</code> — удалить пост\n"
+        "<code>/setauthor Название | Автор</code> — сменить автора поста\n"
         "<code>/restore_index</code> — (ответом на .json) восстановить БД"
     )
     return text, _admin_menu_kb(len(reports), len(blocked), suite.simulator.running)
@@ -316,6 +317,50 @@ async def cmd_delpost(message: Message, bot: Bot, storage: TelegramChannelStorag
     else:
         await message.answer(f"Публикация <code>{html.escape(code)}</code> не найдена (связанные жалобы очищены).")
 
+
+
+
+@router.message(Command("setauthor"))
+async def cmd_setauthor(
+    message: Message,
+    bot: Bot,
+    storage: TelegramChannelStorage,
+    settings: Settings,
+) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None, settings):
+        await message.answer("Доступно только администраторам бота.")
+        return
+    raw = (message.text or "").split(maxsplit=1)
+    if len(raw) < 2 or not raw[1].strip():
+        await message.answer(
+            "Использование:\n"
+            "<code>/setauthor Название поста | Имя или @username или ID</code>\n"
+            "Пример: <code>/setauthor LEWD GOD | Frank 2.0</code>",
+            parse_mode="HTML",
+        )
+        return
+    body = raw[1].strip()
+    if "|" in body:
+        post_q, author_q = [x.strip() for x in body.split("|", 1)]
+    else:
+        parts = body.split(maxsplit=1)
+        if len(parts) < 2:
+            await message.answer(
+                "Разделите название поста и автора символом <code>|</code>:\n"
+                "<code>/setauthor LEWD GOD | Frank 2.0</code>",
+                parse_mode="HTML",
+            )
+            return
+        post_q, author_q = parts[0].strip(), parts[1].strip()
+    try:
+        res = await storage.admin_reassign_publication_author(bot, post_q, author_q)
+        await message.answer(
+            f"✅ Автор публикации <b>{html.escape(res['title'])}</b> изменён на "
+            f"<b>{html.escape(res['new_author_name'])}</b> (<code>{res['new_author_id']}</code>).",
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        await message.answer(f"❌ {html.escape(str(exc))}", parse_mode="HTML")
 
 
 @router.message(Command("restore_index"))

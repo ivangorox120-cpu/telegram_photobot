@@ -24,7 +24,7 @@ except ImportError:
         retry_after: float = 2.0
 from aiogram.types import BufferedInputFile, InputMediaDocument, InputMediaPhoto
 
-from bot.links import encode_publication_code
+from bot.links import decode_publication_code, encode_publication_code
 from bot.services.recommender import (
     UserInterestProfile,
     compute_popular_hashtags,
@@ -1855,7 +1855,7 @@ class TelegramChannelStorage:
 
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             if rec.owner_id != user_id:
@@ -1881,7 +1881,7 @@ class TelegramChannelStorage:
             raise StorageError(f"Не удалось загрузить часть файлов в Telegram: {exc}") from exc
 
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             rec.items.extend(added_items)
@@ -2002,7 +2002,7 @@ class TelegramChannelStorage:
         await self.ensure_loaded(bot)
         safe_rating = rating if rating in {"safe", "nsfw", "needs_review"} else "needs_review"
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 return False
             rec.content_rating = safe_rating
@@ -2075,13 +2075,117 @@ class TelegramChannelStorage:
         records.sort(key=lambda r: repost_map.get(r.code, r.created_at), reverse=True)
         return records
 
+    def _resolve_record_unlocked(self, code: str) -> PublicationRecord | None:
+        """Ищет публикацию по точному code, а если не найдено (например, старая ссылка после восстановления канала) —
+        расшифровывает message_id из подписанного code и находит публикацию с наибольшим пересечением msg_ids."""
+        if not code:
+            return None
+        rec = self._by_code.get(code)
+        if rec is not None:
+            return rec
+        decoded = decode_publication_code(code, self.link_secret)
+        if decoded is None or not decoded.message_ids:
+            return None
+        target_ids = set(decoded.message_ids)
+        best_rec: PublicationRecord | None = None
+        best_overlap = 0
+        for cand in self._by_code.values():
+            cand_ids = set(int(x) for x in cand.msg_ids)
+            if cand.cover_item and cand.cover_item.msg_id:
+                cand_ids.add(int(cand.cover_item.msg_id))
+            overlap = len(target_ids & cand_ids)
+            if overlap > best_overlap:
+                best_overlap = overlap
+                best_rec = cand
+        return best_rec
+
     async def get_publication_by_code(self, bot: Bot, code: str) -> PublicationRecord | None:
         await self.ensure_loaded(bot)
-        rec = self._by_code.get(code)
+        rec = self._resolve_record_unlocked(code)
         if rec is None:
             await self.ensure_loaded(bot, force_reload=True)
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
         return rec
+
+    async def admin_reassign_publication_author(
+        self,
+        bot: Bot,
+        post_query: str,
+        author_query: str,
+    ) -> dict[str, Any]:
+        """Переназначает автора публикации (по коду или названию поста) на указанного пользователя (по ID, @username или имени)."""
+        await self.ensure_loaded(bot)
+        pq = (post_query or "").strip()
+        aq = (author_query or "").strip()
+        if not pq or not aq:
+            raise ValidationError("Укажите пост и нового автора.")
+
+        async with self._lock:
+            # 1) Находим публикацию по коду (включая старые ссылки) или по названию
+            rec = self._resolve_record_unlocked(pq)
+            if rec is None:
+                pq_low = pq.lower()
+                matches = [
+                    r for r in self._by_code.values()
+                    if (r.title or "").strip().lower() == pq_low
+                ]
+                if not matches:
+                    matches = [
+                        r for r in self._by_code.values()
+                        if pq_low in (r.title or "").strip().lower()
+                    ]
+                if not matches:
+                    raise StorageError(f"Публикация «{pq}» не найдена.")
+                rec = matches[0]
+
+            # 2) Находим целевого автора по ID, @username или display_name
+            target_prof: UserProfile | None = None
+            aq_clean = aq.lstrip("@").strip()
+            if aq_clean.isdigit():
+                target_prof = self._profiles.get(aq_clean)
+                if target_prof is None:
+                    target_prof = UserProfile(id=int(aq_clean), display_name=f"Пользователь {aq_clean}")
+                    self._profiles[aq_clean] = target_prof
+            else:
+                aq_low = aq_clean.lower()
+                for prof in self._profiles.values():
+                    if (prof.username or "").lstrip("@").lower() == aq_low or (prof.custom_username or "").lstrip("@").lower() == aq_low:
+                        target_prof = prof
+                        break
+                if target_prof is None:
+                    for prof in self._profiles.values():
+                        if (prof.display_name or "").strip().lower() == aq_low:
+                            target_prof = prof
+                            break
+                if target_prof is None:
+                    for prof in self._profiles.values():
+                        if aq_low in (prof.display_name or "").strip().lower():
+                            target_prof = prof
+                            break
+                if target_prof is None:
+                    raise StorageError(
+                        f"Пользователь «{aq}» не найден в базе. Попросите его один раз открыть Mini App или укажите его Telegram ID."
+                    )
+
+            old_uid = str(rec.owner_id)
+            new_uid = str(target_prof.id)
+            if old_uid in self._users:
+                self._users[old_uid] = [x for x in self._users[old_uid] if x.code != rec.code]
+            rec.owner_id = int(target_prof.id)
+            rec.author_name = target_prof.display_name or target_prof.effective_username() or "Автор"
+            new_list = self._users.setdefault(new_uid, [])
+            if not any(x.code == rec.code for x in new_list):
+                new_list.insert(0, rec)
+
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+            result = {
+                "code": rec.code,
+                "title": rec.title or "Без названия",
+                "new_author_id": target_prof.id,
+                "new_author_name": rec.author_name,
+            }
+        await self._flush_index_bytes(bot, snap_data, snap_seq)
+        return result
 
     async def list_user_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
         await self.ensure_loaded(bot)
@@ -2112,7 +2216,7 @@ class TelegramChannelStorage:
     ) -> PublicationRecord:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             if rec.owner_id != user_id:
@@ -2148,7 +2252,7 @@ class TelegramChannelStorage:
     ) -> PublicationRecord:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             if media_idx < 0 or media_idx >= len(rec.items):
@@ -2182,7 +2286,7 @@ class TelegramChannelStorage:
             raise ValidationError("Пустой файл для сохранения.")
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             if rec.owner_id != user_id:
@@ -2256,7 +2360,7 @@ class TelegramChannelStorage:
         )
 
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None or media_index >= len(rec.items):
                 raise StorageError("Альбом был удалён во время сохранения.")
             prev = rec.items[media_index]
@@ -2279,7 +2383,7 @@ class TelegramChannelStorage:
     ) -> tuple[bool, PublicationRecord | None]:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             if rec.owner_id != user_id:
@@ -2368,7 +2472,7 @@ class TelegramChannelStorage:
     async def delete_user_publication(self, bot: Bot, user_id: int, code: str) -> bool:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 return False
             if rec.owner_id != user_id:
@@ -2399,7 +2503,7 @@ class TelegramChannelStorage:
 
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
 
@@ -2453,7 +2557,7 @@ class TelegramChannelStorage:
         now = time.monotonic()
         unix_now = int(time.time())
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             cd_key = (clean_key, code)
@@ -2486,7 +2590,7 @@ class TelegramChannelStorage:
         now = time.monotonic()
         cooldown = 60.0
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             cd_key = (clean_key, code)
@@ -2513,7 +2617,7 @@ class TelegramChannelStorage:
         now = time.monotonic()
         cooldown = 60.0
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             repost_added = False
@@ -2549,7 +2653,7 @@ class TelegramChannelStorage:
         """Сохраняет/убирает альбом из закладок. Возвращает (saves_count, is_saved, notify_owner_id, title)."""
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
 
@@ -2606,7 +2710,7 @@ class TelegramChannelStorage:
 
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
 
@@ -2668,7 +2772,7 @@ class TelegramChannelStorage:
     async def delete_comment(self, bot: Bot, user_id: int, code: str, comment_id: str) -> bool:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             target = next((c for c in rec.comments if c.id == comment_id), None)
@@ -2688,7 +2792,7 @@ class TelegramChannelStorage:
 
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             target = next((c for c in rec.comments if c.id == comment_id), None)
@@ -2985,7 +3089,7 @@ class TelegramChannelStorage:
             hidden_codes = list(self._hidden_posts.get(str(user_id), []))
             hidden_posts = []
             for code in hidden_codes:
-                rec = self._by_code.get(code)
+                rec = self._resolve_record_unlocked(code)
                 if rec is None:
                     continue
                 hidden_posts.append({
@@ -3000,7 +3104,7 @@ class TelegramChannelStorage:
     async def hide_publication(self, bot: Bot, user_id: int, code: str) -> bool:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             hlist = self._hidden_posts.setdefault(str(user_id), [])
             if code not in hlist:
                 hlist.append(code)
@@ -3018,7 +3122,7 @@ class TelegramChannelStorage:
         clean_reason = (reason or "Жалоба пользователя").strip()[:200]
         now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None:
                 raise StorageError("Альбом не найден.")
             rep_entry = {
@@ -3156,7 +3260,7 @@ class TelegramChannelStorage:
     ) -> MediaItem | None:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(code)
+            rec = self._resolve_record_unlocked(code)
             if rec is None or media_idx < 0 or media_idx >= len(rec.items):
                 return None
             item = rec.items[media_idx]
