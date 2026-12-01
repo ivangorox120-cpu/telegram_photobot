@@ -3677,7 +3677,7 @@ class TelegramChannelStorage:
         finally:
             await _cleanup_temp_fwds()
 
-        if best_backup_bytes and best_backup_pubs > len(self._by_code):
+        if best_backup_bytes and best_backup_pubs >= max(1, len(self._by_code)):
             restored = await self.restore_index_bytes(bot, best_backup_bytes)
             return {
                 "mode": "backup_json",
@@ -3811,8 +3811,9 @@ class TelegramChannelStorage:
                 for e in grp:
                     all_recovered_mids.update(int(x) for x in e["mids"])
 
+            preserved_by_mid: dict[int, PublicationRecord] = {}
             if replace_overlapping and all_recovered_mids:
-                # Удаляем старые криво склеенные записи с пересекающимися msg_id, чтобы разложить их точно по датам
+                # Сохраняем известные метаданные (автора, описание, лайки, комменты) и убираем криво склеенные дубли
                 stale_codes = [
                     c for c, r in self._by_code.items()
                     if any(int(m) in all_recovered_mids for m in r.msg_ids)
@@ -3820,6 +3821,8 @@ class TelegramChannelStorage:
                 for sc in stale_codes:
                     old_r = self._by_code.pop(sc, None)
                     if old_r is not None:
+                        for om in old_r.msg_ids:
+                            preserved_by_mid[int(om)] = old_r
                         uid_k = str(old_r.owner_id)
                         if uid_k in self._users:
                             self._users[uid_k] = [x for x in self._users[uid_k] if x.code != sc]
@@ -3876,6 +3879,10 @@ class TelegramChannelStorage:
                 title_clean = grp_title[:120] if grp_title else (
                     "Видео" if any(it.media_type == "video" for it in grp_items) else "Фотография"
                 )
+                prev_r = next((preserved_by_mid[int(m)] for m in grp_mids if int(m) in preserved_by_mid), None)
+                if prev_r is not None and rec_owner_id == owner_profile.id and prev_r.owner_id != owner_profile.id:
+                    rec_owner_id = prev_r.owner_id
+                    rec_author_name = prev_r.author_name or rec_author_name
                 rec = PublicationRecord(
                     code=code,
                     msg_ids=grp_mids,
@@ -3884,11 +3891,21 @@ class TelegramChannelStorage:
                     count=len(grp_items),
                     caption=title_clean,
                     title=title_clean,
+                    description=prev_r.description if prev_r else "",
+                    game=prev_r.game if prev_r else "",
+                    hashtags=list(prev_r.hashtags) if prev_r else [],
                     author_name=rec_author_name,
-                    cover_item=grp_cover,
+                    cover_item=grp_cover or (prev_r.cover_item if prev_r else None),
+                    allow_download=prev_r.allow_download if prev_r else True,
+                    views=prev_r.views if prev_r else 0,
+                    downloads=prev_r.downloads if prev_r else 0,
+                    shares=prev_r.shares if prev_r else 0,
+                    reactions=dict(prev_r.reactions) if prev_r else {},
+                    saves=list(prev_r.saves) if prev_r else [],
+                    comments=list(prev_r.comments) if prev_r else [],
                     created_at=grp[0]["iso"],
                     items=grp_items,
-                    visibility="public",
+                    visibility=prev_r.visibility if prev_r else "public",
                 )
                 self._users.setdefault(str(rec_owner_id), []).insert(0, rec)
                 self._by_code[rec.code] = rec
