@@ -5068,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v78</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v79</div>
       </div>
     </section>
   </main>
@@ -6188,6 +6188,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             ${{coverInner}}
             ${{allowDelete && item.visibility === "link_only" ? `<span class="badge-vis">${{iconSvg("link", "ic ic-sm")}}По ссылке</span>` : ""}}
             ${{item.count > 1 ? `<span class="badge-count">${{item.count}} файл.</span>` : ""}}
+            ${{(item.has_video && (item.processing_status === "uploaded" || item.processing_status === "processing")) ? `<span class="badge-vis" style="left:8px;top:8px;right:auto;">Обработка…</span>` : ""}}
           </div>
           <div class="card-body">
             ${{item.game ? `<div class="card-game-tag">${{iconSvg("gamepad", "ic ic-sm")}}${{escapeHtml(item.game)}}</div>` : ""}}
@@ -6221,12 +6222,38 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}, {{ once: true }});
           imgEl.addEventListener("error", () => {{
             imgEl.classList.add("is-loaded");
-            if (item.cover_type === "video") {{
+            const fallbackVideoUrl = (item.video_url && !String(item.video_url).startsWith("blob:"))
+              ? item.video_url
+              : ((item.cover_type === "video" || item.has_video) ? `/media/${{encodeURIComponent(item.code)}}/0` : "");
+            if (fallbackVideoUrl) {{
               imgEl.style.display = "none";
-              const fb = document.createElement("div");
-              fb.className = "video-fallback-poster";
-              fb.innerHTML = `${{iconSvg("play", "ic ic-xl")}}<span>${{escapeHtml((item.title || "Видео").slice(0, 28))}}</span>`;
-              coverEl.insertBefore(fb, coverEl.firstChild);
+              const fbVid = document.createElement("video");
+              fbVid.className = "card-video-thumb";
+              fbVid.muted = true;
+              fbVid.playsInline = true;
+              fbVid.preload = "metadata";
+              fbVid.src = `${{fallbackVideoUrl}}#t=0.1`;
+              fbVid.addEventListener("loadeddata", () => {{
+                fbVid.classList.add("is-loaded");
+                try {{ if (fbVid.currentTime < 0.05) fbVid.currentTime = Math.min(0.15, fbVid.duration || 0.15); }} catch (_) {{}}
+              }}, {{ once: true }});
+              fbVid.addEventListener("error", () => {{
+                fbVid.remove();
+                const fb = document.createElement("div");
+                fb.className = "video-fallback-poster";
+                fb.innerHTML = `${{iconSvg("play", "ic ic-xl")}}<span>${{escapeHtml((item.title || "Видео").slice(0, 24))}}</span><button type="button" class="mini-btn" style="margin-top:6px;">Повторить</button>`;
+                const retryBtn = fb.querySelector("button");
+                if (retryBtn) {{
+                  retryBtn.addEventListener("click", (ev) => {{
+                    ev.stopPropagation();
+                    fb.remove();
+                    imgEl.style.display = "";
+                    imgEl.src = bustMediaCacheUrl(item.cover_url);
+                  }});
+                }}
+                coverEl.insertBefore(fb, coverEl.firstChild);
+              }}, {{ once: true }});
+              coverEl.insertBefore(fbVid, coverEl.firstChild);
             }}
           }}, {{ once: true }});
           if (_lazyMediaObserver) _lazyMediaObserver.observe(imgEl);

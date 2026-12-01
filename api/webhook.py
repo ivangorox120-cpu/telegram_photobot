@@ -242,6 +242,8 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "cover_height": cov_h,
         "cover_aspect": cov_aspect,
         "has_video": any(it.media_type == "video" for it in rec.items),
+        "video_url": next((f"/media/{rec.code}/{i}" for i, it in enumerate(rec.items) if it.media_type == "video"), ""),
+        "processing_status": next((str(getattr(it, "processing_status", "ready") or "ready") for it in rec.items if it.media_type == "video"), "ready"),
         "content_rating": getattr(rec, "content_rating", "safe"),
         "content_rating_label": getattr(rec, "content_rating_label", "Без возрастных ограничений"),
         "created_at": rec.created_at,
@@ -523,15 +525,18 @@ class _AsyncRuntime:
                 if need_mod:
                     try:
                         mod_res = await asyncio.to_thread(self.content_moderator.analyze_video_bytes, fetched_media_bytes)
-                        await storage.update_publication_content_rating(
-                            bot,
-                            task.album_code,
-                            rating=mod_res.rating,
-                            label=mod_res.label,
-                            score=mod_res.score,
-                            version=mod_res.version,
-                            frames=mod_res.frames_analyzed,
-                        )
+                        if mod_res.frames_analyzed > 0:
+                            await storage.update_publication_content_rating(
+                                bot,
+                                task.album_code,
+                                rating=mod_res.rating,
+                                label=mod_res.label,
+                                score=mod_res.score,
+                                version=mod_res.version,
+                                frames=mod_res.frames_analyzed,
+                            )
+                        else:
+                            logger.warning("Не удалось извлечь кадры для модерации %s[%s], оставляем публикацию видимой", task.album_code, task.media_idx)
                     except Exception as mod_exc:
                         logger.warning("Ошибка локальной модерации видео %s[%s]: %s", task.album_code, task.media_idx, mod_exc)
                 fetched_media_bytes = None
@@ -700,10 +705,23 @@ class _AsyncRuntime:
                     if cached_th is not None:
                         self._auto_thumb_cache.move_to_end(item.file_id)
                         return cached_th
-                    # Скачиваем видео (или берём из кеша) и извлекаем нечёрный кадр на сервере
+                    # Скачиваем видео (или первые чанки для >18 МБ) и извлекаем нечёрный кадр на сервере
                     vid_bytes: bytes | None = None
                     if item.file_id in self._media_bytes_cache:
                         vid_bytes = self._media_bytes_cache[item.file_id][0]
+                    elif item.chunk_file_ids:
+                        parts_th: list[bytes] = []
+                        acc_sz = 0
+                        for cfid in item.chunk_file_ids:
+                            cb = await asyncio.to_thread(self.fetch_telegram_chunk_bytes, cfid)
+                            if not cb:
+                                break
+                            parts_th.append(cb)
+                            acc_sz += len(cb)
+                            if acc_sz >= 18 * 1024 * 1024:
+                                break
+                        if parts_th:
+                            vid_bytes = b"".join(parts_th)
                     else:
                         now_v = time.monotonic()
                         c_fp = self._file_path_cache.get(item.file_id)
