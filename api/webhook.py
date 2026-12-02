@@ -201,24 +201,26 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
     cover_has_thumb = False
     cover_src_item: MediaItem | None = None
     if rec.cover_item:
-        cover_url = f"/media/{rec.code}/cover"
+        cov_v = (rec.cover_item.file_id or "")[-8:]
+        cover_url = f"/media/{rec.code}/cover" + (f"?v={cov_v}" if cov_v else "")
         cover_src_item = rec.cover_item
-    else:
-        first_photo_idx = next((i for i, it in enumerate(rec.items) if it.media_type == "photo"), None)
-        if first_photo_idx is not None:
-            cover_url = f"/media/{rec.code}/{first_photo_idx}"
-            cover_src_item = rec.items[first_photo_idx]
-        elif rec.items:
-            first_item = rec.items[0]
-            cover_src_item = first_item
-            cover_type = first_item.media_type
-            if cover_type == "video":
-                cover_url = f"/media/{rec.code}/0?thumb=1"
-                cover_has_thumb = True
-            else:
-                cover_url = f"/media/{rec.code}/0"
+    elif rec.items:
+        sel_idx = int(rec.cover_index) if 0 <= int(rec.cover_index) < len(rec.items) else 0
+        sel_item = rec.items[sel_idx]
+        # Если выбранный слот — аудио, ищем первое фото/видео; иначе уважаем выбранный пользователем cover_index
+        if sel_item.media_type == "audio":
+            alt_idx = next((i for i, it in enumerate(rec.items) if it.media_type != "audio"), sel_idx)
+            sel_idx = alt_idx
+            sel_item = rec.items[sel_idx]
+        cover_src_item = sel_item
+        cover_type = sel_item.media_type
+        if cover_type == "video":
+            cover_url = f"/media/{rec.code}/{sel_idx}?thumb=1"
+            cover_has_thumb = True
         else:
-            cover_url = f"/media/{rec.code}/0"
+            cover_url = f"/media/{rec.code}/{sel_idx}"
+    else:
+        cover_url = f"/media/{rec.code}/0"
     cov_w = int(getattr(cover_src_item, "width", 0) or 0) if cover_src_item else 0
     cov_h = int(getattr(cover_src_item, "height", 0) or 0) if cover_src_item else 0
     cov_aspect = round(max(0.45, min(2.2, cov_w / cov_h)), 4) if (cov_w > 0 and cov_h > 0) else 0.0
@@ -275,6 +277,8 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "author_name": (_p_det.effective_display_name() if (_p_det := _safe_cached_profile(rec.owner_id)) else (rec.author_name or "Автор")),
         "count": len(rec.items),
         "cover_index": rec.cover_index,
+        "has_custom_cover": bool(rec.cover_item),
+        "cover_url": (f"/media/{rec.code}/cover?v={(rec.cover_item.file_id or '')[-8:]}" if rec.cover_item else ""),
         "allow_download": rec.allow_download,
         "visibility": rec.visibility,
         "created_at": rec.created_at,
@@ -2396,6 +2400,27 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(201, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
+            if path.startswith("/api/albums/") and path.endswith("/cover"):
+                code = path.removeprefix("/api/albums/").removesuffix("/cover").strip("/")
+                content_type = self.headers.get("Content-Type", "")
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0:
+                    raise ValidationError("Файл обложки не передан.")
+                raw_body = self.rfile.read(length)
+                _, files = _parse_multipart(content_type, raw_body)
+                if not files:
+                    raise ValidationError("Файл обложки не передан.")
+                _, fname, fdata, fmime = files[0]
+                rec = _RUNTIME.run(
+                    storage.update_publication_cover(bot, user.id, code, fname, fdata, fmime),
+                    timeout=90.0,
+                )
+                if rec.cover_item and rec.cover_item.file_id and len(fdata) <= 20 * 1024 * 1024:
+                    _RUNTIME._media_bytes_cache[rec.cover_item.file_id] = (fdata, fmime or "image/jpeg")
+                    _RUNTIME._media_bytes_cache.move_to_end(rec.cover_item.file_id)
+                self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
+                return
+
             if path.startswith("/api/albums/") and path.endswith("/photos"):
                 code = path.removeprefix("/api/albums/").removesuffix("/photos").strip("/")
                 content_type = self.headers.get("Content-Type", "")
@@ -2638,6 +2663,8 @@ class handler(BaseHTTPRequestHandler):
                         "hashtags": list(rec.hashtags),
                         "allow_download": rec.allow_download,
                         "visibility": rec.visibility,
+                        "cover_index": rec.cover_index,
+                        "has_custom_cover": bool(rec.cover_item),
                     },
                 )
                 return

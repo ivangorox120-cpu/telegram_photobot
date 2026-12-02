@@ -975,7 +975,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       outline: none;
     }}
 
-    .textarea {{ min-height: 76px; resize: vertical; }}
+    .textarea {{ min-height: 76px; resize: vertical; box-sizing: border-box; }}
+    .textarea.auto-grow {{ overflow-y: hidden; resize: none; max-height: none; line-height: 1.45; }}
 
     .comment-item {{
       display: flex;
@@ -2096,7 +2097,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       outline: none;
     }}
 
-    .textarea {{ min-height: 76px; resize: vertical; }}
+    .textarea {{ min-height: 76px; resize: vertical; box-sizing: border-box; }}
+    .textarea.auto-grow {{ overflow-y: hidden; resize: none; max-height: none; line-height: 1.45; }}
 
     .comment-item {{
       display: flex;
@@ -4861,7 +4863,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         <div>
           <label class="field-label" for="uploadDesc">Описание</label>
-          <textarea id="uploadDesc" class="textarea" maxlength="900" placeholder="Пара слов об альбоме (необязательно)"></textarea>
+          <textarea id="uploadDesc" class="textarea auto-grow" rows="3" maxlength="900" placeholder="Пара слов об альбоме (необязательно)"></textarea>
         </div>
 
         <div>
@@ -5089,7 +5091,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v102</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v104</div>
       </div>
     </section>
   </main>
@@ -5141,7 +5143,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       </div>
       <div>
         <label class="field-label" for="editDescInput">Описание</label>
-        <textarea id="editDescInput" class="textarea" maxlength="900"></textarea>
+        <textarea id="editDescInput" class="textarea auto-grow" rows="3" maxlength="900"></textarea>
       </div>
       <div>
         <label class="field-label">Доступ</label>
@@ -5158,6 +5160,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <label class="field-label" style="margin:0;">Фотографии в посте</label>
           <input id="editAddPhotosInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
+          <input id="editCustomCoverInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <button id="editCustomCoverBtn" class="mini-btn" type="button">{ic_upload} Своё превью</button>
           <button id="editAddPhotosBtn" class="mini-btn" type="button">{ic_plus} Добавить фото</button>
         </div>
         <div id="editPhotosGrid" class="edit-photos-grid"></div>
@@ -10802,9 +10806,13 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         grid.innerHTML = "";
         const album = state.currentAlbum;
         if (!album || !album.photos) return;
+        const curCovIdx = Number.isFinite(Number(state.editCoverIndex)) ? Number(state.editCoverIndex) : Number(album.cover_index || 0);
+        const usingCustomCov = Boolean(album.has_custom_cover && state.editCoverIndex === null);
         album.photos.forEach((p, idx) => {{
           const tile = document.createElement("div");
-          tile.className = "edit-photo-tile";
+          const isCov = !usingCustomCov && idx === curCovIdx;
+          tile.className = "edit-photo-tile" + (isCov ? " is-cover" : "");
+          if (isCov) tile.style.outline = "2px solid var(--accent, #38bdf8)";
           const tileMedia = p.media_type === "video"
             ? (p.thumb_url
                 ? `<img src="${{p.thumb_url}}" alt="" /><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`
@@ -10812,11 +10820,21 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
             : p.media_type === "audio"
               ? `<div class="media-placeholder">${{iconSvg("music", "ic")}}<span>Музыка</span></div>`
               : `<img src="${{p.url}}" alt="" />`;
+          const covBadge = isCov
+            ? `<span style="position:absolute;left:4px;top:4px;z-index:3;padding:2px 6px;border-radius:6px;background:var(--accent,#38bdf8);color:#090b10;font-size:10px;font-weight:700;">Обложка</span>`
+            : "";
           tile.innerHTML = `
             ${{tileMedia}}
+            ${{covBadge}}
             <button type="button" class="card-delete-x" style="width:24px;height:24px;top:4px;right:4px;" title="Удалить">${{iconSvg("close", "ic ic-sm")}}</button>
             <button type="button" class="move-photo-btn" title="Переместить в другой альбом">${{iconSvg("move", "ic ic-sm")}}</button>
           `;
+          tile.addEventListener("click", (ev) => {{
+            if (ev.target && ev.target.closest("button")) return;
+            state.editCoverIndex = idx;
+            renderEditPhotosGrid();
+            showToast(`Выбрано превью #${{idx + 1}} — нажмите «Сохранить»`);
+          }});
           tile.querySelector(".move-photo-btn").addEventListener("click", () => {{
             openMovePhotoModal(idx);
           }});
@@ -10846,8 +10864,32 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         }});
       }}
 
+
+      function autoResizeTextarea(el) {{
+        if (!el) return;
+        const cs = window.getComputedStyle(el);
+        const minH = parseFloat(cs.minHeight) || 76;
+        const borderExtra = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+        const prevH = el.offsetHeight;
+        const winY = window.scrollY;
+        el.style.height = "auto";
+        const targetH = Math.max(minH, Math.ceil(el.scrollHeight + borderExtra));
+        el.style.height = `${{targetH}}px`;
+        if (targetH !== prevH && window.scrollY !== winY) {{
+          window.scrollTo(window.scrollX, winY);
+        }}
+      }}
+      ["uploadDesc", "editDescInput"].forEach((tid) => {{
+        const ta = $(tid);
+        if (!ta) return;
+        ta.addEventListener("input", () => autoResizeTextarea(ta));
+        ta.addEventListener("change", () => autoResizeTextarea(ta));
+        autoResizeTextarea(ta);
+      }});
+
       $("editAlbumBtn").addEventListener("click", () => {{
         if (!state.currentAlbum) return;
+        state.editCoverIndex = state.currentAlbum.has_custom_cover ? null : Number(state.currentAlbum.cover_index || 0);
         $("editTitleInput").value = state.currentAlbum.title || "";
         $("editGameInput").value = state.currentAlbum.game || "";
         $("editHashtagsInput").value = (state.currentAlbum.hashtags || []).map((t) => "#" + t).join(" ");
@@ -10856,10 +10898,43 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         $("editAllowDownload").checked = state.currentAlbum.allow_download !== false;
         renderEditPhotosGrid();
         $("editModal").classList.add("open");
+        requestAnimationFrame(() => autoResizeTextarea($("editDescInput")));
       }});
       $("editCancelBtn").addEventListener("click", () => $("editModal").classList.remove("open"));
       $("editCloseTopBtn").addEventListener("click", () => $("editModal").classList.remove("open"));
 
+      $("editCustomCoverBtn").addEventListener("click", () => $("editCustomCoverInput").click());
+      $("editCustomCoverInput").addEventListener("change", async (e) => {{
+        const f = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (!f || !state.currentAlbum) return;
+        const btnC = $("editCustomCoverBtn");
+        const prevHtml = btnC.innerHTML;
+        btnC.disabled = true;
+        btnC.textContent = "Загрузка превью…";
+        try {{
+          const fd = new FormData();
+          fd.append("cover", f, f.name);
+          const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/cover`, {{
+            method: "POST",
+            retryOnBusy: true,
+            body: fd,
+          }});
+          if (res && res.album) {{
+            state.currentAlbum = res.album;
+            state.editCoverIndex = null;
+            state.albumCache.delete(state.currentAlbum.code);
+            renderEditPhotosGrid();
+            showToast("Превью поста обновлено");
+            try {{ await refreshLists(); }} catch (_) {{}}
+          }}
+        }} catch (err) {{
+          showToast((err && err.message) || "Не удалось обновить превью");
+        }} finally {{
+          btnC.disabled = false;
+          btnC.innerHTML = prevHtml;
+        }}
+      }});
       $("editAddPhotosBtn").addEventListener("click", () => $("editAddPhotosInput").click());
       $("editAddPhotosInput").addEventListener("change", async (e) => {{
         const files = Array.from(e.target.files || []);
@@ -10947,6 +11022,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
               description: $("editDescInput").value,
               visibility: $("editVisibilitySelect").value,
               allow_download: $("editAllowDownload").checked,
+              ...(state.editCoverIndex !== null && state.editCoverIndex !== undefined ? {{ cover_index: Number(state.editCoverIndex) }} : {{}}),
             }}),
           }});
           state.currentAlbum.title = updated.title;
@@ -10956,6 +11032,8 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           state.albumCache.delete(state.currentAlbum.code);
           state.currentAlbum.visibility = updated.visibility;
           state.currentAlbum.allow_download = updated.allow_download;
+          if (updated.cover_index !== undefined) state.currentAlbum.cover_index = updated.cover_index;
+          if (updated.has_custom_cover !== undefined) state.currentAlbum.has_custom_cover = updated.has_custom_cover;
           $("editModal").classList.remove("open");
           renderAlbumPage();
           showToast("Сохранено");
@@ -11410,6 +11488,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         $("uploadHashtags").value = "";
         $("uploadTagSuggest").innerHTML = "";
         $("uploadDesc").value = "";
+        autoResizeTextarea($("uploadDesc"));
         $("coverFileInput").value = "";
         renderCoverPreview();
         renderUploadPreview();

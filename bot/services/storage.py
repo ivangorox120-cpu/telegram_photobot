@@ -2490,6 +2490,56 @@ class TelegramChannelStorage:
         await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
         return rec
 
+
+    async def update_publication_cover(
+        self,
+        bot: Bot,
+        user_id: int,
+        code: str,
+        filename: str,
+        data: bytes,
+        mime_type: str = "image/jpeg",
+    ) -> PublicationRecord:
+        """Устанавливает отдельное кастомное превью (обложку) для существующего поста без изменения ссылки и медиа."""
+        if not data:
+            raise ValidationError("Передан пустой файл обложки.")
+        safe_mime = (mime_type or "image/jpeg").strip().lower()
+        if not safe_mime.startswith("image/"):
+            raise ValidationError("Для превью поста выберите изображение (JPG, PNG, WebP, GIF).")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            rec = self._resolve_record_unlocked(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            if rec.owner_id != user_id:
+                raise PermissionDeniedError("Вы можете редактировать только свои публикации.")
+
+        sent_cov = await self._send_doc_with_retry(bot, data, filename or "cover.jpg", None)
+        c_fid, c_fuid = _extract_sent_file_ids(sent_cov)
+        if not c_fid:
+            raise StorageError("Не удалось сохранить обложку в хранилище Telegram.")
+        cw_px, ch_px = detect_image_dimensions(data)
+        new_cover = MediaItem(
+            file_id=c_fid,
+            file_unique_id=c_fuid,
+            is_document=True,
+            mime_type=safe_mime,
+            msg_id=sent_cov.message_id,
+            media_type="photo",
+            filename=filename or "cover.jpg",
+            width=cw_px,
+            height=ch_px,
+            file_size=len(data),
+        )
+        async with self._lock:
+            rec = self._resolve_record_unlocked(code)
+            if rec is None:
+                raise StorageError("Альбом не найден.")
+            rec.cover_item = new_cover
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        return rec
+
     async def attach_subtitle_track(
         self,
         bot: Bot,
