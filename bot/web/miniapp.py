@@ -4717,6 +4717,162 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       flex-shrink: 0;
       border-radius: 14px;
     }}
+
+    /* v105: Личная музыка профиля и улучшенные комментарии профиля */
+    .prof-music-card {{
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.045);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }}
+    .prof-music-top {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }}
+    .prof-music-cover {{
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      flex: 0 0 44px;
+      overflow: hidden;
+      background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(168,85,247,0.25));
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+    }}
+    .prof-music-cover img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }}
+    .prof-music-meta {{
+      flex: 1 1 auto;
+      min-width: 0;
+    }}
+    .prof-music-title {{
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }}
+    .prof-music-artist {{
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
+    }}
+    .prof-music-nav {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }}
+    .prof-music-btn {{
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }}
+    .prof-music-btn.play {{
+      width: 36px;
+      height: 36px;
+      background: var(--accent, #fff);
+      color: #0b0b0d;
+      border-color: transparent;
+      font-weight: 700;
+    }}
+    .prof-music-controls {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }}
+    .prof-music-seek {{
+      flex: 1 1 auto;
+      accent-color: var(--accent, #38bdf8);
+      height: 4px;
+      cursor: pointer;
+    }}
+    .prof-music-vol-row {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }}
+    .prof-music-vol {{
+      width: 78px;
+      accent-color: var(--accent, #38bdf8);
+      height: 4px;
+      cursor: pointer;
+    }}
+    .comment-author-link {{
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }}
+    .comment-author-link:hover {{
+      opacity: 0.8;
+      text-decoration: underline;
+    }}
+    .comment-handle {{
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 400;
+    }}
+    .comment-edited-tag {{
+      font-size: 10.5px;
+      color: var(--muted);
+      font-style: italic;
+    }}
+    .comment-edit-box {{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 6px;
+    }}
+    .pe-track-item {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.035);
+      border: 1px solid var(--border);
+    }}
+    .pe-track-item.primary {{
+      border-color: var(--accent, #38bdf8);
+    }}
+    .pe-track-info {{
+      flex: 1 1 auto;
+      min-width: 0;
+    }}
+    .pe-track-actions {{
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }}
   </style>
 </head>
 <body>
@@ -4795,6 +4951,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="authorViewBio" class="prof-bio" style="display:none;"></div>
           <div id="authorViewLinks" class="prof-links-row" style="display:none;"></div>
           <div id="authorViewStats" class="prof-stats-bar"></div>
+          <div id="authorProfileMusicBox" style="display:none;"></div>
         </div>
       </div>
       <div class="seg-row" style="margin-bottom:10px;">
@@ -4990,6 +5147,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="profileBio" class="prof-bio" style="display:none;"></div>
           <div id="profileLinks" class="prof-links-row" style="display:none;"></div>
           <div id="myProfileStatsBar" class="prof-stats-bar" style="display:none;"></div>
+          <div id="myProfileMusicBox" style="display:none;"></div>
           <button id="tgLoginBtn" class="btn primary" type="button" style="display:none;margin-top:10px;">{ic_profile} Войти / зарегистрироваться через Telegram</button>
         </div>
       </div>
@@ -4998,7 +5156,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <button id="myProfTabPosts" class="prof-icon-tab active" type="button" role="tab" aria-selected="true" aria-label="Публикации" title="Публикации">{ic_grid}</button>
         <button id="myProfTabLiked" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Лайки" title="Лайки">{ic_heart}</button>
         <button id="myProfTabSaved" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Сохранённое" title="Сохранённое">{ic_bookmark}</button>
-        <button id="myProfTabReposted" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Репосты" title="Репосты">{ic_repost}</button>
+        <button id="myProfTabComments" class="prof-icon-tab" type="button" role="tab" aria-selected="false" aria-label="Комментарии профиля" title="Комментарии профиля"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></button>
       </div>
 
       <div id="myProfPostsPane" class="prof-tab-pane">
@@ -5028,11 +5186,21 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         </div>
       </div>
 
-      <div id="myProfRepostedPane" class="prof-tab-pane" style="display:none;">
-        <div id="myProfileRepostedGrid" class="tiktok-grid"></div>
-        <div id="myProfileRepostedEmpty" class="empty" style="display:none;">
-          {ic_repost_xl}
-          <div>Вы пока не делились публикациями.</div>
+      <div id="myProfCommentsPane" class="prof-tab-pane" style="display:none;">
+        <div class="comments-box" style="margin-top:0;">
+          <h3 id="myCommentsHeading" class="comments-title">Комментарии профиля</h3>
+          <div id="myCommentsDisabledNote" style="display:none;font-size:12.5px;color:var(--muted);padding:4px 0 8px;">Комментарии от других пользователей отключены в настройках профиля.</div>
+          <form id="myCommentForm" class="comment-form">
+            <div id="myReplyBanner" class="reply-banner">
+              <span id="myReplyText"></span>
+              <button id="myCancelReplyBtn" type="button" class="link-btn">Отмена</button>
+            </div>
+            <div class="comment-input-row">
+              <input id="myCommentInput" class="input" type="text" maxlength="500" placeholder="Написать комментарий в свой профиль…" />
+              <button id="myCommentSubmitBtn" class="btn primary" type="submit">Отправить</button>
+            </div>
+          </form>
+          <div id="myCommentsList"></div>
         </div>
       </div>
     </section>
@@ -5091,7 +5259,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v104</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v105</div>
       </div>
     </section>
   </main>
@@ -5334,6 +5502,31 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <input id="peNewLinkUrl" class="input" type="url" maxlength="300" placeholder="https://..." />
           <button id="peAddLinkBtn" class="btn" type="button">Добавить</button>
         </div>
+      </div>
+
+      <!-- 6. Музыка профиля (v105) -->
+      <div class="pe-section">
+        <div class="pe-title" style="display:flex;align-items:center;gap:6px;">
+          <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          Музыка профиля
+        </div>
+        <label class="toggle-row">
+          <span>Показывать музыку в профиле</span>
+          <input id="peMusicEnabled" type="checkbox" checked />
+        </label>
+        <div id="peTracksList" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input id="peTrackTitle" class="input" type="text" maxlength="80" placeholder="Название трека" />
+          <input id="peTrackArtist" class="input" type="text" maxlength="80" placeholder="Исполнитель" />
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input id="peTrackAudioFile" type="file" accept="audio/*,.mp3,.aac,.m4a,.ogg,.wav,.flac,.webm" hidden />
+          <input id="peTrackCoverFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+          <button id="pePickTrackAudioBtn" class="mini-btn" type="button">{ic_upload} Выбрать аудио</button>
+          <button id="pePickTrackCoverBtn" class="mini-btn" type="button">{ic_upload} Обложка (опц.)</button>
+          <button id="peUploadTrackBtn" class="btn primary" type="button" style="padding:7px 12px;font-size:12.5px;">Добавить трек</button>
+        </div>
+        <div id="peTrackFileInfo" style="font-size:11.5px;color:var(--muted);display:none;"></div>
       </div>
 
       <div class="actions-row" style="justify-content:flex-end;margin-top:6px;">
@@ -5855,6 +6048,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         myHasMore: false,
         profileReplyToId: "",
         authorReplyToId: "",
+        myReplyToId: "",
+        commentSubmitting: false,
         movePhotoIdx: -1,
         uploadFiles: [],
         coverIndex: 0,
@@ -12356,41 +12551,249 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         }});
       }}
 
+      // ===== Компактный музыкальный плеер профиля (v105, без автозапуска со звуком) =====
+      const fpMusicState = {{
+        audio: new Audio(),
+        activeKey: "",
+        activeTrackId: "",
+        volume: 0.8,
+        uiSyncFns: new Set(),
+      }};
+      fpMusicState.audio.preload = "metadata";
+      fpMusicState.audio.volume = fpMusicState.volume;
+      function _fmtAudioTime(sec) {{
+        const s = Math.max(0, Math.floor(Number(sec) || 0));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${{m}}:${{String(r).padStart(2, "0")}}`;
+      }}
+      function _notifyMusicUIs() {{
+        fpMusicState.uiSyncFns.forEach((fn) => {{
+          try {{ fn(); }} catch (_) {{}}
+        }});
+      }}
+      ["play", "pause", "timeupdate", "loadedmetadata", "ended", "volumechange"].forEach((ev) => {{
+        fpMusicState.audio.addEventListener(ev, _notifyMusicUIs);
+      }});
+
+      function renderProfileMusicPlayer(boxEl, profileData) {{
+        if (!boxEl) return;
+        const tracks = (profileData && Array.isArray(profileData.profile_tracks)) ? profileData.profile_tracks : [];
+        const enabled = !profileData || profileData.profile_music_enabled !== false;
+        if (!enabled || !tracks.length) {{
+          boxEl.style.display = "none";
+          boxEl.innerHTML = "";
+          if (boxEl._musicSyncFn) {{
+            fpMusicState.uiSyncFns.delete(boxEl._musicSyncFn);
+            boxEl._musicSyncFn = null;
+          }}
+          return;
+        }}
+        if (boxEl._musicSyncFn) {{
+          fpMusicState.uiSyncFns.delete(boxEl._musicSyncFn);
+        }}
+        const ownerKey = String(profileData.id || "");
+        let idx = 0;
+        if (profileData.primary_track_id) {{
+          const pIdx = tracks.findIndex((t) => t.id === profileData.primary_track_id);
+          if (pIdx >= 0) idx = pIdx;
+        }}
+        if (fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId) {{
+          const curIdx = tracks.findIndex((t) => t.id === fpMusicState.activeTrackId);
+          if (curIdx >= 0) idx = curIdx;
+        }}
+
+        boxEl.style.display = "block";
+        boxEl.innerHTML = `
+          <div class="prof-music-card">
+            <div class="prof-music-top">
+              <div class="prof-music-cover" data-role="cover"></div>
+              <div class="prof-music-meta">
+                <div class="prof-music-title" data-role="title"></div>
+                <div class="prof-music-artist" data-role="artist"></div>
+              </div>
+              <div class="prof-music-nav">
+                <button type="button" class="prof-music-btn" data-role="prev" title="Предыдущий трек" aria-label="Предыдущий трек">⏮</button>
+                <button type="button" class="prof-music-btn play" data-role="play" title="Воспроизвести / пауза" aria-label="Воспроизвести">▶</button>
+                <button type="button" class="prof-music-btn" data-role="next" title="Следующий трек" aria-label="Следующий трек">⏭</button>
+              </div>
+            </div>
+            <div class="prof-music-controls">
+              <span data-role="curTime">0:00</span>
+              <input type="range" class="prof-music-seek" data-role="seek" min="0" max="100" value="0" step="0.5" aria-label="Позиция трека" />
+              <span data-role="durTime">0:00</span>
+            </div>
+            <div class="prof-music-vol-row">
+              <span>🔊</span>
+              <input type="range" class="prof-music-vol" data-role="vol" min="0" max="1" step="0.05" value="${{fpMusicState.volume}}" aria-label="Громкость" />
+              <span data-role="counter" style="margin-left:auto;"></span>
+            </div>
+          </div>
+        `;
+
+        const coverEl = boxEl.querySelector('[data-role="cover"]');
+        const titleEl = boxEl.querySelector('[data-role="title"]');
+        const artistEl = boxEl.querySelector('[data-role="artist"]');
+        const prevBtn = boxEl.querySelector('[data-role="prev"]');
+        const playBtn = boxEl.querySelector('[data-role="play"]');
+        const nextBtn = boxEl.querySelector('[data-role="next"]');
+        const curTimeEl = boxEl.querySelector('[data-role="curTime"]');
+        const durTimeEl = boxEl.querySelector('[data-role="durTime"]');
+        const seekEl = boxEl.querySelector('[data-role="seek"]');
+        const volEl = boxEl.querySelector('[data-role="vol"]');
+        const counterEl = boxEl.querySelector('[data-role="counter"]');
+
+        function currentTrack() {{ return tracks[idx] || tracks[0]; }}
+        function isThisPlaying() {{
+          const tr = currentTrack();
+          return fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId === tr.id && !fpMusicState.audio.paused;
+        }}
+        function isThisLoaded() {{
+          const tr = currentTrack();
+          return fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId === tr.id;
+        }}
+
+        function renderTrackMeta() {{
+          const tr = currentTrack();
+          titleEl.textContent = tr.title || "Без названия";
+          artistEl.textContent = tr.artist || "Исполнитель не указан";
+          if (tr.cover_url) {{
+            coverEl.innerHTML = `<img src="${{escapeHtml(tr.cover_url)}}" alt="" />`;
+          }} else {{
+            coverEl.innerHTML = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
+          }}
+          prevBtn.style.display = tracks.length > 1 ? "inline-flex" : "none";
+          nextBtn.style.display = tracks.length > 1 ? "inline-flex" : "none";
+          counterEl.textContent = tracks.length > 1 ? `Трек ${{idx + 1}} / ${{tracks.length}}` : "Музыка профиля";
+        }}
+
+        function syncUI() {{
+          const active = isThisLoaded();
+          playBtn.textContent = isThisPlaying() ? "⏸" : "▶";
+          volEl.value = String(fpMusicState.audio.volume);
+          if (active) {{
+            const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
+            const cur = Number.isFinite(fpMusicState.audio.currentTime) ? fpMusicState.audio.currentTime : 0;
+            curTimeEl.textContent = _fmtAudioTime(cur);
+            durTimeEl.textContent = _fmtAudioTime(dur);
+            seekEl.value = dur > 0 ? String((cur / dur) * 100) : "0";
+          }} else {{
+            curTimeEl.textContent = "0:00";
+            durTimeEl.textContent = "0:00";
+            seekEl.value = "0";
+          }}
+        }}
+
+        function loadAndPlayTrack(autoPlay) {{
+          const tr = currentTrack();
+          const url = tr.audio_url || "";
+          if (!url) return;
+          if (!isThisLoaded() || fpMusicState.audio.getAttribute("data-src") !== url) {{
+            fpMusicState.activeKey = ownerKey;
+            fpMusicState.activeTrackId = tr.id;
+            fpMusicState.audio.setAttribute("data-src", url);
+            fpMusicState.audio.src = url;
+          }}
+          if (autoPlay) {{
+            fpMusicState.audio.play().catch((err) => {{
+              showToast("Не удалось воспроизвести трек: " + (err.message || "ошибка аудио"));
+            }});
+          }}
+          renderTrackMeta();
+          syncUI();
+        }}
+
+        playBtn.addEventListener("click", () => {{
+          if (isThisLoaded()) {{
+            if (fpMusicState.audio.paused) {{
+              fpMusicState.audio.play().catch(() => {{}});
+            }} else {{
+              fpMusicState.audio.pause();
+            }}
+          }} else {{
+            loadAndPlayTrack(true);
+          }}
+        }});
+        prevBtn.addEventListener("click", () => {{
+          idx = (idx - 1 + tracks.length) % tracks.length;
+          const wasPlaying = isThisPlaying();
+          renderTrackMeta();
+          loadAndPlayTrack(wasPlaying);
+        }});
+        nextBtn.addEventListener("click", () => {{
+          idx = (idx + 1) % tracks.length;
+          const wasPlaying = isThisPlaying();
+          renderTrackMeta();
+          loadAndPlayTrack(wasPlaying);
+        }});
+        seekEl.addEventListener("input", () => {{
+          if (!isThisLoaded()) return;
+          const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
+          if (dur > 0) {{
+            fpMusicState.audio.currentTime = (Number(seekEl.value) / 100) * dur;
+          }}
+        }});
+        volEl.addEventListener("input", () => {{
+          const v = Math.max(0, Math.min(1, Number(volEl.value)));
+          fpMusicState.volume = v;
+          fpMusicState.audio.volume = v;
+        }});
+
+        boxEl._musicSyncFn = syncUI;
+        fpMusicState.uiSyncFns.add(syncUI);
+        renderTrackMeta();
+        syncUI();
+      }}
+
       function renderProfileCommentsList(listEl, headingEl, targetUserId, comments, isOwner, onReplyFn, onRefreshFn) {{
         const arr = Array.isArray(comments) ? comments : [];
         if (headingEl) headingEl.innerHTML = `${{iconSvg("comment")}} Комментарии профиля (${{arr.length}})`;
         listEl.innerHTML = "";
         if (!arr.length) {{
-          listEl.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">Пока нет комментариев.</div>`;
+          listEl.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">Пока нет комментариев. Станьте первым!</div>`;
           return;
         }}
         arr.forEach((c) => {{
           const row = document.createElement("div");
           row.className = "comment-item";
           const avWrap = document.createElement("div");
-          avWrap.className = "fp-av-wrap";
+          avWrap.className = "fp-av-wrap comment-author-link";
           const av = document.createElement("div");
           av.className = "avatar";
           avWrap.appendChild(av);
           applyAvatarAndFrame(avWrap, av, {{
             display_name: c.author_name,
             photo_url: c.author_photo_url,
+            avatar_media_type: c.author_avatar_media_type || "photo",
             frame_id: c.author_frame_id,
             custom_frame_url: c.author_custom_frame_url,
           }});
+          if (c.user_id) {{
+            avWrap.addEventListener("click", () => openAuthorProfile(c.user_id));
+          }}
+
+          const handleHtml = c.author_username ? `<span class="comment-handle">@${{escapeHtml(c.author_username)}}</span>` : "";
+          const editedHtml = c.edited_at ? `<span class="comment-edited-tag">(изм.)</span>` : "";
 
           const body = document.createElement("div");
           body.className = "comment-body";
           body.innerHTML = `
             <div class="comment-meta">
-              <span class="comment-author">${{escapeHtml(c.author_name)}}${{renderCustomEmojiHtml(c.author_name_emoji || "")}}</span>
+              <span class="comment-author comment-author-link">${{escapeHtml(c.author_name)}}${{renderCustomEmojiHtml(c.author_name_emoji || "")}}</span>
+              ${{handleHtml}}
               <span style="color:var(--muted);font-size:11px;">${{(c.created_at || "").slice(0, 16).replace("T", " ")}}</span>
+              ${{editedHtml}}
             </div>
             ${{c.reply_to_author ? `<div class="comment-reply-quote">Ответ для ${{escapeHtml(c.reply_to_author)}}</div>` : ""}}
             <div class="comment-text"></div>
             <div class="comment-actions"></div>
           `;
-          setRichText(body.querySelector(".comment-text"), c.text);
+          const authorLink = body.querySelector(".comment-author");
+          if (authorLink && c.user_id) {{
+            authorLink.addEventListener("click", () => openAuthorProfile(c.user_id));
+          }}
+          const textEl = body.querySelector(".comment-text");
+          setRichText(textEl, c.text);
           const actions = body.querySelector(".comment-actions");
 
           const replyBtn = document.createElement("button");
@@ -12399,6 +12802,44 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           replyBtn.textContent = "Ответить";
           replyBtn.addEventListener("click", () => onReplyFn(c));
           actions.appendChild(replyBtn);
+
+          if (state.user && c.user_id === state.user.id) {{
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.className = "link-btn";
+            editBtn.textContent = "Изменить";
+            editBtn.addEventListener("click", () => {{
+              if (body.querySelector(".comment-edit-box")) return;
+              const editBox = document.createElement("div");
+              editBox.className = "comment-edit-box";
+              editBox.innerHTML = `
+                <input type="text" class="input" maxlength="500" value="${{escapeHtml(c.text || "")}}" />
+                <div style="display:flex;gap:8px;">
+                  <button type="button" class="mini-btn" data-act="save">Сохранить</button>
+                  <button type="button" class="mini-btn" data-act="cancel">Отмена</button>
+                </div>
+              `;
+              const inp = editBox.querySelector("input");
+              editBox.querySelector('[data-act="cancel"]').addEventListener("click", () => editBox.remove());
+              editBox.querySelector('[data-act="save"]').addEventListener("click", async () => {{
+                const newTxt = inp.value.trim();
+                if (!newTxt) {{ showToast("Текст комментария не может быть пустым"); return; }}
+                try {{
+                  await apiFetch(`/api/profile/${{targetUserId}}/comments/${{encodeURIComponent(c.id)}}`, {{
+                    method: "PATCH",
+                    headers: {{ "Content-Type": "application/json" }},
+                    body: JSON.stringify({{ text: newTxt }}),
+                  }});
+                  showToast("Комментарий обновлён");
+                  state.profileCache.delete(targetUserId);
+                  onRefreshFn();
+                }} catch (err) {{ showToast(err.message); }}
+              }});
+              textEl.after(editBox);
+              inp.focus();
+            }});
+            actions.appendChild(editBtn);
+          }}
 
           if (state.user && (c.user_id === state.user.id || isOwner)) {{
             const delBtn = document.createElement("button");
@@ -12445,6 +12886,29 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         }});
       }}
 
+      function renderMyProfileComments(data) {{
+        if (!state.user || !data) return;
+        const commentsEnabled = data.profile_comments_enabled !== false;
+        const noteEl = $("myCommentsDisabledNote");
+        if (noteEl) noteEl.style.display = commentsEnabled ? "none" : "block";
+        const formEl = $("myCommentForm");
+        if (formEl) formEl.style.display = "flex";
+        renderProfileCommentsList(
+          $("myCommentsList"),
+          $("myCommentsHeading"),
+          state.user.id,
+          data.profile_comments || [],
+          true,
+          (c) => {{
+            state.myReplyToId = c.id;
+            $("myReplyText").textContent = `Ответ для ${{c.author_name}}`;
+            $("myReplyBanner").classList.add("open");
+            $("myCommentInput").focus();
+          }},
+          () => loadMyRichProfile(false, true)
+        );
+      }}
+
       async function loadMyRichProfile(append = false, forceRefresh = false) {{
         if (!state.user) {{
           $("openProfileEditorBtn").style.display = "none";
@@ -12482,20 +12946,53 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         renderTikTokGrid($("myProfileGrid"), $("myProfilePostsEmpty"), data.posts || [], append);
         $("myProfLoadMoreBtn").style.display = state.myHasMore ? "inline-flex" : "none";
         if (!append) {{
+          renderProfileMusicPlayer($("myProfileMusicBox"), data);
           renderProfileSavedGrid();
           renderProfileLikedGrid();
-          renderProfileRepostedGrid();
+          renderMyProfileComments(data);
           updateProfileLikesStats();
           renderNsfwSettingBtn();
         }}
       }}
 
-      // Вкладки своего профиля (4 иконки): Публикации / Лайки / Сохранённое / Репосты
+      $("myCancelReplyBtn").addEventListener("click", () => {{
+        state.myReplyToId = "";
+        $("myReplyBanner").classList.remove("open");
+      }});
+      $("myCommentForm").addEventListener("submit", async (e) => {{
+        e.preventDefault();
+        if (!state.user) {{ showToast("Войдите через Telegram, чтобы комментировать"); return; }}
+        if (state.commentSubmitting) return;
+        const text = $("myCommentInput").value.trim();
+        if (!text) return;
+        state.commentSubmitting = true;
+        const btn = $("myCommentSubmitBtn");
+        if (btn) btn.disabled = true;
+        try {{
+          await apiFetch(`/api/profile/${{state.user.id}}/comments`, {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ text, reply_to_id: state.myReplyToId }}),
+          }});
+          $("myCommentInput").value = "";
+          state.myReplyToId = "";
+          $("myReplyBanner").classList.remove("open");
+          state.profileCache.delete(state.user.id);
+          await loadMyRichProfile(false, true);
+        }} catch (err) {{
+          showToast(err.message);
+        }} finally {{
+          state.commentSubmitting = false;
+          if (btn) btn.disabled = false;
+        }}
+      }});
+
+      // Вкладки своего профиля (4 иконки): Публикации / Лайки / Сохранённое / Комментарии профиля
       const PROF_TABS = [
         ["myProfTabPosts", "myProfPostsPane", "posts"],
         ["myProfTabLiked", "myProfLikedPane", "liked"],
         ["myProfTabSaved", "myProfSavedPane", "saved"],
-        ["myProfTabReposted", "myProfRepostedPane", "reposted"],
+        ["myProfTabComments", "myProfCommentsPane", "comments"],
       ];
       PROF_TABS.forEach(([btnId, paneId, tabKey]) => {{
         $(btnId).addEventListener("click", () => {{
@@ -12508,7 +13005,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           }});
           if (tabKey === "saved") renderProfileSavedGrid();
           else if (tabKey === "liked") renderProfileLikedGrid();
-          else if (tabKey === "reposted") renderProfileRepostedGrid();
+          else if (tabKey === "comments") renderMyProfileComments(state.myProfileData);
         }});
       }});
       $("myProfLoadMoreBtn").addEventListener("click", () => loadMyRichProfile(true, true));
@@ -12581,9 +13078,12 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       $("authorCommentForm").addEventListener("submit", async (e) => {{
         e.preventDefault();
         if (!state.user) {{ showToast("Войдите через Telegram, чтобы комментировать"); return; }}
-        if (!state.currentAuthorId) return;
+        if (!state.currentAuthorId || state.commentSubmitting) return;
         const text = $("authorCommentInput").value.trim();
         if (!text) return;
+        state.commentSubmitting = true;
+        const subBtn = $("authorCommentForm").querySelector('button[type="submit"]');
+        if (subBtn) subBtn.disabled = true;
         try {{
           await apiFetch(`/api/profile/${{state.currentAuthorId}}/comments`, {{
             method: "POST",
@@ -12595,7 +13095,12 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           $("authorReplyBanner").classList.remove("open");
           state.profileCache.delete(state.currentAuthorId);
           await loadAuthorProfilePage(state.currentAuthorId, false, true);
-        }} catch (err) {{ showToast(err.message); }}
+        }} catch (err) {{
+          showToast(err.message);
+        }} finally {{
+          state.commentSubmitting = false;
+          if (subBtn) subBtn.disabled = false;
+        }}
       }});
 
       async function loadAuthorProfilePage(authorId, append = false, forceRefresh = false) {{
@@ -12632,6 +13137,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         renderTikTokGrid($("authorPostsGrid"), $("authorPostsEmpty"), a.posts || [], append);
         $("authorLoadMoreBtn").style.display = state.authorHasMore ? "inline-flex" : "none";
         if (!append) {{
+          renderProfileMusicPlayer($("authorProfileMusicBox"), a);
           const canComment = a.profile_comments_enabled !== false || isSelf;
           $("authorCommentForm").style.display = canComment ? "flex" : "none";
           $("authorCommentsDisabledNote").style.display = canComment ? "none" : "block";
@@ -12877,6 +13383,9 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           deco_emojis: Array.isArray(src.deco_emojis) ? [...src.deco_emojis] : [],
           links: Array.isArray(src.links) ? src.links.map((x) => ({{ ...x }})) : [],
           profile_comments_enabled: src.profile_comments_enabled !== false,
+          profile_music_enabled: src.profile_music_enabled !== false,
+          primary_track_id: src.primary_track_id || "",
+          profile_tracks: Array.isArray(src.profile_tracks) ? src.profile_tracks.map((t) => ({{ ...t }})) : [],
           reset_avatar: false, clear_banner: false, clear_banner_image: false, clear_bg: false, clear_bg_image: false,
         }});
         if (peDraft.theme_accent && !peDraft.theme_palette.accent) peDraft.theme_palette.accent = peDraft.theme_accent;
@@ -12884,6 +13393,8 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         $("peUsername").value = peDraft.custom_username;
         $("peBio").value = peDraft.bio;
         $("peCommentsEnabled").checked = peDraft.profile_comments_enabled;
+        if ($("peMusicEnabled")) $("peMusicEnabled").checked = peDraft.profile_music_enabled;
+        renderPeTracksList();
         renderPeControls();
         renderPePreview();
         $("profileEditorModal").classList.add("open");
@@ -12897,6 +13408,183 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       $("peUsername").addEventListener("input", (e) => {{ peDraft.custom_username = e.target.value.replace(/^@/, ""); renderPePreview(); }});
       $("peBio").addEventListener("input", (e) => {{ peDraft.bio = e.target.value; renderPePreview(); }});
       $("peCommentsEnabled").addEventListener("change", (e) => {{ peDraft.profile_comments_enabled = e.target.checked; }});
+      if ($("peMusicEnabled")) {{
+        $("peMusicEnabled").addEventListener("change", (e) => {{ peDraft.profile_music_enabled = e.target.checked; }});
+      }}
+
+      let pePendingAudioFile = null;
+      let pePendingCoverFile = null;
+      function _updatePeTrackFileInfo() {{
+        const info = $("peTrackFileInfo");
+        if (!info) return;
+        const parts = [];
+        if (pePendingAudioFile) parts.push(`Аудио: ${{pePendingAudioFile.name}} (${{(pePendingAudioFile.size / (1024 * 1024)).toFixed(1)}} МБ)`);
+        if (pePendingCoverFile) parts.push(`Обложка: ${{pePendingCoverFile.name}}`);
+        if (parts.length) {{
+          info.style.display = "block";
+          info.textContent = parts.join(" • ");
+        }} else {{
+          info.style.display = "none";
+          info.textContent = "";
+        }}
+      }}
+
+      function renderPeTracksList() {{
+        const box = $("peTracksList");
+        if (!box) return;
+        const tracks = Array.isArray(peDraft.profile_tracks) ? peDraft.profile_tracks : [];
+        box.innerHTML = "";
+        if (!tracks.length) {{
+          box.innerHTML = `<div style="font-size:12px;color:var(--muted);">Треков пока нет. Загрузите MP3, M4A, OGG, WAV или FLAC.</div>`;
+          return;
+        }}
+        tracks.forEach((tr, i) => {{
+          const isPrimary = (peDraft.primary_track_id && peDraft.primary_track_id === tr.id) || (!peDraft.primary_track_id && i === 0);
+          const item = document.createElement("div");
+          item.className = "pe-track-item" + (isPrimary ? " primary" : "");
+          const covHtml = tr.cover_url
+            ? `<div class="prof-music-cover" style="width:36px;height:36px;flex:0 0 36px;"><img src="${{escapeHtml(tr.cover_url)}}" alt="" /></div>`
+            : `<div class="prof-music-cover" style="width:36px;height:36px;flex:0 0 36px;">🎵</div>`;
+          item.innerHTML = `
+            ${{covHtml}}
+            <div class="pe-track-info">
+              <div class="prof-music-title" style="font-size:12.5px;">${{escapeHtml(tr.title || "Без названия")}}</div>
+              <div class="prof-music-artist">${{escapeHtml(tr.artist || "Без исполнителя")}}</div>
+            </div>
+            <div class="pe-track-actions">
+              <button type="button" class="mini-btn" data-act="primary" title="Главный трек">${{isPrimary ? "★" : "☆"}}</button>
+              <button type="button" class="mini-btn" data-act="up" title="Выше" ${{i === 0 ? "disabled" : ""}}>↑</button>
+              <button type="button" class="mini-btn" data-act="down" title="Ниже" ${{i === tracks.length - 1 ? "disabled" : ""}}>↓</button>
+              <button type="button" class="mini-btn" data-act="del" style="color:var(--danger);" title="Удалить">✕</button>
+            </div>
+          `;
+          const applyServerUser = (u) => {{
+            if (!u) return;
+            state.user = {{ ...state.user, ...u }};
+            state.myProfileData = {{ ...(state.myProfileData || {{}}), ...u }};
+            peDraft.profile_tracks = Array.isArray(u.profile_tracks) ? u.profile_tracks.map((x) => ({{ ...x }})) : [];
+            peDraft.primary_track_id = u.primary_track_id || "";
+            state.profileCache.delete(state.user.id);
+            renderPeTracksList();
+            renderProfileMusicPlayer($("myProfileMusicBox"), state.myProfileData);
+          }};
+          item.querySelector('[data-act="primary"]').addEventListener("click", async () => {{
+            try {{
+              const r = await apiFetch(`/api/profile/tracks/${{encodeURIComponent(tr.id)}}`, {{
+                method: "PATCH",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ set_primary: true }}),
+              }});
+              applyServerUser(r.user);
+              showToast("Выбран главный трек профиля");
+            }} catch (err) {{ showToast(err.message); }}
+          }});
+          item.querySelector('[data-act="up"]').addEventListener("click", async () => {{
+            try {{
+              const r = await apiFetch(`/api/profile/tracks/${{encodeURIComponent(tr.id)}}`, {{
+                method: "PATCH",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ move: "up" }}),
+              }});
+              applyServerUser(r.user);
+            }} catch (err) {{ showToast(err.message); }}
+          }});
+          item.querySelector('[data-act="down"]').addEventListener("click", async () => {{
+            try {{
+              const r = await apiFetch(`/api/profile/tracks/${{encodeURIComponent(tr.id)}}`, {{
+                method: "PATCH",
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{ move: "down" }}),
+              }});
+              applyServerUser(r.user);
+            }} catch (err) {{ showToast(err.message); }}
+          }});
+          item.querySelector('[data-act="del"]').addEventListener("click", async () => {{
+            try {{
+              const r = await apiFetch(`/api/profile/tracks/${{encodeURIComponent(tr.id)}}`, {{ method: "DELETE" }});
+              applyServerUser(r.user);
+              showToast("Трек удалён");
+            }} catch (err) {{ showToast(err.message); }}
+          }});
+          box.appendChild(item);
+        }});
+      }}
+
+      if ($("pePickTrackAudioBtn")) {{
+        $("pePickTrackAudioBtn").addEventListener("click", () => $("peTrackAudioFile").click());
+        $("peTrackAudioFile").addEventListener("change", (e) => {{
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          pePendingAudioFile = f;
+          if (!$("peTrackTitle").value.trim()) {{
+            $("peTrackTitle").value = (f.name || "").replace(/\.[^.]+$/, "").slice(0, 80);
+          }}
+          _updatePeTrackFileInfo();
+        }});
+      }}
+      if ($("pePickTrackCoverBtn")) {{
+        $("pePickTrackCoverBtn").addEventListener("click", () => $("peTrackCoverFile").click());
+        $("peTrackCoverFile").addEventListener("change", (e) => {{
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          pePendingCoverFile = f;
+          _updatePeTrackFileInfo();
+        }});
+      }}
+      if ($("peUploadTrackBtn")) {{
+        $("peUploadTrackBtn").addEventListener("click", async () => {{
+          if (!pePendingAudioFile) {{
+            showToast("Сначала выберите аудиофайл");
+            return;
+          }}
+          const btn = $("peUploadTrackBtn");
+          btn.disabled = true;
+          btn.textContent = "Загрузка…";
+          try {{
+            const audioUpId = await uploadProfileFileChunked(pePendingAudioFile, (pct) => {{
+              btn.textContent = `Загрузка ${{pct}}%`;
+            }});
+            let coverUpId = "";
+            if (pePendingCoverFile) {{
+              btn.textContent = "Обложка…";
+              coverUpId = await uploadProfileFileChunked(pePendingCoverFile, () => {{}});
+            }}
+            btn.textContent = "Сохранение…";
+            const r = await apiFetch("/api/profile/tracks", {{
+              method: "POST",
+              headers: {{ "Content-Type": "application/json" }},
+              body: JSON.stringify({{
+                upload_id: audioUpId,
+                cover_upload_id: coverUpId,
+                title: $("peTrackTitle").value.trim(),
+                artist: $("peTrackArtist").value.trim(),
+              }}),
+            }});
+            if (r && r.user) {{
+              state.user = {{ ...state.user, ...r.user }};
+              state.myProfileData = {{ ...(state.myProfileData || {{}}), ...r.user }};
+              peDraft.profile_tracks = Array.isArray(r.user.profile_tracks) ? r.user.profile_tracks.map((x) => ({{ ...x }})) : [];
+              peDraft.primary_track_id = r.user.primary_track_id || "";
+              state.profileCache.delete(state.user.id);
+              renderPeTracksList();
+              renderProfileMusicPlayer($("myProfileMusicBox"), state.myProfileData);
+            }}
+            pePendingAudioFile = null;
+            pePendingCoverFile = null;
+            $("peTrackAudioFile").value = "";
+            $("peTrackCoverFile").value = "";
+            $("peTrackTitle").value = "";
+            $("peTrackArtist").value = "";
+            _updatePeTrackFileInfo();
+            showToast("Трек добавлен в профиль!");
+          }} catch (err) {{
+            showToast(err.message || "Ошибка загрузки трека");
+          }} finally {{
+            btn.disabled = false;
+            btn.textContent = "Добавить трек";
+          }}
+        }});
+      }}
 
       // Палитра: color picker, HEX, сохранить/загрузить/сбросить
       $("pePalPicker").addEventListener("input", (e) => {{ setPaletteColor(activePalTarget, e.target.value); }});
@@ -13410,6 +14098,8 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
               deco_emojis: peDraft.deco_emojis,
               links: peDraft.links,
               profile_comments_enabled: peDraft.profile_comments_enabled,
+              profile_music_enabled: peDraft.profile_music_enabled,
+              primary_track_id: peDraft.primary_track_id,
             }}),
           }});
           if (res && res.user) {{

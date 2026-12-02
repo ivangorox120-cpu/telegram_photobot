@@ -116,6 +116,9 @@ class UserProfile:
     links: list[dict[str, str]] = field(default_factory=list)
     profile_comments_enabled: bool = True
     profile_comments: list[dict[str, Any]] = field(default_factory=list)
+    profile_music_enabled: bool = True
+    primary_track_id: str = ""
+    profile_tracks: list[dict[str, Any]] = field(default_factory=list)
     birth_year: int = 0
     content_onboarding_done: bool = False
     allow_nsfw: bool = False
@@ -193,6 +196,23 @@ class UserProfile:
             "bio": self.bio,
             "links": list(self.links[:8]),
             "profile_comments_enabled": bool(self.profile_comments_enabled),
+            "profile_music_enabled": bool(self.profile_music_enabled),
+            "primary_track_id": self.primary_track_id,
+            "profile_tracks": [
+                {
+                    "id": str(tr.get("id", "")),
+                    "title": str(tr.get("title", "") or "Без названия"),
+                    "artist": str(tr.get("artist", "") or ""),
+                    "mime_type": str(tr.get("mime_type", "audio/mpeg") or "audio/mpeg"),
+                    "file_size": int(tr.get("file_size", 0) or 0),
+                    "audio_url": f"/media/profile/{self.id}/track/{tr.get('id', '')}",
+                    "cover_url": (f"/media/profile/{self.id}/track_cover/{tr.get('id', '')}" if tr.get("cover_file_id") else ""),
+                    "is_primary": bool(tr.get("id") and tr.get("id") == self.primary_track_id),
+                    "created_at": str(tr.get("created_at", "")),
+                }
+                for tr in (self.profile_tracks or [])
+                if isinstance(tr, dict) and tr.get("id") and tr.get("file_id")
+            ],
             "notifications_enabled": bool(self.notifications_enabled),
             "birth_year": int(self.birth_year or 0),
             "content_onboarding_done": bool(self.content_onboarding_done),
@@ -266,6 +286,9 @@ class UserProfile:
             links=clean_links,
             profile_comments_enabled=bool(data.get("profile_comments_enabled", True)),
             profile_comments=[c for c in raw_pcomments if isinstance(c, dict)],
+            profile_music_enabled=bool(data.get("profile_music_enabled", True)),
+            primary_track_id=str(data.get("primary_track_id", "") or ""),
+            profile_tracks=[t for t in (data.get("profile_tracks") or []) if isinstance(t, dict) and t.get("id")],
             birth_year=int(data.get("birth_year", 0) or 0),
             # Существующие профили из базы без поля content_onboarding_done считаются уже зарегистрированными
             content_onboarding_done=bool(data.get("content_onboarding_done", True)),
@@ -1329,6 +1352,12 @@ class TelegramChannelStorage:
 
             if "profile_comments_enabled" in updates:
                 prof.profile_comments_enabled = bool(updates.get("profile_comments_enabled"))
+            if "profile_music_enabled" in updates:
+                prof.profile_music_enabled = bool(updates.get("profile_music_enabled"))
+            if "primary_track_id" in updates:
+                ptid = str(updates.get("primary_track_id") or "").strip()
+                if not ptid or any(str(t.get("id", "")) == ptid for t in prof.profile_tracks):
+                    prof.primary_track_id = ptid
 
             await self._persist_index_unlocked(bot)
             return prof
@@ -1475,7 +1504,10 @@ class TelegramChannelStorage:
             "id": str(raw.get("id", "")),
             "user_id": uid,
             "author_name": p.effective_display_name() if p else str(raw.get("author_name", "Пользователь")),
+            "author_username": p.effective_username() if p else str(raw.get("author_username", "")),
             "author_photo_url": p.effective_avatar_url() if p else str(raw.get("author_photo_url", "")),
+            "author_avatar_media_type": ("video" if (p and p.avatar_file_id and str(p.avatar_mime_type or "").lower().startswith("video/")) else "photo"),
+            "edited_at": str(raw.get("edited_at", "")),
             "author_frame_id": p.frame_id if p else "",
             "author_custom_frame_url": p.effective_custom_frame_url() if p else "",
             "author_name_emoji": p.name_emoji if p else "",
@@ -1546,6 +1578,241 @@ class TelegramChannelStorage:
                 )
             await self._persist_index_unlocked(bot)
             return self._hydrate_profile_comment(rec, viewer_id=real_author.id)
+
+    async def edit_profile_comment(
+        self, bot: Bot, target_user_id: int, comment_id: str, requester_id: int, new_text: str
+    ) -> dict[str, Any]:
+        """Позволяет автору редактировать собственный комментарий в профиле."""
+        clean_text = (new_text or "").strip()
+        if not clean_text:
+            raise ValidationError("Комментарий не может быть пустым.")
+        if len(clean_text) > 500:
+            raise ValidationError("Комментарий слишком длинный (максимум 500 символов).")
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            target = self._profiles.get(str(target_user_id))
+            if target is None:
+                raise StorageError("Профиль не найден.")
+            for c in target.profile_comments:
+                if c.get("id") == comment_id:
+                    if int(c.get("user_id", 0) or 0) != requester_id:
+                        raise PermissionDeniedError("Можно редактировать только собственные комментарии.")
+                    c["text"] = clean_text
+                    c["edited_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    hydrated = self._hydrate_profile_comment(c, requester_id)
+                    snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+                    break
+            else:
+                raise StorageError("Комментарий не найден.")
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        return hydrated
+
+    async def add_profile_track(
+        self,
+        bot: Bot,
+        user_id: int,
+        filename: str,
+        data: bytes | Path,
+        mime_type: str,
+        *,
+        title: str = "",
+        artist: str = "",
+        cover_tuple: tuple[str, bytes, str] | None = None,
+    ) -> UserProfile:
+        """Загружает музыкальный трек (MP3, AAC, M4A, OGG, WAV, FLAC, WebM) в профиль без искусственного лимита размера."""
+        is_path = isinstance(data, Path)
+        total_size = data.stat().st_size if (is_path and data.exists()) else (0 if is_path else len(data))
+        if total_size <= 0:
+            raise ValidationError("Передан пустой аудиофайл.")
+        safe_mime = (mime_type or "").strip().lower()
+        ext_l = Path(filename or "").suffix.lower()
+        if not safe_mime or safe_mime == "application/octet-stream":
+            safe_mime = {
+                ".mp3": "audio/mpeg",
+                ".m4a": "audio/mp4",
+                ".aac": "audio/aac",
+                ".ogg": "audio/ogg",
+                ".wav": "audio/wav",
+                ".flac": "audio/flac",
+                ".webm": "audio/webm",
+                ".opus": "audio/ogg",
+            }.get(ext_l, "audio/mpeg")
+        if not safe_mime.startswith("audio/"):
+            raise ValidationError("Поддерживаются аудиофайлы (MP3, AAC, M4A, OGG, WAV, FLAC).")
+
+        await self.ensure_loaded(bot)
+        msg_ids, stored_audio = await self._store_single_or_chunked_file(
+            bot, 0, filename or "track.mp3", data, safe_mime, caption=None
+        )
+        if not stored_audio.file_id:
+            raise StorageError("Не удалось сохранить аудиофайл в хранилище.")
+
+        cov_fid = ""
+        cov_mime = "image/jpeg"
+        cov_mid = 0
+        if cover_tuple is not None:
+            c_fn, c_bytes, c_mime = cover_tuple
+            if c_bytes and (c_mime or "image/jpeg").lower().startswith("image/"):
+                sent_c = await self._send_doc_with_retry(bot, c_bytes, c_fn or "track_cover.jpg", None)
+                cfid, _ = _extract_sent_file_ids(sent_c)
+                if cfid:
+                    cov_fid = cfid
+                    cov_mime = (c_mime or "image/jpeg").lower()
+                    cov_mid = int(sent_c.message_id)
+
+        clean_title = (title or "").strip()[:80] or Path(filename or "Трек").stem[:80] or "Трек"
+        clean_artist = (artist or "").strip()[:60]
+        track_id = f"tr_{secrets.token_hex(6)}"
+        track_entry = {
+            "id": track_id,
+            "title": clean_title,
+            "artist": clean_artist,
+            "file_id": stored_audio.file_id,
+            "mime_type": safe_mime,
+            "chunk_file_ids": list(stored_audio.chunk_file_ids or []),
+            "file_size": int(stored_audio.file_size or total_size),
+            "msg_ids": [int(m) for m in msg_ids],
+            "cover_file_id": cov_fid,
+            "cover_mime_type": cov_mime,
+            "cover_msg_id": cov_mid,
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                prof = UserProfile(id=user_id, display_name="Пользователь")
+                self._profiles[str(user_id)] = prof
+            prof.profile_tracks.append(track_entry)
+            if not prof.primary_track_id:
+                prof.primary_track_id = track_id
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=15.0)
+        return prof
+
+    async def update_profile_track(
+        self,
+        bot: Bot,
+        user_id: int,
+        track_id: str,
+        *,
+        title: str | None = None,
+        artist: str | None = None,
+        set_primary: bool = False,
+        move_dir: str | None = None,
+        cover_tuple: tuple[str, bytes, str] | None = None,
+    ) -> UserProfile:
+        """Обновляет название, исполнителя, обложку, порядок или выбор основного трека в профиле."""
+        await self.ensure_loaded(bot)
+        new_cov_fid = ""
+        new_cov_mime = "image/jpeg"
+        new_cov_mid = 0
+        if cover_tuple is not None:
+            c_fn, c_bytes, c_mime = cover_tuple
+            if c_bytes and (c_mime or "image/jpeg").lower().startswith("image/"):
+                sent_c = await self._send_doc_with_retry(bot, c_bytes, c_fn or "track_cover.jpg", None)
+                cfid, _ = _extract_sent_file_ids(sent_c)
+                if cfid:
+                    new_cov_fid = cfid
+                    new_cov_mime = (c_mime or "image/jpeg").lower()
+                    new_cov_mid = int(sent_c.message_id)
+
+        old_cov_mid = 0
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                raise StorageError("Профиль не найден.")
+            idx = next((i for i, t in enumerate(prof.profile_tracks) if str(t.get("id", "")) == track_id), -1)
+            if idx < 0:
+                raise StorageError("Трек не найден.")
+            tr = prof.profile_tracks[idx]
+            if title is not None:
+                tr["title"] = str(title).strip()[:80] or tr.get("title", "Трек")
+            if artist is not None:
+                tr["artist"] = str(artist).strip()[:60]
+            if set_primary:
+                prof.primary_track_id = track_id
+            if new_cov_fid:
+                old_cov_mid = int(tr.get("cover_msg_id", 0) or 0)
+                tr["cover_file_id"] = new_cov_fid
+                tr["cover_mime_type"] = new_cov_mime
+                tr["cover_msg_id"] = new_cov_mid
+            if move_dir == "up" and idx > 0:
+                prof.profile_tracks[idx - 1], prof.profile_tracks[idx] = prof.profile_tracks[idx], prof.profile_tracks[idx - 1]
+            elif move_dir == "down" and idx < len(prof.profile_tracks) - 1:
+                prof.profile_tracks[idx + 1], prof.profile_tracks[idx] = prof.profile_tracks[idx], prof.profile_tracks[idx + 1]
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        if old_cov_mid:
+            try:
+                await bot.delete_message(chat_id=self.channel_id, message_id=old_cov_mid)
+            except Exception:
+                pass
+        return prof
+
+    async def delete_profile_track(self, bot: Bot, user_id: int, track_id: str) -> UserProfile:
+        """Удаляет трек из профиля и очищает его файлы в канале-хранилище."""
+        await self.ensure_loaded(bot)
+        mids_to_delete: list[int] = []
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                raise StorageError("Профиль не найден.")
+            idx = next((i for i, t in enumerate(prof.profile_tracks) if str(t.get("id", "")) == track_id), -1)
+            if idx < 0:
+                raise StorageError("Трек не найден.")
+            removed = prof.profile_tracks.pop(idx)
+            mids_to_delete.extend(int(m) for m in (removed.get("msg_ids") or []) if m)
+            if removed.get("cover_msg_id"):
+                mids_to_delete.append(int(removed["cover_msg_id"]))
+            if prof.primary_track_id == track_id:
+                prof.primary_track_id = str(prof.profile_tracks[0]["id"]) if prof.profile_tracks else ""
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        if mids_to_delete:
+            try:
+                if len(mids_to_delete) == 1:
+                    await bot.delete_message(chat_id=self.channel_id, message_id=mids_to_delete[0])
+                else:
+                    await bot.delete_messages(chat_id=self.channel_id, message_ids=mids_to_delete)
+            except Exception:
+                pass
+        return prof
+
+    async def get_profile_track_media_item(
+        self, bot: Bot, user_id: int, track_id: str, *, is_cover: bool = False
+    ) -> MediaItem | None:
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                return None
+            tr = next((t for t in (prof.profile_tracks or []) if str(t.get("id", "")) == track_id), None)
+            if tr is None:
+                return None
+            if is_cover:
+                cfid = str(tr.get("cover_file_id", "") or "")
+                if not cfid:
+                    return None
+                return MediaItem(
+                    file_id=cfid,
+                    file_unique_id=cfid,
+                    mime_type=str(tr.get("cover_mime_type", "image/jpeg") or "image/jpeg"),
+                )
+            fid = str(tr.get("file_id", "") or "")
+            if not fid:
+                return None
+            return MediaItem(
+                file_id=fid,
+                file_unique_id=fid,
+                mime_type=str(tr.get("mime_type", "audio/mpeg") or "audio/mpeg"),
+                media_type="audio",
+                file_size=int(tr.get("file_size", 0) or 0),
+                chunk_file_ids=[str(x) for x in (tr.get("chunk_file_ids") or []) if x],
+                chunk_size=self.TELEGRAM_CHUNK_BYTES,
+            )
 
     async def delete_profile_comment(
         self, bot: Bot, target_user_id: int, comment_id: str, requester_id: int

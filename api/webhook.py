@@ -830,6 +830,11 @@ class _AsyncRuntime:
 
         return self.run(_get(), timeout=20.0)
 
+    def fetch_profile_track_media_item(self, user_id: int, track_id: str, *, is_cover: bool = False) -> Any | None:
+        _, _, bot, dp = self.ensure_started()
+        storage: TelegramChannelStorage = dp["storage"]
+        return self.run(storage.get_profile_track_media_item(bot, user_id, track_id, is_cover=is_cover), timeout=15.0)
+
     def fetch_profile_media_item(self, user_id: int, slot: str) -> Any | None:
         _, _, bot, dp = self.ensure_started()
         storage: TelegramChannelStorage = dp["storage"]
@@ -1551,6 +1556,90 @@ class handler(BaseHTTPRequestHandler):
 
                 if raw_path.startswith("/media/profile/"):
                     p_parts = raw_path.removeprefix("/media/profile/").strip("/").split("/")
+                    if len(p_parts) == 3 and p_parts[0].isdigit() and p_parts[1] in {"track", "track_cover"}:
+                        t_uid = int(p_parts[0])
+                        t_is_cov = p_parts[1] == "track_cover"
+                        t_id = p_parts[2]
+                        t_item = _RUNTIME.fetch_profile_track_media_item(t_uid, t_id, is_cover=t_is_cov)
+                        if t_item is None:
+                            self._send_json(404, {"ok": False, "error": "profile_track_not_found"})
+                            return
+                        t_mime = t_item.mime_type or ("image/jpeg" if t_is_cov else "audio/mpeg")
+                        if not t_is_cov and t_item.chunk_file_ids and t_item.file_size > 0:
+                            total_t = int(t_item.file_size)
+                            range_hdr = self.headers.get("Range", "").strip()
+                            if range_hdr.startswith("bytes="):
+                                spec = range_hdr.removeprefix("bytes=").split(",")[0].strip()
+                                s_p, e_p = spec.split("-", 1)
+                                start_b = int(s_p) if s_p else 0
+                                max_sl = 2 * 1024 * 1024
+                                req_e = int(e_p) if e_p else min(total_t - 1, start_b + max_sl - 1)
+                                start_b = max(0, min(start_b, total_t - 1))
+                                end_b = max(start_b, min(req_e, total_t - 1, start_b + max_sl - 1))
+                                sl = _RUNTIME.read_chunked_media_range(t_item, start_b, end_b)
+                                act_e = start_b + len(sl) - 1
+                                self.send_response(206)
+                                self.send_header("Content-Type", t_mime)
+                                self.send_header("Accept-Ranges", "bytes")
+                                self.send_header("Content-Range", f"bytes {start_b}-{act_e}/{total_t}")
+                                self.send_header("Content-Length", str(len(sl)))
+                                self.send_header("Access-Control-Allow-Origin", "*")
+                                self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                                self.send_header("Cache-Control", "public, max-age=86400")
+                                self.end_headers()
+                                self.wfile.write(sl)
+                                return
+                            self.send_response(200)
+                            self.send_header("Content-Type", t_mime)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Length", str(total_t))
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Cache-Control", "public, max-age=86400")
+                            self.end_headers()
+                            for cfid in t_item.chunk_file_ids:
+                                cb = _RUNTIME.fetch_telegram_chunk_bytes(cfid)
+                                if not cb:
+                                    break
+                                self.wfile.write(cb)
+                            return
+                        raw_t = _RUNTIME.fetch_telegram_chunk_bytes(t_item.file_id)
+                        if raw_t is None:
+                            self._send_json(404, {"ok": False, "error": "profile_track_not_found"})
+                            return
+                        total_t = len(raw_t)
+                        range_hdr = self.headers.get("Range", "").strip()
+                        if range_hdr.startswith("bytes=") and total_t > 0:
+                            try:
+                                spec = range_hdr.removeprefix("bytes=").split(",")[0].strip()
+                                s_p, e_p = spec.split("-", 1)
+                                start_b = int(s_p) if s_p else 0
+                                end_b = int(e_p) if e_p else total_t - 1
+                                start_b = max(0, min(start_b, total_t - 1))
+                                end_b = max(start_b, min(end_b, total_t - 1))
+                                sl = raw_t[start_b : end_b + 1]
+                                self.send_response(206)
+                                self.send_header("Content-Type", t_mime)
+                                self.send_header("Accept-Ranges", "bytes")
+                                self.send_header("Content-Range", f"bytes {start_b}-{end_b}/{total_t}")
+                                self.send_header("Content-Length", str(len(sl)))
+                                self.send_header("Access-Control-Allow-Origin", "*")
+                                self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                                self.send_header("Cache-Control", "public, max-age=86400")
+                                self.end_headers()
+                                self.wfile.write(sl)
+                                return
+                            except Exception:
+                                pass
+                        self.send_response(200)
+                        self.send_header("Content-Type", t_mime)
+                        self.send_header("Accept-Ranges", "bytes")
+                        self.send_header("Content-Length", str(total_t))
+                        self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        self.wfile.write(raw_t)
+                        return
                     if len(p_parts) != 2 or not p_parts[0].isdigit():
                         self._send_json(400, {"ok": False, "error": "bad_profile_media_path"})
                         return
@@ -2099,6 +2188,66 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(200, {"ok": True, "user": updated_prof.to_public_dict()})
                 return
 
+            if path == "/api/profile/tracks":
+                content_type = self.headers.get("Content-Type", "")
+                if "application/json" in content_type.lower():
+                    body_tr = self._read_json_body()
+                    up_id = str(body_tr.get("upload_id", "")).strip()
+                    if not up_id:
+                        raise ValidationError("Не указан аудиофайл.")
+                    sess = _RUNTIME.get_ready_upload_session(user.id, up_id)
+                    cov_tuple = None
+                    cov_up_id = str(body_tr.get("cover_upload_id", "")).strip()
+                    if cov_up_id:
+                        try:
+                            cs = _RUNTIME.get_ready_upload_session(user.id, cov_up_id)
+                            cov_tuple = (cs["filename"], cs["path"].read_bytes(), cs["mime_type"])
+                        except Exception:
+                            cov_tuple = None
+                    try:
+                        saved_p = _RUNTIME.run(
+                            storage.add_profile_track(
+                                bot,
+                                user.id,
+                                sess["filename"],
+                                sess["path"],
+                                sess["mime_type"],
+                                title=str(body_tr.get("title", "") or ""),
+                                artist=str(body_tr.get("artist", "") or ""),
+                                cover_tuple=cov_tuple,
+                            ),
+                            timeout=300.0,
+                        )
+                    finally:
+                        _RUNTIME.drop_upload_session(up_id)
+                        if cov_up_id:
+                            _RUNTIME.drop_upload_session(cov_up_id)
+                    self._send_json(201, {"ok": True, "user": saved_p.to_public_dict()})
+                    return
+
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0:
+                    raise ValidationError("Аудиофайл не передан.")
+                raw_body = self.rfile.read(length)
+                fields, files = _parse_multipart(content_type, raw_body)
+                audio_f = next((f for f in files if f[0] == "audio"), files[0] if files else None)
+                cover_f = next((f for f in files if f[0] == "cover"), None)
+                if not audio_f:
+                    raise ValidationError("Аудиофайл не передан.")
+                _, afn, adata, amime = audio_f
+                cov_t = (cover_f[1], cover_f[2], cover_f[3]) if cover_f else None
+                saved_p = _RUNTIME.run(
+                    storage.add_profile_track(
+                        bot, user.id, afn, adata, amime,
+                        title=fields.get("title", ""),
+                        artist=fields.get("artist", ""),
+                        cover_tuple=cov_t,
+                    ),
+                    timeout=180.0,
+                )
+                self._send_json(201, {"ok": True, "user": saved_p.to_public_dict()})
+                return
+
             if path == "/api/profile/media":
                 content_type = self.headers.get("Content-Type", "")
                 if "application/json" in content_type.lower():
@@ -2183,6 +2332,12 @@ class handler(BaseHTTPRequestHandler):
                         reply_to_id=str(body.get("reply_to_id", "")),
                     )
                 )
+                if int(tid_s) != user.id:
+                    _RUNTIME.notify_telegram_async(
+                        int(tid_s),
+                        f"{profile.display_name} оставил(а) комментарий в вашем профиле: {str(body.get('text', ''))[:70]}",
+                        "",
+                    )
                 self._send_json(201, {"ok": True, "comment": created_c})
                 return
 
@@ -2630,6 +2785,35 @@ class handler(BaseHTTPRequestHandler):
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
 
+            if path.startswith("/api/profile/tracks/"):
+                tid_tr = path.removeprefix("/api/profile/tracks/").strip("/")
+                body_tr = self._read_json_body()
+                saved_p = _RUNTIME.run(
+                    storage.update_profile_track(
+                        bot,
+                        user.id,
+                        tid_tr,
+                        title=body_tr.get("title") if "title" in body_tr else None,
+                        artist=body_tr.get("artist") if "artist" in body_tr else None,
+                        set_primary=bool(body_tr.get("set_primary")),
+                        move_dir=str(body_tr.get("move") or "") or None,
+                    )
+                )
+                self._send_json(200, {"ok": True, "user": saved_p.to_public_dict()})
+                return
+
+            if path.startswith("/api/profile/") and "/comments/" in path:
+                rest = path.removeprefix("/api/profile/")
+                tid_s, cid = rest.split("/comments/", 1)
+                if not tid_s.strip("/").isdigit():
+                    raise ValidationError("Некорректный ID профиля.")
+                body_c = self._read_json_body()
+                edited_c = _RUNTIME.run(
+                    storage.edit_profile_comment(bot, int(tid_s.strip("/")), cid.strip("/"), user.id, str(body_c.get("text", "")))
+                )
+                self._send_json(200, {"ok": True, "comment": edited_c})
+                return
+
             if path == "/api/profile":
                 body = self._read_json_body()
                 saved_p = _RUNTIME.run(storage.update_user_profile(bot, user.id, body))
@@ -2681,6 +2865,12 @@ class handler(BaseHTTPRequestHandler):
             assert user is not None
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
+
+            if path.startswith("/api/profile/tracks/"):
+                tid_tr = path.removeprefix("/api/profile/tracks/").strip("/")
+                saved_p = _RUNTIME.run(storage.delete_profile_track(bot, user.id, tid_tr))
+                self._send_json(200, {"ok": True, "user": saved_p.to_public_dict()})
+                return
 
             if path.startswith("/api/profile/") and "/comments/" in path:
                 rest = path.removeprefix("/api/profile/")
