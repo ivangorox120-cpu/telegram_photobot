@@ -2183,23 +2183,39 @@ class TelegramChannelStorage:
                     self._profiles[aq_clean] = target_prof
             else:
                 aq_low = aq_clean.lower()
+                def _names_of(p: UserProfile) -> list[str]:
+                    return [
+                        x.strip().lower()
+                        for x in (
+                            p.effective_display_name(),
+                            p.custom_display_name,
+                            p.display_name,
+                            p.effective_username().lstrip("@"),
+                            p.custom_username.lstrip("@"),
+                            p.username.lstrip("@"),
+                        )
+                        if x and x.strip()
+                    ]
+
                 for prof in self._profiles.values():
-                    if (prof.username or "").lstrip("@").lower() == aq_low or (prof.custom_username or "").lstrip("@").lower() == aq_low:
+                    if aq_low in _names_of(prof):
                         target_prof = prof
                         break
                 if target_prof is None:
                     for prof in self._profiles.values():
-                        if (prof.display_name or "").strip().lower() == aq_low:
+                        if any(aq_low in nm for nm in _names_of(prof)):
                             target_prof = prof
                             break
                 if target_prof is None:
-                    for prof in self._profiles.values():
-                        if aq_low in (prof.display_name or "").strip().lower():
-                            target_prof = prof
-                            break
-                if target_prof is None:
+                    known = [
+                        f"{p.effective_display_name()} (ID: {p.id})"
+                        for p in self._profiles.values()
+                        if not bool(p.is_test_account)
+                    ][:15]
+                    known_str = (", ".join(known)) if known else "база профилей пуста"
                     raise StorageError(
-                        f"Пользователь «{aq}» не найден в базе. Попросите его один раз открыть Mini App или укажите его Telegram ID."
+                        f"Пользователь «{aq}» не найден в базе. Сейчас в базе: {known_str}. "
+                        "Укажите имя из списка или числовой Telegram ID."
                     )
 
             old_uid = str(rec.owner_id)
@@ -2207,7 +2223,7 @@ class TelegramChannelStorage:
             if old_uid in self._users:
                 self._users[old_uid] = [x for x in self._users[old_uid] if x.code != rec.code]
             rec.owner_id = int(target_prof.id)
-            rec.author_name = target_prof.display_name or target_prof.effective_username() or "Автор"
+            rec.author_name = target_prof.effective_display_name() or target_prof.effective_username() or "Автор"
             new_list = self._users.setdefault(new_uid, [])
             if not any(x.code == rec.code for x in new_list):
                 new_list.insert(0, rec)
