@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import re
+import unicodedata
 import secrets
 from urllib.parse import urlparse
 import time
@@ -66,6 +67,11 @@ class PermissionDeniedError(StorageError):
 
 class ValidationError(StorageError):
     """Некорректный пользовательский ввод или антиспам."""
+
+
+def _norm_search_text(text: str) -> str:
+    """Нормализует текст для поиска (NFKC переводит декоративные Unicode-шрифты вроде 𝙵𝚛𝚊𝚗𝚔 𝟸.𝟶 в Frank 2.0)."""
+    return unicodedata.normalize("NFKC", str(text or "")).strip().lower()
 
 
 @dataclass(slots=True)
@@ -2225,10 +2231,10 @@ class TelegramChannelStorage:
                     target_prof = UserProfile(id=int(aq_clean), display_name=f"Пользователь {aq_clean}")
                     self._profiles[aq_clean] = target_prof
             else:
-                aq_low = aq_clean.lower()
+                aq_low = _norm_search_text(aq_clean)
                 def _names_of(p: UserProfile) -> list[str]:
                     return [
-                        x.strip().lower()
+                        _norm_search_text(x)
                         for x in (
                             p.effective_display_name(),
                             p.custom_display_name,
@@ -2291,7 +2297,7 @@ class TelegramChannelStorage:
     async def search_profiles_by_query(self, bot: Bot, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         """Ищет профили по кастомному имени, имени Telegram, @username или числовому ID."""
         await self.ensure_loaded(bot)
-        q = (query or "").strip().lstrip("@").lower()
+        q = _norm_search_text((query or "").strip().lstrip("@"))
         q_compact = re.sub(r"\s+", "", q)
         out: list[dict[str, Any]] = []
         async with self._lock:
@@ -2308,7 +2314,7 @@ class TelegramChannelStorage:
                     str(p.id),
                 ]
                 matched = not q or any(
-                    f and (q in f.lower() or (q_compact and q_compact in re.sub(r"\s+", "", f.lower())))
+                    f and (q in _norm_search_text(f) or (q_compact and q_compact in re.sub(r"\s+", "", _norm_search_text(f))))
                     for f in fields
                 )
                 if matched:
@@ -3025,7 +3031,7 @@ class TelegramChannelStorage:
         safe_limit = max(1, min(int(limit), 60))
         norm_tag = normalize_tag(tag) if tag else ""
         norm_game = normalize_game(game) if game else ""
-        q = (query or "").strip().lower()
+        q = _norm_search_text(query)
 
         async with self._lock:
             records = self._eligible_public_records_unlocked(viewer_id)
@@ -3052,7 +3058,7 @@ class TelegramChannelStorage:
                         ap.custom_username.lstrip("@"),
                         ap.username.lstrip("@"),
                     ):
-                        if fld and q_clean in fld.lower():
+                        if fld and q_clean in _norm_search_text(fld):
                             return True
                     return False
 
