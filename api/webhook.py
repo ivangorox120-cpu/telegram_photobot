@@ -270,7 +270,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "description": rec.description,
         "game": rec.game,
         "hashtags": list(rec.hashtags),
-        "author_name": rec.author_name or "Автор",
+        "author_name": (_p_det.effective_display_name() if (_p_det := _safe_cached_profile(rec.owner_id)) else (rec.author_name or "Автор")),
         "count": len(rec.items),
         "cover_index": rec.cover_index,
         "allow_download": rec.allow_download,

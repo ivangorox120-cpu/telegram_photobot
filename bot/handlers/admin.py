@@ -58,7 +58,8 @@ def _admin_menu_kb(reports_count: int, blocked_count: int, sim_running: bool) ->
                 InlineKeyboardButton(text=f"🚫 Бан-лист ({blocked_count})", callback_data="adm:blocked"),
             ],
             [
-                InlineKeyboardButton(text="🛠 Восстановить посты из канала", callback_data="adm:recover"),
+                InlineKeyboardButton(text="🛠 Восстановить посты", callback_data="adm:recover"),
+                InlineKeyboardButton(text="🩺 Аудит БД", callback_data="adm:audit"),
             ],
             [
                 InlineKeyboardButton(text="💾 Бэкап БД", callback_data="adm:backup"),
@@ -384,7 +385,7 @@ async def cmd_restore_index(
     try:
         buf = io.BytesIO()
         await bot.download(doc, destination=buf)
-        counts = await storage.restore_index_bytes(bot, buf.getvalue())
+        counts = await storage.merge_index_bytes(bot, buf.getvalue(), save_rollback_backup=True)
         await message.answer(
             f"✅ База восстановлена: профилей <b>{counts['profiles']}</b>, публикаций <b>{counts['publications']}</b>.",
             parse_mode="HTML",
@@ -619,6 +620,29 @@ async def cb_admin(
             await _safe_edit(callback, text, kb)
         except Exception as exc:
             await callback.answer(f"Ошибка перезагрузки: {str(exc)[:100]}", show_alert=True)
+        return
+
+    if cmd == "audit":
+        a = await storage.audit_database(bot)
+        txt = (
+            "🩺 <b>Аудит базы данных FrankPhoto</b>\n\n"
+            f"• Профилей (реальных): <b>{a['total_profiles']}</b> (тест: {a['test_profiles']})\n"
+            f"• ID ≤ 9 цифр: <b>{a['ids_9_or_less']}</b> · ID ≥ 10 цифр: <b>{a['ids_10_or_more']}</b>\n"
+            f"• Публикаций всего: <b>{a['total_publications']}</b> (авторов: <b>{a['distinct_authors']}</b>)\n"
+            f"• Валидных ссылок: <b>{a['valid_links']} / {a['total_publications']}</b>\n"
+            f"• Постов без профиля автора: <b>{a['missing_author_profile']}</b>\n"
+            f"• Постов без медиафайлов: <b>{a['missing_media']}</b>\n"
+            f"• Дубликатов по файлам: <b>{a['duplicate_publications']}</b>\n"
+            f"• Скрытых / недоступных всем: <b>{a['restricted_visibility']}</b>"
+        )
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🔄 Обновить аудит", callback_data="adm:audit")],
+                [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+            ]
+        )
+        await _safe_edit(callback, txt, kb)
+        await callback.answer()
         return
 
     if cmd == "recover_stop":

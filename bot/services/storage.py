@@ -2484,8 +2484,8 @@ class TelegramChannelStorage:
             raise ValidationError("Выберите другой альбом для перемещения.")
         await self.ensure_loaded(bot)
         async with self._lock:
-            src = self._by_code.get(source_code)
-            dst = self._by_code.get(target_code)
+            src = self._resolve_record_unlocked(source_code)
+            dst = self._resolve_record_unlocked(target_code)
             if src is None or dst is None:
                 raise StorageError("Альбом не найден.")
             if src.owner_id != user_id or dst.owner_id != user_id:
@@ -2977,7 +2977,7 @@ class TelegramChannelStorage:
 
     async def get_similar_publications(self, bot: Bot, code: str, *, viewer_id: int | None = None, limit: int = 8) -> list[PublicationRecord]:
         await self.ensure_loaded(bot)
-        src = self._by_code.get(code)
+        src = self._resolve_record_unlocked(code)
         if src is None:
             return []
         candidates = self._eligible_public_records_unlocked(viewer_id)
@@ -3074,7 +3074,7 @@ class TelegramChannelStorage:
     ) -> None:
         await self.ensure_loaded(bot)
         async with self._lock:
-            rec = self._by_code.get(album_code) if album_code else None
+            rec = self._resolve_record_unlocked(album_code) if album_code else None
             tags = list(rec.hashtags) if rec else ([tag] if tag else [])
             game = rec.game if rec else ""
             target_author = rec.owner_id if rec else author_id
@@ -3491,6 +3491,233 @@ class TelegramChannelStorage:
         return counts
 
 
+    async def merge_index_bytes(self, bot: Bot, raw_bytes: bytes, *, save_rollback_backup: bool = True) -> dict[str, int]:
+        """Безопасное неразрушающее слияние резервной копии с текущей базой:
+        - Сохраняет точку отката текущей базы в канал.
+        - Не удаляет существующих пользователей (любой длины Telegram ID) и публикации.
+        - Восстанавливает отсутствующие профили, публикации, связи, лайки, комменты и просмотры без дубликатов.
+        """
+        if not raw_bytes:
+            raise StorageError("Файл резервной копии пуст")
+        try:
+            payload = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise StorageError("Некорректный JSON в файле резервной копии") from exc
+        if not isinstance(payload, dict) or ("users" not in payload and "profiles" not in payload):
+            raise StorageError("Файл не похож на резервную копию индекса FrankPhoto")
+
+        await self.ensure_loaded(bot)
+        rollback_bytes: bytes | None = None
+        added_profiles = updated_profiles = added_pubs = enriched_pubs = 0
+
+        async with self._lock:
+            if save_rollback_backup and (self._by_code or self._profiles):
+                rollback_bytes = self._serialize_index()
+
+            # 1) Слияние профилей (сохраняем все существующие и восстанавливаем потерянные)
+            for uid_k, raw_p in (payload.get("profiles") or {}).items():
+                if not isinstance(raw_p, dict) or "id" not in raw_p:
+                    continue
+                b_prof = UserProfile.from_dict(raw_p)
+                if bool(b_prof.is_test_account):
+                    continue
+                k = str(b_prof.id)
+                cur_p = self._profiles.get(k)
+                if cur_p is None:
+                    self._profiles[k] = b_prof
+                    added_profiles += 1
+                else:
+                    changed = False
+                    if not cur_p.custom_display_name and b_prof.custom_display_name:
+                        cur_p.custom_display_name = b_prof.custom_display_name
+                        changed = True
+                    if not cur_p.custom_username and b_prof.custom_username:
+                        cur_p.custom_username = b_prof.custom_username
+                        changed = True
+                    if not cur_p.bio and b_prof.bio:
+                        cur_p.bio = b_prof.bio
+                        changed = True
+                    if not cur_p.photo_url and b_prof.photo_url:
+                        cur_p.photo_url = b_prof.photo_url
+                        changed = True
+                    if not cur_p.avatar_file_id and b_prof.avatar_file_id:
+                        cur_p.avatar_file_id = b_prof.avatar_file_id
+                        cur_p.avatar_mime_type = b_prof.avatar_mime_type
+                        changed = True
+                    if not cur_p.banner_file_id and b_prof.banner_file_id:
+                        cur_p.banner_file_id = b_prof.banner_file_id
+                        cur_p.banner_mime_type = b_prof.banner_mime_type
+                        changed = True
+                    if changed:
+                        updated_profiles += 1
+
+            # 2) Слияние публикаций (дедупликация по code и пересечению msg_ids; приоритет более полным метаданным)
+            for uid_k, raw_items in (payload.get("users") or {}).items():
+                if not isinstance(raw_items, list):
+                    continue
+                for raw_rec in raw_items:
+                    if not isinstance(raw_rec, dict) or "code" not in raw_rec:
+                        continue
+                    b_rec = PublicationRecord.from_dict(raw_rec)
+                    b_prof = self._profiles.get(str(b_rec.owner_id))
+                    if b_prof is not None and bool(b_prof.is_test_account):
+                        continue
+                    if str(b_rec.owner_id) not in self._profiles:
+                        self._profiles[str(b_rec.owner_id)] = UserProfile(
+                            id=int(b_rec.owner_id),
+                            display_name=b_rec.author_name or f"Пользователь {b_rec.owner_id}",
+                        )
+                        added_profiles += 1
+
+                    # Ищем совпадение по точному code или пересечению msg_ids
+                    existing = self._by_code.get(b_rec.code)
+                    if existing is None and b_rec.msg_ids:
+                        b_mids = set(int(x) for x in b_rec.msg_ids)
+                        for cand in self._by_code.values():
+                            if b_mids & set(int(x) for x in cand.msg_ids):
+                                existing = cand
+                                break
+
+                    if existing is None:
+                        self._by_code[b_rec.code] = b_rec
+                        u_list = self._users.setdefault(str(b_rec.owner_id), [])
+                        if not any(x.code == b_rec.code for x in u_list):
+                            u_list.insert(0, b_rec)
+                        added_pubs += 1
+                    else:
+                        # Обогащаем существующую запись, если в бэкапе сохранились более полные данные
+                        did_enrich = False
+                        b_richness = (
+                            (1 if b_rec.description else 0)
+                            + (1 if b_rec.hashtags else 0)
+                            + len(b_rec.comments)
+                            + len(b_rec.reactions)
+                        )
+                        e_richness = (
+                            (1 if existing.description else 0)
+                            + (1 if existing.hashtags else 0)
+                            + len(existing.comments)
+                            + len(existing.reactions)
+                        )
+                        if b_richness > e_richness and b_rec.owner_id != existing.owner_id:
+                            old_u = str(existing.owner_id)
+                            if old_u in self._users:
+                                self._users[old_u] = [x for x in self._users[old_u] if x.code != existing.code]
+                            existing.owner_id = b_rec.owner_id
+                            existing.author_name = b_rec.author_name or existing.author_name
+                            u_new = self._users.setdefault(str(existing.owner_id), [])
+                            if not any(x.code == existing.code for x in u_new):
+                                u_new.insert(0, existing)
+                            did_enrich = True
+                        if not existing.description and b_rec.description:
+                            existing.description = b_rec.description
+                            did_enrich = True
+                        if not existing.game and b_rec.game:
+                            existing.game = b_rec.game
+                            did_enrich = True
+                        if not existing.hashtags and b_rec.hashtags:
+                            existing.hashtags = list(b_rec.hashtags)
+                            did_enrich = True
+                        if b_rec.views > existing.views:
+                            existing.views = b_rec.views
+                            did_enrich = True
+                        if b_rec.downloads > existing.downloads:
+                            existing.downloads = b_rec.downloads
+                            did_enrich = True
+                        if b_rec.shares > existing.shares:
+                            existing.shares = b_rec.shares
+                            did_enrich = True
+                        for r_uid, r_val in b_rec.reactions.items():
+                            if r_uid not in existing.reactions:
+                                existing.reactions[r_uid] = r_val
+                                did_enrich = True
+                        existing_cids = {c.id for c in existing.comments}
+                        for c_obj in b_rec.comments:
+                            if c_obj.id not in existing_cids:
+                                existing.comments.append(c_obj)
+                                existing_cids.add(c_obj.id)
+                                did_enrich = True
+                        for sv in b_rec.saves:
+                            if sv not in existing.saves:
+                                existing.saves.append(sv)
+                                did_enrich = True
+                        if did_enrich:
+                            enriched_pubs += 1
+
+            # 3) Слияние подписок
+            for uid_k, flist in (payload.get("following") or {}).items():
+                if isinstance(flist, list):
+                    cur_f = self._following.setdefault(str(uid_k), [])
+                    for fid in flist:
+                        if isinstance(fid, (int, float)) and int(fid) not in cur_f:
+                            cur_f.append(int(fid))
+
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+            summary = {
+                "profiles": len(self._profiles),
+                "publications": len(self._by_code),
+                "added_profiles": added_profiles,
+                "updated_profiles": updated_profiles,
+                "added_publications": added_pubs,
+                "enriched_publications": enriched_pubs,
+            }
+
+        if rollback_bytes:
+            try:
+                ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+                await bot.send_document(
+                    chat_id=self.channel_id,
+                    document=BufferedInputFile(rollback_bytes, filename=f"photobot_index_pre_merge_{ts}.json"),
+                    caption=f"Точка отката перед слиянием ({ts} UTC)",
+                    disable_notification=True,
+                )
+            except Exception as exc:
+                logger.warning("Не удалось сохранить точку отката перед слиянием: %s", exc)
+
+        await self._flush_index_bytes(bot, snap_data, snap_seq)
+        return summary
+
+    async def audit_database(self, bot: Bot) -> dict[str, Any]:
+        """Полный аудит целостности текущей базы данных (профили, ID, авторы, медиа, дубликаты, видимость)."""
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            real_profiles = [p for p in self._profiles.values() if not bool(p.is_test_account)]
+            test_profiles = [p for p in self._profiles.values() if bool(p.is_test_account)]
+            ids_9_or_less = sum(1 for p in real_profiles if int(p.id) < 1_000_000_000)
+            ids_10_or_more = sum(1 for p in real_profiles if int(p.id) >= 1_000_000_000)
+
+            all_pubs = list(self._by_code.values())
+            distinct_authors = len({int(r.owner_id) for r in all_pubs})
+            missing_author_profile = sum(1 for r in all_pubs if str(r.owner_id) not in self._profiles)
+            missing_media = sum(1 for r in all_pubs if not r.items or any(not it.file_id for it in r.items))
+            restricted_visibility = sum(
+                1 for r in all_pubs
+                if r.visibility != "public" or r.moderated_hidden or int(r.owner_id) in self._blocked_authors
+            )
+            valid_links = sum(1 for r in all_pubs if decode_publication_code(r.code, self.link_secret) is not None)
+
+            seen_mids: dict[int, str] = {}
+            duplicate_pubs = 0
+            for r in all_pubs:
+                if any(int(m) in seen_mids for m in r.msg_ids):
+                    duplicate_pubs += 1
+                for m in r.msg_ids:
+                    seen_mids[int(m)] = r.code
+
+            return {
+                "total_profiles": len(real_profiles),
+                "test_profiles": len(test_profiles),
+                "ids_9_or_less": ids_9_or_less,
+                "ids_10_or_more": ids_10_or_more,
+                "total_publications": len(all_pubs),
+                "distinct_authors": distinct_authors,
+                "missing_author_profile": missing_author_profile,
+                "missing_media": missing_media,
+                "restricted_visibility": restricted_visibility,
+                "valid_links": valid_links,
+                "duplicate_publications": duplicate_pubs,
+            }
+
     async def recover_from_channel(
         self,
         bot: Bot,
@@ -3737,7 +3964,7 @@ class TelegramChannelStorage:
             await _cleanup_temp_fwds()
 
         if best_backup_bytes and best_backup_pubs >= 1:
-            restored = await self.restore_index_bytes(bot, best_backup_bytes)
+            restored = await self.merge_index_bytes(bot, best_backup_bytes, save_rollback_backup=True)
             return {
                 "mode": "backup_json",
                 "scanned": scanned,
