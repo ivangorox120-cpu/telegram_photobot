@@ -161,6 +161,8 @@ class UserProfile:
             "username": self.effective_username(),
             "custom_username": self.custom_username,
             "photo_url": self.effective_avatar_url(),
+            "avatar_media_type": "video" if (self.avatar_file_id and str(self.avatar_mime_type or "").lower().startswith("video/")) else "photo",
+            "avatar_mime_type": self.avatar_mime_type or "image/jpeg",
             "telegram_photo_url": self.photo_url,
             "has_custom_avatar": bool(self.avatar_file_id),
             "avatar_pos_x": int(self.avatar_pos_x),
@@ -169,6 +171,8 @@ class UserProfile:
             "frame_id": self.frame_id,
             "custom_frame_url": self.effective_custom_frame_url(),
             "banner_url": self.effective_banner_url(),
+            "banner_media_type": "video" if (self.banner_file_id and str(self.banner_mime_type or "").lower().startswith("video/")) else "photo",
+            "banner_mime_type": self.banner_mime_type or "image/jpeg",
             "banner_preset": self.banner_preset,
             "banner_pos_x": int(self.banner_pos_x),
             "banner_pos_y": int(self.banner_pos_y),
@@ -1206,6 +1210,7 @@ class TelegramChannelStorage:
                 prof.avatar_zoom = round(max(1.0, min(3.0, float(updates.get("avatar_zoom") or 1.0))), 2)
             if updates.get("reset_avatar"):
                 prof.avatar_file_id = ""
+                prof.avatar_mime_type = "image/jpeg"
                 prof.avatar_pos_x = 50
                 prof.avatar_pos_y = 50
                 prof.avatar_zoom = 1.0
@@ -1222,6 +1227,7 @@ class TelegramChannelStorage:
                 prof.banner_preset = str(updates.get("banner_preset") or "").strip()[:32]
                 if updates.get("clear_banner_image"):
                     prof.banner_file_id = ""
+                prof.banner_mime_type = "image/jpeg"
             if "banner_pos_x" in updates:
                 prof.banner_pos_x = max(0, min(100, int(updates.get("banner_pos_x") or 50)))
             if "banner_pos_y" in updates:
@@ -1230,6 +1236,7 @@ class TelegramChannelStorage:
                 prof.banner_zoom = round(max(1.0, min(2.5, float(updates.get("banner_zoom") or 1.0))), 2)
             if updates.get("clear_banner"):
                 prof.banner_file_id = ""
+                prof.banner_mime_type = "image/jpeg"
                 prof.banner_preset = ""
                 prof.banner_pos_x = 50
                 prof.banner_pos_y = 50
@@ -1312,17 +1319,36 @@ class TelegramChannelStorage:
         self, bot: Bot, user_id: int, slot: str, filename: str, data: bytes, mime_type: str
     ) -> UserProfile:
         if slot not in {"avatar", "banner", "bg", "custom_frame"}:
-            raise ValidationError("Неизвестный тип изображения профиля.")
-        if not data or len(data) > 10 * 1024 * 1024:
-            raise ValidationError("Размер изображения профиля должен быть до 10 МБ.")
-        safe_mime = (mime_type or "image/jpeg").lower()
-        if not safe_mime.startswith("image/"):
-            raise ValidationError("Для оформления профиля поддерживаются только изображения.")
+            raise ValidationError("Неизвестный тип медиафайла профиля.")
+        max_bytes = 18 * 1024 * 1024 if slot in {"avatar", "banner"} else 10 * 1024 * 1024
+        if not data or len(data) > max_bytes:
+            lim_mb = 18 if slot in {"avatar", "banner"} else 10
+            raise ValidationError(f"Размер файла профиля должен быть до {lim_mb} МБ.")
+        safe_mime = (mime_type or "").strip().lower()
+        ext_l = Path(filename or "").suffix.lower()
+        if not safe_mime or safe_mime == "application/octet-stream":
+            safe_mime = {
+                ".mp4": "video/mp4",
+                ".m4v": "video/mp4",
+                ".webm": "video/webm",
+                ".mov": "video/quicktime",
+                ".png": "image/png",
+                ".webp": "image/webp",
+                ".gif": "image/gif",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+            }.get(ext_l, "image/jpeg")
+        allow_video = slot in {"avatar", "banner"}
+        if not (safe_mime.startswith("image/") or (allow_video and safe_mime.startswith("video/"))):
+            if allow_video:
+                raise ValidationError("Поддерживаются изображения (JPG, PNG, WebP, GIF) и видео (MP4, WebM, MOV).")
+            raise ValidationError("Для этого элемента профиля поддерживаются только изображения.")
         await self.ensure_loaded(bot)
-        sent = await self._send_doc_with_retry(bot, data, filename or f"{slot}.png", None)
+        default_ext = "mp4" if safe_mime.startswith("video/") else "png"
+        sent = await self._send_doc_with_retry(bot, data, filename or f"{slot}.{default_ext}", None)
         fid, _ = _extract_sent_file_ids(sent)
         if not fid:
-            raise StorageError("Не удалось сохранить изображение профиля.")
+            raise StorageError("Не удалось сохранить медиафайл профиля.")
         async with self._lock:
             prof = self._profiles.get(str(user_id))
             if prof is None:
@@ -1341,8 +1367,9 @@ class TelegramChannelStorage:
                 prof.custom_frame_file_id = fid
                 prof.custom_frame_mime_type = safe_mime
                 prof.frame_id = "custom"
-            await self._persist_index_unlocked(bot)
-            return prof
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=15.0)
+        return prof
 
     async def get_profile_media_ref(self, bot: Bot, user_id: int, slot: str) -> tuple[str, str] | None:
         await self.ensure_loaded(bot)

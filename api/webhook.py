@@ -231,6 +231,7 @@ def _album_to_card(rec: PublicationRecord) -> dict[str, Any]:
         "hashtags": list(rec.hashtags),
         "author_name": (_p_card.effective_display_name() if (_p_card := _safe_cached_profile(rec.owner_id)) else (rec.author_name or "Автор")),
         "author_photo_url": _p_card.effective_avatar_url() if _p_card else "",
+        "author_avatar_media_type": ("video" if (_p_card and _p_card.avatar_file_id and str(_p_card.avatar_mime_type or "").lower().startswith("video/")) else "photo"),
         "author_frame_id": _p_card.frame_id if _p_card else "",
         "author_custom_frame_url": _p_card.effective_custom_frame_url() if _p_card else "",
         "author_name_emoji": _p_card.name_emoji if _p_card else "",
@@ -1538,10 +1539,44 @@ class handler(BaseHTTPRequestHandler):
                         self._send_json(404, {"ok": False, "error": "profile_media_not_found"})
                         return
                     p_data, p_mime = p_media
+                    total_p = len(p_data)
+                    range_hdr = self.headers.get("Range", "").strip()
+                    if range_hdr.startswith("bytes=") and total_p > 0:
+                        try:
+                            spec = range_hdr.removeprefix("bytes=").split(",")[0].strip()
+                            s_part, e_part = spec.split("-", 1)
+                            start_b = int(s_part) if s_part else 0
+                            end_b = int(e_part) if e_part else total_p - 1
+                            start_b = max(0, min(start_b, total_p - 1))
+                            end_b = max(start_b, min(end_b, total_p - 1))
+                            slice_b = p_data[start_b : end_b + 1]
+                            self.send_response(206)
+                            self.send_header("Content-Type", p_mime)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Range", f"bytes {start_b}-{end_b}/{total_p}")
+                            self.send_header("Content-Length", str(len(slice_b)))
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                            self.send_header("Cache-Control", "public, max-age=86400")
+                            self.end_headers()
+                            self.wfile.write(slice_b)
+                            return
+                        except Exception:
+                            pass
+                    etag_p = f'W/"prof-{p_parts[0]}-{p_parts[1]}-{total_p}"'
+                    if self.headers.get("If-None-Match", "").strip() == etag_p:
+                        self.send_response(304)
+                        self.send_header("ETag", etag_p)
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        return
                     self.send_response(200)
                     self.send_header("Content-Type", p_mime)
-                    self.send_header("Content-Length", str(len(p_data)))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(total_p))
+                    self.send_header("ETag", etag_p)
                     self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
                     self.send_header("Cache-Control", "public, max-age=86400")
                     self.end_headers()
                     self.wfile.write(p_data)
@@ -2006,18 +2041,38 @@ class handler(BaseHTTPRequestHandler):
             if path == "/api/profile/media":
                 content_type = self.headers.get("Content-Type", "")
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 12 * 1024 * 1024:
-                    raise ValidationError("Размер изображения профиля должен быть до 10 МБ.")
+                if length <= 0 or length > 20 * 1024 * 1024:
+                    raise ValidationError("Размер файла профиля должен быть до 18 МБ.")
                 raw_body = self.rfile.read(length)
                 fields, files = _parse_multipart(content_type, raw_body)
                 slot = str(fields.get("slot", "")).strip()
                 if not files:
-                    raise ValidationError("Файл изображения не передан.")
+                    raise ValidationError("Файл не передан.")
                 _, fname, fdata, fmime = files[0]
                 saved_p = _RUNTIME.run(
                     storage.upload_profile_media(bot, user.id, slot, fname, fdata, fmime),
-                    timeout=60.0,
+                    timeout=90.0,
                 )
+                # Прогреваем кэш в RAM, чтобы видеоаватар и видеообложка открывались мгновенно без чёрного экрана
+                fid_warm = {
+                    "avatar": saved_p.avatar_file_id,
+                    "banner": saved_p.banner_file_id,
+                    "bg": saved_p.bg_file_id,
+                    "custom_frame": saved_p.custom_frame_file_id,
+                }.get(slot, "")
+                mime_warm = {
+                    "avatar": saved_p.avatar_mime_type,
+                    "banner": saved_p.banner_mime_type,
+                    "bg": saved_p.bg_mime_type,
+                    "custom_frame": saved_p.custom_frame_mime_type,
+                }.get(slot, fmime or "application/octet-stream")
+                if fid_warm and len(fdata) <= 20 * 1024 * 1024:
+                    _RUNTIME._media_bytes_cache[fid_warm] = (fdata, mime_warm)
+                    _RUNTIME._media_bytes_cache.move_to_end(fid_warm)
+                    while len(_RUNTIME._media_bytes_cache) > 24 or sum(len(v[0]) for v in _RUNTIME._media_bytes_cache.values()) > 48 * 1024 * 1024:
+                        if len(_RUNTIME._media_bytes_cache) <= 1:
+                            break
+                        _RUNTIME._media_bytes_cache.popitem(last=False)
                 self._send_json(200, {"ok": True, "user": saved_p.to_public_dict()})
                 return
 

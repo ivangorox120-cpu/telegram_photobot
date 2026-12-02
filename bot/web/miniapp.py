@@ -226,7 +226,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       flex-shrink: 0;
     }}
 
-    .avatar img {{ width: 100%; height: 100%; object-fit: cover; }}
+    .avatar img, .avatar video {{ width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; pointer-events: none; }}
     .user-chip span {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 
     .container {{
@@ -3573,24 +3573,45 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       z-index: 0;
     }}
     .prof-banner {{
-      position: relative;
-      height: 128px;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       background: linear-gradient(135deg, #1b2234 0%, #14141c 55%, #241935 100%);
       background-size: cover;
       background-position: center 50%;
+      overflow: hidden;
       z-index: 1;
+    }}
+    .prof-banner-media {{
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 50%;
+      display: block;
+      pointer-events: none;
+      z-index: 0;
     }}
     .prof-banner::after {{
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.14) 0%, rgba(11, 11, 13, 0.78) 100%);
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(
+        to bottom,
+        rgba(8, 8, 12, 0.10) 0%,
+        rgba(10, 10, 14, 0.38) 44%,
+        rgba(11, 11, 15, 0.84) 100%
+      );
     }}
     .prof-deco-row {{
       position: absolute;
       right: 10px;
       top: 10px;
-      z-index: 2;
+      z-index: 3;
       display: flex;
       gap: 6px;
       font-size: 17px;
@@ -3603,8 +3624,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .prof-body {{
       position: relative;
       z-index: 2;
-      padding: 0 14px 14px;
-      margin-top: -36px;
+      padding: clamp(88px, 23vw, 138px) 14px 16px;
+      margin-top: 0;
     }}
     .prof-head-row {{
       display: flex;
@@ -5068,7 +5089,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v100</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v101</div>
       </div>
     </section>
   </main>
@@ -5228,10 +5249,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div class="pe-section">
         <div class="pe-title">Аватар и рамка</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input id="peAvatarFile" type="file" accept="image/jpeg,image/png,image/webp" hidden />
-          <button id="peUploadAvatarBtn" class="mini-btn" type="button">{ic_upload} Загрузить аватар</button>
+          <input id="peAvatarFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden />
+          <input id="peVideoAvatarFile" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden />
+          <button id="peUploadAvatarBtn" class="mini-btn" type="button">{ic_upload} Фото аватара</button>
+          <button id="peUploadVideoAvatarBtn" class="mini-btn" type="button">{ic_upload} Видеоаватар</button>
           <button id="peEditAvatarPosBtn" class="mini-btn" type="button">{ic_edit} Настроить аватар</button>
-          <button id="peResetAvatarBtn" class="mini-btn" type="button">Сбросить</button>
+          <button id="peResetAvatarBtn" class="mini-btn" type="button">Удалить</button>
           <input id="peCustomFrameFile" type="file" accept="image/png,image/webp,image/gif" hidden />
           <button id="peUploadFrameBtn" class="mini-btn" type="button">{ic_upload} Своя рамка (PNG)</button>
         </div>
@@ -5242,8 +5265,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div class="pe-section">
         <div class="pe-title">Обложка и фон профиля</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input id="peBannerFile" type="file" accept="image/jpeg,image/png,image/webp" hidden />
-          <button id="peUploadBannerBtn" class="mini-btn" type="button">{ic_upload} Загрузить обложку</button>
+          <input id="peBannerFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden />
+          <input id="peVideoBannerFile" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden />
+          <button id="peUploadBannerBtn" class="mini-btn" type="button">{ic_upload} Фото обложки</button>
+          <button id="peUploadVideoBannerBtn" class="mini-btn" type="button">{ic_upload} Видеообложка</button>
           <button id="peEditBannerPosBtn" class="mini-btn" type="button">{ic_edit} Настроить обложку</button>
           <button id="peClearBannerBtn" class="mini-btn" type="button">Убрать обложку</button>
           <input id="peBgFile" type="file" accept="image/jpeg,image/png,image/webp" hidden />
@@ -6092,8 +6117,46 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return execOnce();
       }}
 
-      function setAvatar(el, name, photoUrl) {{
-        if (photoUrl) {{
+      function _ensureAutoplayVideo(v) {{
+        if (!v) return;
+        v.muted = true;
+        v.defaultMuted = true;
+        v.loop = true;
+        v.playsInline = true;
+        v.setAttribute("muted", "");
+        v.setAttribute("autoplay", "");
+        v.setAttribute("loop", "");
+        v.setAttribute("playsinline", "");
+        v.setAttribute("webkit-playsinline", "");
+        const tryPlay = () => {{
+          try {{
+            const p = v.play();
+            if (p && typeof p.catch === "function") p.catch(() => {{}});
+          }} catch (_) {{}}
+        }};
+        v.addEventListener("loadedmetadata", tryPlay, {{ once: true }});
+        v.addEventListener("canplay", tryPlay, {{ once: true }});
+        tryPlay();
+      }}
+
+      function setAvatar(el, name, photoUrl, isVideo) {{
+        if (!el) return;
+        const vid = Boolean(isVideo) || Boolean(state.user && state.user.photo_url === photoUrl && state.user.avatar_media_type === "video");
+        if (photoUrl && vid) {{
+          const existing = el.querySelector("video");
+          if (existing && existing.getAttribute("data-src") === photoUrl) {{
+            _ensureAutoplayVideo(existing);
+            return;
+          }}
+          el.innerHTML = "";
+          const v = document.createElement("video");
+          v.src = photoUrl;
+          v.setAttribute("data-src", photoUrl);
+          v.preload = "auto";
+          v.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;pointer-events:none;";
+          el.appendChild(v);
+          _ensureAutoplayVideo(v);
+        }} else if (photoUrl) {{
           el.innerHTML = `<img src="${{photoUrl}}" alt="" />`;
         }} else {{
           el.textContent = (name || "?").trim().charAt(0).toUpperCase() || "?";
@@ -11996,7 +12059,28 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const px = Number(prof && prof.avatar_pos_x);
         const py = Number(prof && prof.avatar_pos_y);
         const zm = Number(prof && prof.avatar_zoom);
-        if (url) {{
+        const isVideoAv = Boolean(prof && (prof.avatar_media_type === "video" || String(prof.avatar_mime_type || "").toLowerCase().startsWith("video/")));
+        if (url && isVideoAv) {{
+          const ox = Number.isFinite(px) ? px : 50;
+          const oy = Number.isFinite(py) ? py : 50;
+          const sc = Number.isFinite(zm) && zm >= 1 ? zm : 1;
+          const curV = avEl.querySelector("video");
+          if (curV && curV.getAttribute("data-src") === url) {{
+            curV.style.objectPosition = `${{ox}}% ${{oy}}%`;
+            curV.style.transform = `scale(${{sc}})`;
+            curV.style.transformOrigin = `${{ox}}% ${{oy}}%`;
+            _ensureAutoplayVideo(curV);
+          }} else {{
+            avEl.innerHTML = "";
+            const v = document.createElement("video");
+            v.src = url;
+            v.setAttribute("data-src", url);
+            v.preload = "auto";
+            v.style.cssText = `width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;pointer-events:none;object-position:${{ox}}% ${{oy}}%;transform:scale(${{sc}});transform-origin:${{ox}}% ${{oy}}%;`;
+            avEl.appendChild(v);
+            _ensureAutoplayVideo(v);
+          }}
+        }} else if (url) {{
           const ox = Number.isFinite(px) ? px : 50;
           const oy = Number.isFinite(py) ? py : 50;
           const sc = Number.isFinite(zm) && zm >= 1 ? zm : 1;
@@ -12052,17 +12136,62 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           const posX = Number.isFinite(Number(prof.banner_pos_x)) ? Number(prof.banner_pos_x) : 50;
           const posY = Number.isFinite(Number(prof.banner_pos_y)) ? Number(prof.banner_pos_y) : 50;
           const bZoom = Number.isFinite(Number(prof.banner_zoom)) && Number(prof.banner_zoom) >= 1 ? Number(prof.banner_zoom) : 1;
+          const isVideoBn = Boolean(prof.banner_url && (prof.banner_media_type === "video" || String(prof.banner_mime_type || "").toLowerCase().startsWith("video/")));
+          const prevMedia = bannerEl.querySelector(".prof-banner-media");
           bannerEl.style.backgroundPosition = `${{posX}}% ${{posY}}%`;
-          if (prof.banner_url) {{
-            bannerEl.style.backgroundImage = `url("${{prof.banner_url}}")`;
-            bannerEl.style.backgroundSize = bZoom > 1.01 ? `${{Math.round(bZoom * 100)}}%` : "cover";
-          }} else if (pal.cover) {{
-            bannerEl.style.backgroundImage = `linear-gradient(135deg, ${{pal.cover}} 0%, #14141c 100%)`;
+          if (isVideoBn) {{
+            bannerEl.style.backgroundImage = "linear-gradient(135deg, #1b2234 0%, #14141c 100%)";
             bannerEl.style.backgroundSize = "cover";
+            if (prevMedia && prevMedia.tagName === "VIDEO" && prevMedia.getAttribute("data-src") === prof.banner_url) {{
+              prevMedia.style.objectPosition = `${{posX}}% ${{posY}}%`;
+              prevMedia.style.transform = bZoom > 1.01 ? `scale(${{bZoom}})` : "";
+              prevMedia.style.transformOrigin = `${{posX}}% ${{posY}}%`;
+              _ensureAutoplayVideo(prevMedia);
+            }} else {{
+              if (prevMedia) prevMedia.remove();
+              const bv = document.createElement("video");
+              bv.className = "prof-banner-media";
+              bv.src = prof.banner_url;
+              bv.setAttribute("data-src", prof.banner_url);
+              bv.preload = "auto";
+              bv.style.objectPosition = `${{posX}}% ${{posY}}%`;
+              if (bZoom > 1.01) {{
+                bv.style.transform = `scale(${{bZoom}})`;
+                bv.style.transformOrigin = `${{posX}}% ${{posY}}%`;
+              }}
+              bannerEl.insertBefore(bv, bannerEl.firstChild);
+              _ensureAutoplayVideo(bv);
+            }}
+          }} else if (prof.banner_url) {{
+            bannerEl.style.backgroundImage = "none";
+            if (prevMedia && prevMedia.tagName === "IMG" && prevMedia.getAttribute("data-src") === prof.banner_url) {{
+              prevMedia.style.objectPosition = `${{posX}}% ${{posY}}%`;
+              prevMedia.style.transform = bZoom > 1.01 ? `scale(${{bZoom}})` : "";
+              prevMedia.style.transformOrigin = `${{posX}}% ${{posY}}%`;
+            }} else {{
+              if (prevMedia) prevMedia.remove();
+              const bi = document.createElement("img");
+              bi.className = "prof-banner-media";
+              bi.src = prof.banner_url;
+              bi.setAttribute("data-src", prof.banner_url);
+              bi.alt = "";
+              bi.style.objectPosition = `${{posX}}% ${{posY}}%`;
+              if (bZoom > 1.01) {{
+                bi.style.transform = `scale(${{bZoom}})`;
+                bi.style.transformOrigin = `${{posX}}% ${{posY}}%`;
+              }}
+              bannerEl.insertBefore(bi, bannerEl.firstChild);
+            }}
           }} else {{
-            const bnp = BANNER_PRESETS.find((x) => x.id === (prof.banner_preset || "")) || BANNER_PRESETS[0];
-            bannerEl.style.backgroundImage = bnp.css;
-            bannerEl.style.backgroundSize = "cover";
+            if (prevMedia) prevMedia.remove();
+            if (pal.cover) {{
+              bannerEl.style.backgroundImage = `linear-gradient(135deg, ${{pal.cover}} 0%, #14141c 100%)`;
+              bannerEl.style.backgroundSize = "cover";
+            }} else {{
+              const bnp = BANNER_PRESETS.find((x) => x.id === (prof.banner_preset || "")) || BANNER_PRESETS[0];
+              bannerEl.style.backgroundImage = bnp.css;
+              bannerEl.style.backgroundSize = "cover";
+            }}
           }}
         }}
         if (decoEl) {{
@@ -12653,12 +12782,16 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           custom_username: src.custom_username || "",
           bio: src.bio || "",
           photo_url: src.photo_url || "",
+          avatar_media_type: src.avatar_media_type || "photo",
+          avatar_mime_type: src.avatar_mime_type || "image/jpeg",
           avatar_pos_x: Number(src.avatar_pos_x ?? 50),
           avatar_pos_y: Number(src.avatar_pos_y ?? 50),
           avatar_zoom: Number(src.avatar_zoom ?? 1.0),
           frame_id: src.frame_id || "",
           custom_frame_url: src.custom_frame_url || "",
           banner_url: src.banner_url || "",
+          banner_media_type: src.banner_media_type || "photo",
+          banner_mime_type: src.banner_mime_type || "image/jpeg",
           banner_preset: src.banner_preset || "",
           banner_pos_x: Number(src.banner_pos_x ?? 50),
           banner_pos_y: Number(src.banner_pos_y ?? 50),
@@ -12939,41 +13072,132 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
 
       async function uploadProfileSlot(slot, file) {{
         if (!file) return;
+        const isVid = isVideoFile(file);
+        if (isVid && file.size > 18 * 1024 * 1024) {{
+          showToast("Видео для профиля должно быть до 18 МБ");
+          return;
+        }}
+        // Мгновенный локальный предпросмотр до завершения загрузки
+        let previewBlobUrl = "";
+        if (isVid && (slot === "avatar" || slot === "banner")) {{
+          try {{
+            previewBlobUrl = URL.createObjectURL(file);
+            if (slot === "avatar") {{
+              peDraft.photo_url = previewBlobUrl;
+              peDraft.avatar_media_type = "video";
+              peDraft.avatar_mime_type = file.type || "video/mp4";
+              peDraft.reset_avatar = false;
+            }} else if (slot === "banner") {{
+              peDraft.banner_url = previewBlobUrl;
+              peDraft.banner_media_type = "video";
+              peDraft.banner_mime_type = file.type || "video/mp4";
+              peDraft.clear_banner = false;
+              peDraft.clear_banner_image = false;
+            }}
+            renderPePreview();
+          }} catch (_) {{}}
+        }}
         const fd = new FormData();
         fd.append("slot", slot);
         fd.append("file", file, file.name);
-        showToast("Загрузка изображения…");
-        const res = await apiFetch("/api/profile/media", {{ method: "POST", body: fd }});
-        if (res && res.user) {{
-          state.user = {{ ...state.user, ...res.user }};
-          state.profileCache.delete(state.user.id);
-          if (slot === "avatar") {{ peDraft.photo_url = res.user.photo_url; peDraft.reset_avatar = false; }}
-          if (slot === "banner") {{ peDraft.banner_url = res.user.banner_url; peDraft.clear_banner = false; peDraft.clear_banner_image = false; }}
-          if (slot === "bg") {{ peDraft.bg_url = res.user.bg_url; peDraft.clear_bg = false; peDraft.clear_bg_image = false; }}
-          if (slot === "custom_frame") {{ peDraft.custom_frame_url = res.user.custom_frame_url; peDraft.frame_id = "custom"; }}
-          renderPeControls();
-          renderPePreview();
-          showToast("Изображение обновлено");
+        showToast(isVid ? "Загрузка видео в профиль…" : "Загрузка изображения…");
+        try {{
+          const res = await apiFetch("/api/profile/media", {{ method: "POST", body: fd, retryOnBusy: true }});
+          if (res && res.user) {{
+            state.user = {{ ...state.user, ...res.user }};
+            state.profileCache.delete(state.user.id);
+            if (slot === "avatar") {{
+              peDraft.photo_url = res.user.photo_url;
+              peDraft.avatar_media_type = res.user.avatar_media_type || (isVid ? "video" : "photo");
+              peDraft.avatar_mime_type = res.user.avatar_mime_type || "";
+              peDraft.reset_avatar = false;
+              setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url, peDraft.avatar_media_type === "video");
+            }}
+            if (slot === "banner") {{
+              peDraft.banner_url = res.user.banner_url;
+              peDraft.banner_media_type = res.user.banner_media_type || (isVid ? "video" : "photo");
+              peDraft.banner_mime_type = res.user.banner_mime_type || "";
+              peDraft.clear_banner = false;
+              peDraft.clear_banner_image = false;
+            }}
+            if (slot === "bg") {{ peDraft.bg_url = res.user.bg_url; peDraft.clear_bg = false; peDraft.clear_bg_image = false; }}
+            if (slot === "custom_frame") {{ peDraft.custom_frame_url = res.user.custom_frame_url; peDraft.frame_id = "custom"; }}
+            renderPeControls();
+            renderPePreview();
+            showToast(isVid ? "Видео сохранено в профиль" : "Изображение обновлено");
+          }}
+        }} finally {{
+          if (previewBlobUrl) {{
+            setTimeout(() => {{ try {{ URL.revokeObjectURL(previewBlobUrl); }} catch (_) {{}} }}, 3000);
+          }}
         }}
       }}
       $("peUploadAvatarBtn").addEventListener("click", () => $("peAvatarFile").click());
-      $("peEditAvatarPosBtn").addEventListener("click", () => openAvatarCropEditor(peDraft.photo_url));
+      $("peUploadVideoAvatarBtn").addEventListener("click", () => $("peVideoAvatarFile").click());
+      $("peEditAvatarPosBtn").addEventListener("click", () => {{
+        if (peDraft.avatar_media_type === "video") {{ showToast("Для видеоаватара центрирование применяется автоматически"); return; }}
+        openAvatarCropEditor(peDraft.photo_url);
+      }});
       $("peAvatarFile").addEventListener("change", (e) => {{
         const f = e.target.files && e.target.files[0];
         e.target.value = "";
-        if (f) openAvatarCropEditor(f);
+        if (!f) return;
+        if (isVideoFile(f)) {{
+          uploadProfileSlot("avatar", f).catch((err) => showToast((err && err.message) || "Ошибка загрузки видеоаватара"));
+        }} else {{
+          openAvatarCropEditor(f);
+        }}
       }});
-      $("peResetAvatarBtn").addEventListener("click", () => {{ peDraft.reset_avatar = true; peDraft.photo_url = (state.user && state.user.telegram_photo_url) || ""; peDraft.avatar_pos_x = 50; peDraft.avatar_pos_y = 50; peDraft.avatar_zoom = 1.0; renderPePreview(); }});
+      $("peVideoAvatarFile").addEventListener("change", (e) => {{
+        const f = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (f) uploadProfileSlot("avatar", f).catch((err) => showToast((err && err.message) || "Ошибка загрузки видеоаватара"));
+      }});
+      $("peResetAvatarBtn").addEventListener("click", () => {{
+        peDraft.reset_avatar = true;
+        peDraft.photo_url = (state.user && state.user.telegram_photo_url) || "";
+        peDraft.avatar_media_type = "photo";
+        peDraft.avatar_mime_type = "image/jpeg";
+        peDraft.avatar_pos_x = 50;
+        peDraft.avatar_pos_y = 50;
+        peDraft.avatar_zoom = 1.0;
+        renderPePreview();
+      }});
       $("peUploadFrameBtn").addEventListener("click", () => $("peCustomFrameFile").click());
       $("peCustomFrameFile").addEventListener("change", (e) => {{ uploadProfileSlot("custom_frame", e.target.files[0]).catch((err) => showToast(err.message)); e.target.value = ""; }});
       $("peUploadBannerBtn").addEventListener("click", () => $("peBannerFile").click());
-      $("peEditBannerPosBtn").addEventListener("click", () => openBannerCropEditor(peDraft.banner_url));
+      $("peUploadVideoBannerBtn").addEventListener("click", () => $("peVideoBannerFile").click());
+      $("peEditBannerPosBtn").addEventListener("click", () => {{
+        if (peDraft.banner_media_type === "video") {{ showToast("Видеообложка автоматически заполняет всю площадь профиля"); return; }}
+        openBannerCropEditor(peDraft.banner_url);
+      }});
       $("peBannerFile").addEventListener("change", (e) => {{
         const f = e.target.files && e.target.files[0];
         e.target.value = "";
-        if (f) openBannerCropEditor(f);
+        if (!f) return;
+        if (isVideoFile(f)) {{
+          uploadProfileSlot("banner", f).catch((err) => showToast((err && err.message) || "Ошибка загрузки видеообложки"));
+        }} else {{
+          openBannerCropEditor(f);
+        }}
       }});
-      $("peClearBannerBtn").addEventListener("click", () => {{ peDraft.clear_banner = true; peDraft.banner_url = ""; peDraft.banner_preset = ""; peDraft.banner_pos_x = 50; peDraft.banner_pos_y = 50; peDraft.banner_zoom = 1.0; renderPeControls(); renderPePreview(); }});
+      $("peVideoBannerFile").addEventListener("change", (e) => {{
+        const f = e.target.files && e.target.files[0];
+        e.target.value = "";
+        if (f) uploadProfileSlot("banner", f).catch((err) => showToast((err && err.message) || "Ошибка загрузки видеообложки"));
+      }});
+      $("peClearBannerBtn").addEventListener("click", () => {{
+        peDraft.clear_banner = true;
+        peDraft.banner_url = "";
+        peDraft.banner_media_type = "photo";
+        peDraft.banner_mime_type = "image/jpeg";
+        peDraft.banner_preset = "";
+        peDraft.banner_pos_x = 50;
+        peDraft.banner_pos_y = 50;
+        peDraft.banner_zoom = 1.0;
+        renderPeControls();
+        renderPePreview();
+      }});
       $("peUploadBgBtn").addEventListener("click", () => $("peBgFile").click());
       $("peBgFile").addEventListener("change", (e) => {{ uploadProfileSlot("bg", e.target.files[0]).catch((err) => showToast(err.message)); e.target.value = ""; }});
       $("peClearBgBtn").addEventListener("click", () => {{ peDraft.clear_bg = true; peDraft.bg_url = ""; peDraft.bg_preset = ""; renderPeControls(); renderPePreview(); }});
