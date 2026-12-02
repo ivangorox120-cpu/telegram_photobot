@@ -1626,19 +1626,30 @@ class TelegramChannelStorage:
             raise ValidationError("Передан пустой аудиофайл.")
         safe_mime = (mime_type or "").strip().lower()
         ext_l = Path(filename or "").suffix.lower()
-        if not safe_mime or safe_mime == "application/octet-stream":
-            safe_mime = {
-                ".mp3": "audio/mpeg",
-                ".m4a": "audio/mp4",
-                ".aac": "audio/aac",
-                ".ogg": "audio/ogg",
-                ".wav": "audio/wav",
-                ".flac": "audio/flac",
-                ".webm": "audio/webm",
-                ".opus": "audio/ogg",
-            }.get(ext_l, "audio/mpeg")
+        audio_ext_map = {
+            ".mp3": "audio/mpeg",
+            ".mpga": "audio/mpeg",
+            ".m4a": "audio/mp4",
+            ".m4b": "audio/mp4",
+            ".mp4": "audio/mp4",
+            ".aac": "audio/aac",
+            ".ogg": "audio/ogg",
+            ".oga": "audio/ogg",
+            ".opus": "audio/ogg",
+            ".wav": "audio/wav",
+            ".flac": "audio/flac",
+            ".webm": "audio/webm",
+            ".amr": "audio/amr",
+            ".wma": "audio/x-ms-wma",
+            ".aiff": "audio/aiff",
+            ".3gp": "audio/3gpp",
+        }
+        if not safe_mime or safe_mime in ("application/octet-stream", "application/ogg", "video/webm", "video/mp4"):
+            safe_mime = audio_ext_map.get(ext_l, "audio/webm" if safe_mime == "video/webm" else ("audio/ogg" if safe_mime == "application/ogg" else "audio/mpeg"))
+        elif safe_mime == "audio/x-m4a":
+            safe_mime = "audio/mp4"
         if not safe_mime.startswith("audio/"):
-            raise ValidationError("Поддерживаются аудиофайлы (MP3, AAC, M4A, OGG, WAV, FLAC).")
+            raise ValidationError("Поддерживаются аудиофайлы (MP3, AAC, M4A, OGG, WAV, FLAC, WebM).")
 
         await self.ensure_loaded(bot)
         msg_ids, stored_audio = await self._store_single_or_chunked_file(

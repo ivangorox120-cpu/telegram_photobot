@@ -1265,11 +1265,12 @@ class handler(BaseHTTPRequestHandler):
                     notifs = _RUNTIME.run(storage.list_notifications(bot, user.id))
                     unread = sum(1 for n in notifs if not n.read)
                     session_token = create_signed_user_token(user, settings.bot_token)
+                    me_user_payload = {**profile.to_dict(), **profile.to_public_dict()}
                     self._send_json(
                         200,
                         {
                             "ok": True,
-                            "user": profile.to_dict(),
+                            "user": me_user_payload,
                             "session_token": session_token,
                             "unread_notifications": unread,
                             "is_admin": False,
@@ -2371,8 +2372,11 @@ class handler(BaseHTTPRequestHandler):
                         ext_map = {
                             ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
                             ".mkv": "video/x-matroska", ".m4v": "video/mp4", ".mp3": "audio/mpeg",
-                            ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4",
-                            ".flac": "audio/flac", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                            ".mpga": "audio/mpeg", ".aac": "audio/aac", ".opus": "audio/ogg",
+                            ".oga": "audio/ogg", ".ogg": "audio/ogg", ".wav": "audio/wav",
+                            ".m4a": "audio/mp4", ".m4b": "audio/mp4", ".flac": "audio/flac",
+                            ".amr": "audio/amr", ".wma": "audio/x-ms-wma", ".aiff": "audio/aiff",
+                            ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                             ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
                         }
                         mime = ext_map.get(ext, mime or "application/octet-stream")

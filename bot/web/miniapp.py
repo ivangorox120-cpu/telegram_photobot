@@ -5259,7 +5259,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v105</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v106</div>
       </div>
     </section>
   </main>
@@ -13394,10 +13394,31 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         $("peBio").value = peDraft.bio;
         $("peCommentsEnabled").checked = peDraft.profile_comments_enabled;
         if ($("peMusicEnabled")) $("peMusicEnabled").checked = peDraft.profile_music_enabled;
+        pePendingAudioFile = null;
+        pePendingCoverFile = null;
+        if ($("peTrackAudioFile")) $("peTrackAudioFile").value = "";
+        if ($("peTrackCoverFile")) $("peTrackCoverFile").value = "";
+        if ($("peTrackTitle")) $("peTrackTitle").value = "";
+        if ($("peTrackArtist")) $("peTrackArtist").value = "";
+        _updatePeTrackFileInfo();
         renderPeTracksList();
         renderPeControls();
         renderPePreview();
         $("profileEditorModal").classList.add("open");
+        if (state.user && (!state.myProfileData || !Array.isArray(state.myProfileData.profile_tracks))) {{
+          apiFetch(`/api/authors/${{state.user.id}}?offset=0&limit=1&_ts=${{Date.now()}}`, {{ cache: "no-store" }})
+            .then((r) => {{
+              if (r && r.author) {{
+                state.myProfileData = {{ ...(state.myProfileData || {{}}), ...r.author }};
+                peDraft.profile_tracks = Array.isArray(r.author.profile_tracks) ? r.author.profile_tracks.map((t) => ({{ ...t }})) : [];
+                peDraft.primary_track_id = r.author.primary_track_id || "";
+                peDraft.profile_music_enabled = r.author.profile_music_enabled !== false;
+                if ($("peMusicEnabled")) $("peMusicEnabled").checked = peDraft.profile_music_enabled;
+                renderPeTracksList();
+              }}
+            }})
+            .catch(() => {{}});
+        }}
       }}
 
       $("openProfileEditorBtn").addEventListener("click", openProfileEditor);
@@ -13414,18 +13435,31 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
 
       let pePendingAudioFile = null;
       let pePendingCoverFile = null;
-      function _updatePeTrackFileInfo() {{
+      function _updatePeTrackFileInfo(customMsg, isError) {{
         const info = $("peTrackFileInfo");
+        const addBtn = $("peUploadTrackBtn");
         if (!info) return;
+        if (customMsg) {{
+          info.style.display = "block";
+          info.style.color = isError ? "var(--danger, #f43f5e)" : "var(--accent, #38bdf8)";
+          info.textContent = customMsg;
+          return;
+        }}
         const parts = [];
         if (pePendingAudioFile) parts.push(`Аудио: ${{pePendingAudioFile.name}} (${{(pePendingAudioFile.size / (1024 * 1024)).toFixed(1)}} МБ)`);
         if (pePendingCoverFile) parts.push(`Обложка: ${{pePendingCoverFile.name}}`);
         if (parts.length) {{
           info.style.display = "block";
-          info.textContent = parts.join(" • ");
+          info.style.color = pePendingAudioFile ? "var(--accent, #38bdf8)" : "var(--muted)";
+          info.textContent = pePendingAudioFile
+            ? `${{parts.join(" • ")}} — нажмите «Добавить трек», чтобы сохранить в профиль`
+            : parts.join(" • ");
+          if (addBtn && pePendingAudioFile) addBtn.style.boxShadow = "0 0 0 2px var(--accent, #38bdf8)";
         }} else {{
           info.style.display = "none";
+          info.style.color = "var(--muted)";
           info.textContent = "";
+          if (addBtn) addBtn.style.boxShadow = "";
         }}
       }}
 
@@ -13550,8 +13584,10 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
               coverUpId = await uploadProfileFileChunked(pePendingCoverFile, () => {{}});
             }}
             btn.textContent = "Сохранение…";
+            _updatePeTrackFileInfo("Сохранение трека в базе данных…", false);
             const r = await apiFetch("/api/profile/tracks", {{
               method: "POST",
+              retryOnBusy: true,
               headers: {{ "Content-Type": "application/json" }},
               body: JSON.stringify({{
                 upload_id: audioUpId,
@@ -13560,15 +13596,14 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
                 artist: $("peTrackArtist").value.trim(),
               }}),
             }});
-            if (r && r.user) {{
-              state.user = {{ ...state.user, ...r.user }};
-              state.myProfileData = {{ ...(state.myProfileData || {{}}), ...r.user }};
-              peDraft.profile_tracks = Array.isArray(r.user.profile_tracks) ? r.user.profile_tracks.map((x) => ({{ ...x }})) : [];
-              peDraft.primary_track_id = r.user.primary_track_id || "";
-              state.profileCache.delete(state.user.id);
-              renderPeTracksList();
-              renderProfileMusicPlayer($("myProfileMusicBox"), state.myProfileData);
+            if (!r || !r.user || !Array.isArray(r.user.profile_tracks)) {{
+              throw new Error("Сервер не вернул обновлённый список треков");
             }}
+            state.user = {{ ...state.user, ...r.user }};
+            state.myProfileData = {{ ...(state.myProfileData || {{}}), ...r.user }};
+            peDraft.profile_tracks = r.user.profile_tracks.map((x) => ({{ ...x }}));
+            peDraft.primary_track_id = r.user.primary_track_id || "";
+            state.profileCache.delete(state.user.id);
             pePendingAudioFile = null;
             pePendingCoverFile = null;
             $("peTrackAudioFile").value = "";
@@ -13576,9 +13611,16 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
             $("peTrackTitle").value = "";
             $("peTrackArtist").value = "";
             _updatePeTrackFileInfo();
+            renderPeTracksList();
+            renderProfileMusicPlayer($("myProfileMusicBox"), state.myProfileData);
+            if (state.currentAuthorId && state.currentAuthorId === state.user.id) {{
+              renderProfileMusicPlayer($("authorProfileMusicBox"), state.myProfileData);
+            }}
             showToast("Трек добавлен в профиль!");
           }} catch (err) {{
-            showToast(err.message || "Ошибка загрузки трека");
+            const msg = (err && err.message) || "Ошибка загрузки трека";
+            _updatePeTrackFileInfo("Ошибка: " + msg, true);
+            showToast(msg);
           }} finally {{
             btn.disabled = false;
             btn.textContent = "Добавить трек";
@@ -13837,7 +13879,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           headers: {{ "Content-Type": "application/json" }},
           body: JSON.stringify({{
             filename: file.name || "profile_media.mp4",
-            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : "application/octet-stream"),
+            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : (/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm|amr|wma)$/i.test(file.name || "") ? "audio/mpeg" : "application/octet-stream")),
             total_size: file.size,
           }}),
         }});
@@ -14055,6 +14097,12 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       }});
 
       $("peSaveBtn").addEventListener("click", async () => {{
+        if (pePendingAudioFile) {{
+          _updatePeTrackFileInfo("Вы выбрали аудиофайл, но не нажали «Добавить трек»! Нажмите «Добавить трек» перед сохранением профиля.", true);
+          showToast("Сначала нажмите «Добавить трек», чтобы сохранить выбранное аудио");
+          if ($("peUploadTrackBtn")) $("peUploadTrackBtn").scrollIntoView({{ behavior: "smooth", block: "center" }});
+          return;
+        }}
         const btn = $("peSaveBtn");
         const rawUserCheck = String(peDraft.custom_username || "").replace(/^@+/, "");
         if (rawUserCheck) {{
@@ -14113,6 +14161,10 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
             );
             $("userName").textContent = state.user.display_name || "Пользователь";
             setAvatar($("userAvatar"), state.user.display_name, state.user.photo_url);
+            renderProfileMusicPlayer($("myProfileMusicBox"), state.myProfileData);
+            if (state.currentAuthorId && state.currentAuthorId === state.user.id) {{
+              renderProfileMusicPlayer($("authorProfileMusicBox"), state.myProfileData);
+            }}
           }}
           $("profileEditorModal").classList.remove("open");
           await loadMyRichProfile(false, true);
