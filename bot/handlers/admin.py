@@ -88,6 +88,7 @@ async def _render_admin_home(
         "<code>/admin</code> — открыть панель\n"
         "<code>/ban &lt;id&gt;</code> / <code>/unban &lt;id&gt;</code> — бан/разбан\n"
         "<code>/delpost &lt;код&gt;</code> — удалить пост\n"
+        "<code>/finduser имя</code> — найти пользователя по кастомному/TG имени\n"
         "<code>/setauthor Название | Автор</code> — сменить автора поста\n"
         "<code>/restore_index</code> — (ответом на .json) восстановить БД"
     )
@@ -319,6 +320,31 @@ async def cmd_delpost(message: Message, bot: Bot, storage: TelegramChannelStorag
         await message.answer(f"Публикация <code>{html.escape(code)}</code> не найдена (связанные жалобы очищены).")
 
 
+
+
+
+@router.message(Command("finduser"))
+async def cmd_finduser(
+    message: Message,
+    bot: Bot,
+    storage: TelegramChannelStorage,
+    settings: Settings,
+) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None, settings):
+        await message.answer("Доступно только администраторам бота.")
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    q = parts[1].strip() if len(parts) > 1 else ""
+    found = await storage.search_profiles_by_query(bot, q, limit=20)
+    if not found:
+        await message.answer(f"Пользователи по запросу «{html.escape(q)}» не найдены.")
+        return
+    lines = [f"🔎 <b>Найденные пользователи ({len(found)}):</b>"]
+    for u in found:
+        uname = f" · @{html.escape(u['username'])}" if u["username"] else ""
+        tg_note = f" (TG: {html.escape(u['tg_name'])})" if u["custom_name"] and u["tg_name"] and u["tg_name"] != u["custom_name"] else ""
+        lines.append(f"• <b>{html.escape(u['display_name'])}</b>{tg_note}{uname} — <code>{u['id']}</code> (постов: {u['posts']})")
+    await message.answer("\n".join(lines), parse_mode="HTML")
 
 
 @router.message(Command("setauthor"))

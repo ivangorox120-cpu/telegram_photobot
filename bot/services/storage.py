@@ -1159,6 +1159,9 @@ class TelegramChannelStorage:
                 if not dn:
                     raise ValidationError("Имя профиля не может быть пустым.")
                 prof.custom_display_name = dn
+                eff_dn = prof.effective_display_name()
+                for _r in self._users.get(str(user_id), []):
+                    _r.author_name = eff_dn
                 for pub in self._users.get(str(user_id), []):
                     pub.author_name = dn
 
@@ -2242,16 +2245,22 @@ class TelegramChannelStorage:
                         target_prof = prof
                         break
                 if target_prof is None:
+                    aq_compact = re.sub(r"\s+", "", aq_low)
                     for prof in self._profiles.values():
-                        if any(aq_low in nm for nm in _names_of(prof)):
+                        nms = _names_of(prof)
+                        if any(aq_low in nm or (aq_compact and aq_compact in re.sub(r"\s+", "", nm)) for nm in nms):
                             target_prof = prof
                             break
                 if target_prof is None:
                     known = [
-                        f"{p.effective_display_name()} (ID: {p.id})"
-                        for p in self._profiles.values()
+                        (
+                            f"{p.effective_display_name()}"
+                            + (f" / @{p.effective_username()}" if p.effective_username() else "")
+                            + f" (ID: {p.id})"
+                        )
+                        for p in reversed(list(self._profiles.values()))
                         if not bool(p.is_test_account)
-                    ][:15]
+                    ][:20]
                     known_str = (", ".join(known)) if known else "база профилей пуста"
                     raise StorageError(
                         f"Пользователь «{aq}» не найден в базе. Сейчас в базе: {known_str}. "
@@ -2277,6 +2286,43 @@ class TelegramChannelStorage:
             }
         await self._flush_index_bytes(bot, snap_data, snap_seq)
         return result
+
+
+    async def search_profiles_by_query(self, bot: Bot, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Ищет профили по кастомному имени, имени Telegram, @username или числовому ID."""
+        await self.ensure_loaded(bot)
+        q = (query or "").strip().lstrip("@").lower()
+        q_compact = re.sub(r"\s+", "", q)
+        out: list[dict[str, Any]] = []
+        async with self._lock:
+            for p in reversed(list(self._profiles.values())):
+                if bool(p.is_test_account):
+                    continue
+                fields = [
+                    p.effective_display_name(),
+                    p.custom_display_name,
+                    p.display_name,
+                    p.effective_username().lstrip("@"),
+                    p.custom_username.lstrip("@"),
+                    p.username.lstrip("@"),
+                    str(p.id),
+                ]
+                matched = not q or any(
+                    f and (q in f.lower() or (q_compact and q_compact in re.sub(r"\s+", "", f.lower())))
+                    for f in fields
+                )
+                if matched:
+                    out.append({
+                        "id": p.id,
+                        "display_name": p.effective_display_name(),
+                        "tg_name": p.display_name,
+                        "custom_name": p.custom_display_name,
+                        "username": p.effective_username(),
+                        "posts": len(self._users.get(str(p.id), [])),
+                    })
+                    if len(out) >= limit:
+                        break
+        return out
 
     async def list_user_publications(self, bot: Bot, user_id: int) -> list[PublicationRecord]:
         await self.ensure_loaded(bot)
@@ -2993,12 +3039,30 @@ class TelegramChannelStorage:
                 records = [r for r in records if r.owner_id == author_id]
             if q:
                 q_tag = normalize_tag(q)
+                q_clean = q.lstrip("@")
+                def _matches_author_prof(rec_obj: PublicationRecord) -> bool:
+                    ap = self._profiles.get(str(rec_obj.owner_id))
+                    if ap is None:
+                        return False
+                    for fld in (
+                        ap.effective_display_name(),
+                        ap.custom_display_name,
+                        ap.display_name,
+                        ap.effective_username().lstrip("@"),
+                        ap.custom_username.lstrip("@"),
+                        ap.username.lstrip("@"),
+                    ):
+                        if fld and q_clean in fld.lower():
+                            return True
+                    return False
+
                 records = [
                     r for r in records
                     if q in (r.title or "").lower()
                     or q in (r.description or "").lower()
                     or q in (r.game or "").lower()
                     or q in (r.author_name or "").lower()
+                    or _matches_author_prof(r)
                     or (q_tag and q_tag in r.hashtags)
                 ]
             followed = set(self._following.get(str(viewer_id), [])) if viewer_id else set()
