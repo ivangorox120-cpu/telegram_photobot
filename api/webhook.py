@@ -418,6 +418,8 @@ class _AsyncRuntime:
 
                     async def _startup_backfill() -> None:
                         await asyncio.sleep(25.0)
+                        while getattr(dp.get("admin_suite"), "_recovery_running", False):
+                            await asyncio.sleep(5.0)
                         try:
                             storage_bf: TelegramChannelStorage = dp["storage"]
                             self.media_pipeline.ensure_workers(process_coro=self._run_media_pipeline_task)

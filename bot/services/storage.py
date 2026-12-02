@@ -809,6 +809,9 @@ class TelegramChannelStorage:
             self._notifications = {}
 
         self._loaded = True
+        if self._last_auto_backup_ts == 0.0:
+            self._last_auto_backup_ts = time.monotonic()
+            self._last_auto_backup_pubs = len(self._by_code)
 
     def _deserialize_index(self, raw_bytes: bytes) -> None:
         self._users = {}
@@ -3600,7 +3603,7 @@ class TelegramChannelStorage:
 
                 cap = (getattr(fwd, "caption", None) or "").strip()
                 if cap.startswith("[TEST]") or cap.startswith("[BOT]"):
-                    await asyncio.sleep(0.45)
+                    await asyncio.sleep(0.25)
                     continue
 
                 doc = getattr(fwd, "document", None)
@@ -3653,12 +3656,16 @@ class TelegramChannelStorage:
                                     best_backup_score = score
                                     best_backup_pubs = pub_cnt
                                     best_backup_bytes = b_bytes
+                                    if distinct_authors >= 2:
+                                        buf.close()
+                                        break
+                            buf.close()
                         except Exception:
                             pass
-                        await asyncio.sleep(0.45)
+                        await asyncio.sleep(0.25)
                         continue
                     if fn_low in skip_names or fn_low.startswith("avatar_") or fn_low.startswith("banner_"):
-                        await asyncio.sleep(0.45)
+                        await asyncio.sleep(0.25)
                         continue
                     mime = (getattr(doc, "mime_type", None) or "").strip() or "application/octet-stream"
                     raw_media.append({
@@ -3709,7 +3716,7 @@ class TelegramChannelStorage:
                         "height": int(getattr(best_p, "height", 0) or 0),
                     })
 
-                await asyncio.sleep(0.45)
+                await asyncio.sleep(0.25)
         finally:
             await _cleanup_temp_fwds()
 
