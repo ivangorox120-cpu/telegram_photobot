@@ -87,6 +87,8 @@ class UserProfile:
     bio: str = ""
     avatar_file_id: str = ""
     avatar_mime_type: str = "image/jpeg"
+    avatar_chunk_file_ids: list[str] = field(default_factory=list)
+    avatar_file_size: int = 0
     avatar_pos_x: int = 50
     avatar_pos_y: int = 50
     avatar_zoom: float = 1.0
@@ -95,12 +97,16 @@ class UserProfile:
     custom_frame_mime_type: str = "image/png"
     banner_file_id: str = ""
     banner_mime_type: str = "image/jpeg"
+    banner_chunk_file_ids: list[str] = field(default_factory=list)
+    banner_file_size: int = 0
     banner_preset: str = ""
     banner_pos_x: int = 50
     banner_pos_y: int = 50
     banner_zoom: float = 1.0
     bg_file_id: str = ""
     bg_mime_type: str = "image/jpeg"
+    bg_chunk_file_ids: list[str] = field(default_factory=list)
+    bg_file_size: int = 0
     bg_preset: str = ""
     theme_accent: str = ""
     theme_palette: dict[str, str] = field(default_factory=dict)
@@ -223,6 +229,8 @@ class UserProfile:
             bio=str(data.get("bio", "")),
             avatar_file_id=str(data.get("avatar_file_id", "")),
             avatar_mime_type=str(data.get("avatar_mime_type", "image/jpeg")),
+            avatar_chunk_file_ids=[str(x) for x in (data.get("avatar_chunk_file_ids") or []) if x],
+            avatar_file_size=int(data.get("avatar_file_size", 0) or 0),
             avatar_pos_x=max(0, min(100, int(data.get("avatar_pos_x", 50) or 50))),
             avatar_pos_y=max(0, min(100, int(data.get("avatar_pos_y", 50) or 50))),
             avatar_zoom=max(1.0, min(3.0, float(data.get("avatar_zoom", 1.0) or 1.0))),
@@ -231,12 +239,16 @@ class UserProfile:
             custom_frame_mime_type=str(data.get("custom_frame_mime_type", "image/png")),
             banner_file_id=str(data.get("banner_file_id", "")),
             banner_mime_type=str(data.get("banner_mime_type", "image/jpeg")),
+            banner_chunk_file_ids=[str(x) for x in (data.get("banner_chunk_file_ids") or []) if x],
+            banner_file_size=int(data.get("banner_file_size", 0) or 0),
             banner_preset=str(data.get("banner_preset", "")),
             banner_pos_x=max(0, min(100, int(data.get("banner_pos_x", 50) or 50))),
             banner_pos_y=max(0, min(100, int(data.get("banner_pos_y", 50) or 50))),
             banner_zoom=max(1.0, min(2.5, float(data.get("banner_zoom", 1.0) or 1.0))),
             bg_file_id=str(data.get("bg_file_id", "")),
             bg_mime_type=str(data.get("bg_mime_type", "image/jpeg")),
+            bg_chunk_file_ids=[str(x) for x in (data.get("bg_chunk_file_ids") or []) if x],
+            bg_file_size=int(data.get("bg_file_size", 0) or 0),
             bg_preset=str(data.get("bg_preset", "")),
             theme_accent=str(data.get("theme_accent", "")),
             theme_palette={
@@ -1211,6 +1223,8 @@ class TelegramChannelStorage:
             if updates.get("reset_avatar"):
                 prof.avatar_file_id = ""
                 prof.avatar_mime_type = "image/jpeg"
+                prof.avatar_chunk_file_ids = []
+                prof.avatar_file_size = 0
                 prof.avatar_pos_x = 50
                 prof.avatar_pos_y = 50
                 prof.avatar_zoom = 1.0
@@ -1228,6 +1242,8 @@ class TelegramChannelStorage:
                 if updates.get("clear_banner_image"):
                     prof.banner_file_id = ""
                 prof.banner_mime_type = "image/jpeg"
+                prof.banner_chunk_file_ids = []
+                prof.banner_file_size = 0
             if "banner_pos_x" in updates:
                 prof.banner_pos_x = max(0, min(100, int(updates.get("banner_pos_x") or 50)))
             if "banner_pos_y" in updates:
@@ -1237,6 +1253,8 @@ class TelegramChannelStorage:
             if updates.get("clear_banner"):
                 prof.banner_file_id = ""
                 prof.banner_mime_type = "image/jpeg"
+                prof.banner_chunk_file_ids = []
+                prof.banner_file_size = 0
                 prof.banner_preset = ""
                 prof.banner_pos_x = 50
                 prof.banner_pos_y = 50
@@ -1316,14 +1334,16 @@ class TelegramChannelStorage:
             return prof
 
     async def upload_profile_media(
-        self, bot: Bot, user_id: int, slot: str, filename: str, data: bytes, mime_type: str
+        self, bot: Bot, user_id: int, slot: str, filename: str, data: bytes | Path, mime_type: str
     ) -> UserProfile:
+        """Сохраняет фото или видео для профиля любого размера без сжатия и потери качества:
+        файлы > 18 МБ автоматически режутся на 16 МБ lossless-части для Telegram и стримятся через HTTP 206 Range."""
         if slot not in {"avatar", "banner", "bg", "custom_frame"}:
             raise ValidationError("Неизвестный тип медиафайла профиля.")
-        max_bytes = 18 * 1024 * 1024 if slot in {"avatar", "banner"} else 10 * 1024 * 1024
-        if not data or len(data) > max_bytes:
-            lim_mb = 18 if slot in {"avatar", "banner"} else 10
-            raise ValidationError(f"Размер файла профиля должен быть до {lim_mb} МБ.")
+        is_path = isinstance(data, Path)
+        total_size = data.stat().st_size if (is_path and data.exists()) else (0 if is_path else len(data))
+        if total_size <= 0:
+            raise ValidationError("Передан пустой файл.")
         safe_mime = (mime_type or "").strip().lower()
         ext_l = Path(filename or "").suffix.lower()
         if not safe_mime or safe_mime == "application/octet-stream":
@@ -1332,21 +1352,29 @@ class TelegramChannelStorage:
                 ".m4v": "video/mp4",
                 ".webm": "video/webm",
                 ".mov": "video/quicktime",
+                ".mkv": "video/x-matroska",
                 ".png": "image/png",
                 ".webp": "image/webp",
                 ".gif": "image/gif",
                 ".jpg": "image/jpeg",
                 ".jpeg": "image/jpeg",
             }.get(ext_l, "image/jpeg")
-        allow_video = slot in {"avatar", "banner"}
+        allow_video = slot in {"avatar", "banner", "bg"}
         if not (safe_mime.startswith("image/") or (allow_video and safe_mime.startswith("video/"))):
             if allow_video:
                 raise ValidationError("Поддерживаются изображения (JPG, PNG, WebP, GIF) и видео (MP4, WebM, MOV).")
-            raise ValidationError("Для этого элемента профиля поддерживаются только изображения.")
+            raise ValidationError("Для рамки профиля поддерживаются только изображения (PNG, WebP, GIF).")
         await self.ensure_loaded(bot)
         default_ext = "mp4" if safe_mime.startswith("video/") else "png"
-        sent = await self._send_doc_with_retry(bot, data, filename or f"{slot}.{default_ext}", None)
-        fid, _ = _extract_sent_file_ids(sent)
+        _, stored_item = await self._store_single_or_chunked_file(
+            bot,
+            0,
+            filename or f"{slot}.{default_ext}",
+            data,
+            safe_mime,
+            caption=None,
+        )
+        fid = stored_item.file_id
         if not fid:
             raise StorageError("Не удалось сохранить медиафайл профиля.")
         async with self._lock:
@@ -1357,12 +1385,18 @@ class TelegramChannelStorage:
             if slot == "avatar":
                 prof.avatar_file_id = fid
                 prof.avatar_mime_type = safe_mime
+                prof.avatar_chunk_file_ids = list(stored_item.chunk_file_ids or [])
+                prof.avatar_file_size = int(stored_item.file_size or total_size)
             elif slot == "banner":
                 prof.banner_file_id = fid
                 prof.banner_mime_type = safe_mime
+                prof.banner_chunk_file_ids = list(stored_item.chunk_file_ids or [])
+                prof.banner_file_size = int(stored_item.file_size or total_size)
             elif slot == "bg":
                 prof.bg_file_id = fid
                 prof.bg_mime_type = safe_mime
+                prof.bg_chunk_file_ids = list(stored_item.chunk_file_ids or [])
+                prof.bg_file_size = int(stored_item.file_size or total_size)
             elif slot == "custom_frame":
                 prof.custom_frame_file_id = fid
                 prof.custom_frame_mime_type = safe_mime
@@ -1370,6 +1404,48 @@ class TelegramChannelStorage:
             snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
         await self._flush_index_safe(bot, snap_data, snap_seq, timeout=15.0)
         return prof
+
+    async def get_profile_media_item(self, bot: Bot, user_id: int, slot: str) -> MediaItem | None:
+        """Возвращает MediaItem для слота профиля (включая chunk_file_ids для крупных видео > 18 МБ)."""
+        await self.ensure_loaded(bot)
+        async with self._lock:
+            prof = self._profiles.get(str(user_id))
+            if prof is None:
+                return None
+            if slot == "avatar" and prof.avatar_file_id:
+                return MediaItem(
+                    file_id=prof.avatar_file_id,
+                    file_unique_id=prof.avatar_file_id,
+                    mime_type=prof.avatar_mime_type or "image/jpeg",
+                    file_size=int(prof.avatar_file_size or 0),
+                    chunk_file_ids=list(prof.avatar_chunk_file_ids or []),
+                    chunk_size=self.TELEGRAM_CHUNK_BYTES,
+                )
+            if slot == "banner" and prof.banner_file_id:
+                return MediaItem(
+                    file_id=prof.banner_file_id,
+                    file_unique_id=prof.banner_file_id,
+                    mime_type=prof.banner_mime_type or "image/jpeg",
+                    file_size=int(prof.banner_file_size or 0),
+                    chunk_file_ids=list(prof.banner_chunk_file_ids or []),
+                    chunk_size=self.TELEGRAM_CHUNK_BYTES,
+                )
+            if slot == "bg" and prof.bg_file_id:
+                return MediaItem(
+                    file_id=prof.bg_file_id,
+                    file_unique_id=prof.bg_file_id,
+                    mime_type=prof.bg_mime_type or "image/jpeg",
+                    file_size=int(prof.bg_file_size or 0),
+                    chunk_file_ids=list(prof.bg_chunk_file_ids or []),
+                    chunk_size=self.TELEGRAM_CHUNK_BYTES,
+                )
+            if slot == "custom_frame" and prof.custom_frame_file_id:
+                return MediaItem(
+                    file_id=prof.custom_frame_file_id,
+                    file_unique_id=prof.custom_frame_file_id,
+                    mime_type=prof.custom_frame_mime_type or "image/png",
+                )
+            return None
 
     async def get_profile_media_ref(self, bot: Bot, user_id: int, slot: str) -> tuple[str, str] | None:
         await self.ensure_loaded(bot)
@@ -1709,8 +1785,7 @@ class TelegramChannelStorage:
         total_size = payload.stat().st_size if is_path else len(payload)
         if total_size <= 0:
             raise ValidationError(f"Файл «{filename}» пустой.")
-        if total_size > self.MAX_FILE_BYTES:
-            raise ValidationError(f"Файл «{filename}» превышает максимальный размер 500 МБ.")
+        # Искусственного ограничения размера нет: крупные файлы прозрачно режутся на 16 МБ lossless-части
 
         safe_mime = mime_type or "image/jpeg"
         mtype = infer_media_type(safe_mime)

@@ -11,6 +11,7 @@ import json
 import logging
 from pathlib import Path
 import threading
+import shutil
 import tempfile
 import time
 import uuid
@@ -825,6 +826,11 @@ class _AsyncRuntime:
 
         return self.run(_get(), timeout=20.0)
 
+    def fetch_profile_media_item(self, user_id: int, slot: str) -> Any | None:
+        _, _, bot, dp = self.ensure_started()
+        storage: TelegramChannelStorage = dp["storage"]
+        return self.run(storage.get_profile_media_item(bot, user_id, slot), timeout=15.0)
+
     def fetch_profile_media_bytes(self, user_id: int, slot: str) -> tuple[bytes, str] | None:
         _, _, bot, dp = self.ensure_started()
         storage: TelegramChannelStorage = dp["storage"]
@@ -908,8 +914,18 @@ class _AsyncRuntime:
 
     def create_upload_session(self, user_id: int, filename: str, mime_type: str, total_size: int) -> dict[str, Any]:
         self.cleanup_old_upload_sessions()
-        if total_size <= 0 or total_size > TelegramChannelStorage.MAX_FILE_BYTES:
-            raise ValidationError("Файл слишком большой (максимум 500 МБ).")
+        if total_size <= 0:
+            raise ValidationError("Передан пустой файл.")
+        try:
+            free_disk = shutil.disk_usage(self._upload_dir).free
+            if free_disk < total_size + (32 * 1024 * 1024):
+                raise ValidationError(
+                    "Недостаточно свободного места на диске сервера для временного файла — попробуйте позже."
+                )
+        except ValidationError:
+            raise
+        except Exception:
+            pass
         upload_id = uuid.uuid4().hex
         self._last_upload_activity_ts = time.time()
         chunk_size = 2 * 1024 * 1024  # 2 МБ на один HTTP-чанк (стабильно на Render Free и мобильной сети)
@@ -1534,6 +1550,47 @@ class handler(BaseHTTPRequestHandler):
                     if len(p_parts) != 2 or not p_parts[0].isdigit():
                         self._send_json(400, {"ok": False, "error": "bad_profile_media_path"})
                         return
+                    # Потоковый HTTP 206 Range для крупных чанкованных видеоаватарок/видеообложек (> 18 МБ)
+                    p_item = _RUNTIME.fetch_profile_media_item(int(p_parts[0]), p_parts[1])
+                    if p_item is not None and p_item.chunk_file_ids and p_item.file_size > 0:
+                        total_p = int(p_item.file_size)
+                        p_mime = p_item.mime_type or "video/mp4"
+                        range_hdr = self.headers.get("Range", "").strip()
+                        if range_hdr.startswith("bytes="):
+                            spec = range_hdr.removeprefix("bytes=").split(",")[0].strip()
+                            s_part, e_part = spec.split("-", 1)
+                            start_b = int(s_part) if s_part else 0
+                            max_slice = 2 * 1024 * 1024
+                            req_end = int(e_part) if e_part else min(total_p - 1, start_b + max_slice - 1)
+                            start_b = max(0, min(start_b, total_p - 1))
+                            end_b = max(start_b, min(req_end, total_p - 1, start_b + max_slice - 1))
+                            slice_b = _RUNTIME.read_chunked_media_range(p_item, start_b, end_b)
+                            actual_end = start_b + len(slice_b) - 1
+                            self.send_response(206)
+                            self.send_header("Content-Type", p_mime)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Range", f"bytes {start_b}-{actual_end}/{total_p}")
+                            self.send_header("Content-Length", str(len(slice_b)))
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                            self.send_header("Cache-Control", "public, max-age=86400")
+                            self.end_headers()
+                            self.wfile.write(slice_b)
+                            return
+                        self.send_response(200)
+                        self.send_header("Content-Type", p_mime)
+                        self.send_header("Accept-Ranges", "bytes")
+                        self.send_header("Content-Length", str(total_p))
+                        self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        for cfid in p_item.chunk_file_ids:
+                            cbytes = _RUNTIME.fetch_telegram_chunk_bytes(cfid)
+                            if not cbytes:
+                                break
+                            self.wfile.write(cbytes)
+                        return
                     p_media = _RUNTIME.fetch_profile_media_bytes(int(p_parts[0]), p_parts[1])
                     if p_media is None:
                         self._send_json(404, {"ok": False, "error": "profile_media_not_found"})
@@ -2040,9 +2097,28 @@ class handler(BaseHTTPRequestHandler):
 
             if path == "/api/profile/media":
                 content_type = self.headers.get("Content-Type", "")
+                if "application/json" in content_type.lower():
+                    body_pm = self._read_json_body()
+                    slot = str(body_pm.get("slot", "")).strip()
+                    up_id = str(body_pm.get("upload_id", "")).strip()
+                    if not up_id:
+                        raise ValidationError("Не указан идентификатор загруженного файла.")
+                    sess = _RUNTIME.get_ready_upload_session(user.id, up_id)
+                    try:
+                        saved_p = _RUNTIME.run(
+                            storage.upload_profile_media(
+                                bot, user.id, slot, sess["filename"], sess["path"], sess["mime_type"]
+                            ),
+                            timeout=300.0,
+                        )
+                    finally:
+                        _RUNTIME.drop_upload_session(up_id)
+                    self._send_json(200, {"ok": True, "user": saved_p.to_public_dict()})
+                    return
+
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 20 * 1024 * 1024:
-                    raise ValidationError("Размер файла профиля должен быть до 18 МБ.")
+                if length <= 0:
+                    raise ValidationError("Файл не передан.")
                 raw_body = self.rfile.read(length)
                 fields, files = _parse_multipart(content_type, raw_body)
                 slot = str(fields.get("slot", "")).strip()
@@ -2051,9 +2127,8 @@ class handler(BaseHTTPRequestHandler):
                 _, fname, fdata, fmime = files[0]
                 saved_p = _RUNTIME.run(
                     storage.upload_profile_media(bot, user.id, slot, fname, fdata, fmime),
-                    timeout=90.0,
+                    timeout=180.0,
                 )
-                # Прогреваем кэш в RAM, чтобы видеоаватар и видеообложка открывались мгновенно без чёрного экрана
                 fid_warm = {
                     "avatar": saved_p.avatar_file_id,
                     "banner": saved_p.banner_file_id,
@@ -2271,8 +2346,8 @@ class handler(BaseHTTPRequestHandler):
             if path == "/api/upload":
                 content_type = self.headers.get("Content-Type", "")
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 100 * 1024 * 1024:
-                    raise ValidationError("Слишком большой размер загрузки.")
+                if length <= 0:
+                    raise ValidationError("Файл не передан.")
                 raw_body = self.rfile.read(length)
                 fields, files = _parse_multipart(content_type, raw_body)
 
@@ -2325,8 +2400,8 @@ class handler(BaseHTTPRequestHandler):
                 code = path.removeprefix("/api/albums/").removesuffix("/photos").strip("/")
                 content_type = self.headers.get("Content-Type", "")
                 length = int(self.headers.get("Content-Length", "0"))
-                if length <= 0 or length > 100 * 1024 * 1024:
-                    raise ValidationError("Слишком большой размер порции загрузки.")
+                if length <= 0:
+                    raise ValidationError("Файл не передан.")
                 raw_body = self.rfile.read(length)
                 _, files = _parse_multipart(content_type, raw_body)
                 photo_files: list[tuple[str, bytes, str]] = []

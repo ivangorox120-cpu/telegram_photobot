@@ -5089,7 +5089,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v101</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v102</div>
       </div>
     </section>
   </main>
@@ -5271,7 +5271,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <button id="peUploadVideoBannerBtn" class="mini-btn" type="button">{ic_upload} Видеообложка</button>
           <button id="peEditBannerPosBtn" class="mini-btn" type="button">{ic_edit} Настроить обложку</button>
           <button id="peClearBannerBtn" class="mini-btn" type="button">Убрать обложку</button>
-          <input id="peBgFile" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+          <input id="peBgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden />
           <button id="peUploadBgBtn" class="mini-btn" type="button">{ic_upload} Загрузить фон</button>
           <button id="peClearBgBtn" class="mini-btn" type="button">Убрать фон</button>
         </div>
@@ -11452,14 +11452,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const btn = $("publishBtn");
         btn.disabled = true;
         const total = state.uploadFiles.length;
-        const MAX_SINGLE_FILE = 500 * 1024 * 1024;
-        const tooHuge = state.uploadFiles.find((e) => e.file && e.file.size > MAX_SINGLE_FILE);
-        if (tooHuge) {{
-          btn.disabled = false;
-          btn.textContent = "Опубликовать альбом";
-          showToast(`Файл «${{tooHuge.file.name}}» превышает допустимый размер 500 МБ`);
-          return;
-        }}
+        // Искусственных ограничений размера файлов нет — всё загружается потоково по 2 МБ
 
         const sendBinaryChunk = (url, blobPart, onPct) => new Promise((resolve, reject) => {{
           const xhr = new XMLHttpRequest();
@@ -13070,14 +13063,68 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         }}
       }});
 
+      async function uploadProfileFileChunked(file, onPct) {{
+        const initRes = await apiFetch("/api/uploads/init", {{
+          method: "POST",
+          retryOnBusy: true,
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{
+            filename: file.name || "profile_media.mp4",
+            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : "application/octet-stream"),
+            total_size: file.size,
+          }}),
+        }});
+        const uploadId = initRes.upload_id;
+        const chunkSize = initRes.chunk_size || (2 * 1024 * 1024);
+        const totalChunks = initRes.total_chunks || Math.max(1, Math.ceil(file.size / chunkSize));
+        for (let ci = 0; ci < totalChunks; ci++) {{
+          const start = ci * chunkSize;
+          const end = Math.min(file.size, start + chunkSize);
+          const slice = file.slice(start, end);
+          let sent = false;
+          let lastErr = null;
+          for (let attempt = 0; attempt < 4; attempt++) {{
+            try {{
+              await new Promise((resolve, reject) => {{
+                const xhr = new XMLHttpRequest();
+                xhr.open("POST", `/api/uploads/${{encodeURIComponent(uploadId)}}/chunk?index=${{ci}}`);
+                if (state.initData) xhr.setRequestHeader("X-Telegram-Init-Data", state.initData);
+                if (state.authToken) xhr.setRequestHeader("X-Telegram-Auth-Token", state.authToken);
+                xhr.setRequestHeader("Content-Type", "application/octet-stream");
+                xhr.upload.onprogress = (ev) => {{
+                  if (ev.lengthComputable && typeof onPct === "function") {{
+                    const pct = Math.min(99, Math.round(((ci + ev.loaded / Math.max(1, ev.total)) / totalChunks) * 100));
+                    onPct(pct);
+                  }}
+                }};
+                xhr.onload = () => {{
+                  if (xhr.status >= 200 && xhr.status < 300) resolve();
+                  else {{
+                    let msg = `Ошибка фрагмента ${{ci + 1}}/${{totalChunks}} (код ${{xhr.status}})`;
+                    try {{ const j = JSON.parse(xhr.responseText); if (j && j.error) msg = j.error; }} catch (_) {{}}
+                    reject(new Error(msg));
+                  }}
+                }};
+                xhr.onerror = () => reject(new Error("Обрыв сети при загрузке фрагмента"));
+                xhr.send(slice);
+              }});
+              sent = true;
+              if (typeof onPct === "function") onPct(Math.min(99, Math.round(((ci + 1) / totalChunks) * 100)));
+              break;
+            }} catch (err) {{
+              lastErr = err;
+              if (attempt < 3) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            }}
+          }}
+          if (!sent) throw lastErr || new Error("Не удалось загрузить часть файла");
+        }}
+        return uploadId;
+      }}
+
       async function uploadProfileSlot(slot, file) {{
         if (!file) return;
         const isVid = isVideoFile(file);
-        if (isVid && file.size > 18 * 1024 * 1024) {{
-          showToast("Видео для профиля должно быть до 18 МБ");
-          return;
-        }}
-        // Мгновенный локальный предпросмотр до завершения загрузки
+        // Мгновенный локальный предпросмотр до завершения загрузки (без загрузки файла целиком в RAM)
         let previewBlobUrl = "";
         if (isVid && (slot === "avatar" || slot === "banner")) {{
           try {{
@@ -13097,12 +13144,31 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
             renderPePreview();
           }} catch (_) {{}}
         }}
-        const fd = new FormData();
-        fd.append("slot", slot);
-        fd.append("file", file, file.name);
-        showToast(isVid ? "Загрузка видео в профиль…" : "Загрузка изображения…");
+        const slotBtn = slot === "avatar"
+          ? (isVid ? $("peUploadVideoAvatarBtn") : $("peUploadAvatarBtn"))
+          : (slot === "banner" ? (isVid ? $("peUploadVideoBannerBtn") : $("peUploadBannerBtn")) : null);
+        const origBtnHtml = slotBtn ? slotBtn.innerHTML : "";
+        if (slotBtn) slotBtn.disabled = true;
+        showToast(isVid ? "Загрузка видео в профиль…" : "Загрузка файла…");
         try {{
-          const res = await apiFetch("/api/profile/media", {{ method: "POST", body: fd, retryOnBusy: true }});
+          let res;
+          if (isVid || file.size > 4 * 1024 * 1024) {{
+            const upId = await uploadProfileFileChunked(file, (pct) => {{
+              if (slotBtn) slotBtn.textContent = `Загрузка ${{pct}}%…`;
+            }});
+            if (slotBtn) slotBtn.textContent = "Сохранение…";
+            res = await apiFetch("/api/profile/media", {{
+              method: "POST",
+              retryOnBusy: true,
+              headers: {{ "Content-Type": "application/json" }},
+              body: JSON.stringify({{ slot, upload_id: upId }}),
+            }});
+          }} else {{
+            const fd = new FormData();
+            fd.append("slot", slot);
+            fd.append("file", file, file.name);
+            res = await apiFetch("/api/profile/media", {{ method: "POST", body: fd, retryOnBusy: true }});
+          }}
           if (res && res.user) {{
             state.user = {{ ...state.user, ...res.user }};
             state.profileCache.delete(state.user.id);
@@ -13127,6 +13193,10 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
             showToast(isVid ? "Видео сохранено в профиль" : "Изображение обновлено");
           }}
         }} finally {{
+          if (slotBtn) {{
+            slotBtn.disabled = false;
+            slotBtn.innerHTML = origBtnHtml;
+          }}
           if (previewBlobUrl) {{
             setTimeout(() => {{ try {{ URL.revokeObjectURL(previewBlobUrl); }} catch (_) {{}} }}, 3000);
           }}
