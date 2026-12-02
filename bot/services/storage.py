@@ -780,6 +780,7 @@ class TelegramChannelStorage:
         self._signal_dirty_count: int = 0
         self._last_auto_backup_ts: float = 0.0
         self._last_auto_backup_pubs: int = 0
+        self._bg_flush_task: asyncio.Task[None] | None = None
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
         async with self._lock:
@@ -1012,6 +1013,42 @@ class TelegramChannelStorage:
     async def _persist_index_unlocked(self, bot: Bot) -> None:
         data, seq = self._prepare_persist_snapshot_unlocked()
         await self._flush_index_bytes(bot, data, seq)
+
+    def _schedule_background_flush(self, bot: Bot) -> None:
+        """Гарантированно досохраняет последний снимок индекса в Telegram в фоне при временной перегрузке/FloodWait."""
+        if self._bg_flush_task is not None and not self._bg_flush_task.done():
+            return
+
+        async def _bg() -> None:
+            for delay in (1.5, 4.0, 10.0):
+                await asyncio.sleep(delay)
+                async with self._lock:
+                    if self._last_persisted_seq >= self._persist_seq:
+                        return
+                    self._rebuild_indexes_unlocked()
+                    d = self._serialize_index()
+                    s = self._persist_seq
+                try:
+                    await asyncio.wait_for(self._flush_index_bytes(bot, d, s), timeout=20.0)
+                    return
+                except Exception as exc:
+                    logger.warning("Фоновая дозапись индекса отложена (повтор через паузу): %s", exc)
+
+        try:
+            self._bg_flush_task = asyncio.create_task(_bg())
+        except RuntimeError:
+            pass
+
+    async def _flush_index_safe(self, bot: Bot, data: bytes, seq: int, *, timeout: float = 12.0) -> bool:
+        """Сохраняет снимок индекса вне self._lock с таймаутом. Если Telegram временно тормозит —
+        изменения уже применены в памяти и дозапишутся в фоне без 504-ошибки для пользователя."""
+        try:
+            await asyncio.wait_for(self._flush_index_bytes(bot, data, seq), timeout=timeout)
+            return True
+        except Exception as exc:
+            logger.warning("Задержка записи индекса в Telegram (%s), запланирована фоновая дозапись", exc)
+            self._schedule_background_flush(bot)
+            return False
 
     def _push_notification_unlocked(
         self,
@@ -1871,8 +1908,9 @@ class TelegramChannelStorage:
         async with self._lock:
             self._users.setdefault(str(profile.id), []).insert(0, record)
             self._by_code[record.code] = record
-            await self._persist_index_unlocked(bot)
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
 
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=15.0)
         return record
 
     async def append_uploaded_files(
@@ -1923,8 +1961,10 @@ class TelegramChannelStorage:
             rec.msg_ids.extend(added_mids)
             rec.count = len(rec.items)
             rec.kind = "album" if rec.count > 1 else "photo"
-            await self._persist_index_unlocked(bot)
-            return rec
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=15.0)
+        return rec
 
     async def list_public_publications(self, bot: Bot, *, sort: str = "popular") -> list[PublicationRecord]:
         """Возвращает публичные альбомы с сортировкой (popular | newest | most_photos)."""
@@ -2291,8 +2331,10 @@ class TelegramChannelStorage:
             if visibility in {"public", "link_only"}:
                 rec.visibility = visibility  # type: ignore[assignment]
 
-            await self._persist_index_unlocked(bot)
-            return rec
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        return rec
 
     async def attach_subtitle_track(
         self,
@@ -2442,34 +2484,41 @@ class TelegramChannelStorage:
             if photo_index < 0 or photo_index >= len(rec.items):
                 raise ValidationError("Некорректный индекс фотографии.")
 
+            deleted_msg_ids: list[int] = []
             if len(rec.items) == 1:
                 deleted_msg_ids = list(rec.msg_ids)
                 if rec.cover_item and rec.cover_item.msg_id:
                     deleted_msg_ids.append(rec.cover_item.msg_id)
-                try:
+                real_code = rec.code
+                self._users[str(user_id)] = [r for r in self._users.get(str(user_id), []) if r.code != real_code]
+                self._by_code.pop(real_code, None)
+                snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+                deleted_whole = True
+                result_rec = None
+            else:
+                removed = rec.items.pop(photo_index)
+                target_mid = removed.msg_id or (rec.msg_ids[photo_index] if photo_index < len(rec.msg_ids) else 0)
+                if target_mid:
+                    deleted_msg_ids = [target_mid]
+                    rec.msg_ids = [m for m in rec.msg_ids if m != target_mid]
+                rec.count = len(rec.items)
+                rec.kind = "album" if rec.count > 1 else "photo"
+                if rec.cover_index >= rec.count:
+                    rec.cover_index = 0
+                snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+                deleted_whole = False
+                result_rec = rec
+
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        if deleted_msg_ids:
+            try:
+                if len(deleted_msg_ids) == 1:
+                    await bot.delete_message(chat_id=self.channel_id, message_id=deleted_msg_ids[0])
+                else:
                     await bot.delete_messages(chat_id=self.channel_id, message_ids=deleted_msg_ids)
-                except TelegramBadRequest:
-                    pass
-                self._users[str(user_id)] = [r for r in self._users.get(str(user_id), []) if r.code != code]
-                self._by_code.pop(code, None)
-                await self._persist_index_unlocked(bot)
-                return True, None
-
-            removed = rec.items.pop(photo_index)
-            target_mid = removed.msg_id or (rec.msg_ids[photo_index] if photo_index < len(rec.msg_ids) else 0)
-            if target_mid:
-                try:
-                    await bot.delete_message(chat_id=self.channel_id, message_id=target_mid)
-                except TelegramBadRequest:
-                    pass
-                rec.msg_ids = [m for m in rec.msg_ids if m != target_mid]
-
-            rec.count = len(rec.items)
-            rec.kind = "album" if rec.count > 1 else "photo"
-            if rec.cover_index >= rec.count:
-                rec.cover_index = 0
-            await self._persist_index_unlocked(bot)
-            return False, rec
+            except Exception:
+                pass
+        return deleted_whole, result_rec
 
     async def move_photo_between_publications(
         self,

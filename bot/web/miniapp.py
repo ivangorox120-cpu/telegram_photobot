@@ -5068,7 +5068,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v97</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v98</div>
       </div>
     </section>
   </main>
@@ -6054,9 +6054,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 if (res.status === 401 || res.status === 403) fallbackMsg = "Сессия истекла — перезапустите приложение";
                 else if (res.status === 413) fallbackMsg = "Слишком большой размер фрагмента";
                 else if (isBusy) {{
-                  fallbackMsg = String(url).includes("/api/upload/")
-                    ? "Сервер временно занят — нажмите «Продолжить загрузку»"
-                    : "Сервер временно перегружен — попробуйте через пару секунд";
+                  if (String(url).includes("/api/upload")) {{
+                    fallbackMsg = "Хранилище временно занято — нажмите «Продолжить загрузку»";
+                  }} else if (res.status === 504) {{
+                    fallbackMsg = "Превышено время ожидания ответа сервера (504) — попробуйте повторить сохранение";
+                  }} else {{
+                    fallbackMsg = `Сервер временно недоступен (код ${{res.status}}) — попробуйте через пару секунд`;
+                  }}
                 }}
                 const err = new Error((data && data.error) || fallbackMsg);
                 err.status = res.status;
@@ -10800,23 +10804,48 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         if (!files.length || !state.currentAlbum) return;
         const addBtn = $("editAddPhotosBtn");
         addBtn.disabled = true;
-        const CHUNK_SIZE = 1;
         try {{
-          for (let offset = 0; offset < files.length; offset += CHUNK_SIZE) {{
-            const chunk = files.slice(offset, offset + CHUNK_SIZE);
-            addBtn.textContent = `Загрузка ${{offset + chunk.length}}/${{files.length}}…`;
-            const fd = new FormData();
-            chunk.forEach((f) => fd.append("photos", f, f.name));
-            const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/photos`, {{
-              method: "POST",
-              body: fd,
-            }});
-            state.currentAlbum = res.album;
+          for (let idx = 0; idx < files.length; idx++) {{
+            const f = files[idx];
+            addBtn.textContent = `Загрузка ${{idx + 1}}/${{files.length}}…`;
+            if ((f.size > 4 * 1024 * 1024 || isVideoFile(f)) && typeof uploadFileChunked === "function") {{
+              const holder = {{ uploadId: null, uploadedChunks: new Set(), totalChunks: 0 }};
+              const upId = await uploadFileChunked(f, holder, (pct) => {{
+                addBtn.textContent = `Загрузка ${{idx + 1}}/${{files.length}} (${{Math.round(pct)}}%)…`;
+              }});
+              const pubRes = await apiFetch("/api/uploads/publish", {{
+                method: "POST",
+                retryOnBusy: true,
+                headers: {{ "Content-Type": "application/json" }},
+                body: JSON.stringify({{
+                  album_code: state.currentAlbum.code,
+                  items: [{{ upload_id: upId }}],
+                }}),
+              }});
+              if (pubRes && pubRes.job && pubRes.job.job_id && typeof waitPublishJob === "function") {{
+                const doneAlb = await waitPublishJob(pubRes.job.job_id, (txt) => {{
+                  addBtn.textContent = txt || `Сохранение ${{idx + 1}}/${{files.length}}…`;
+                }});
+                if (doneAlb) state.currentAlbum = doneAlb;
+              }} else if (pubRes && pubRes.album) {{
+                state.currentAlbum = pubRes.album;
+              }}
+            }} else {{
+              const fd = new FormData();
+              fd.append("photos", f, f.name);
+              const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/photos`, {{
+                method: "POST",
+                retryOnBusy: true,
+                body: fd,
+              }});
+              if (res && res.album) state.currentAlbum = res.album;
+            }}
           }}
+          state.albumCache.delete(state.currentAlbum.code);
           renderAlbumPage();
           renderEditPhotosGrid();
-          await refreshLists();
-          showToast("Фото добавлены в пост");
+          showToast("Медиа добавлены в пост");
+          try {{ await refreshLists(); }} catch (_) {{}}
         }} catch (err) {{
           showToast(err.message);
         }} finally {{
@@ -10835,11 +10864,18 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           switchView("mine", "Мои публикации");
         }});
       }});
+      let _editSaveInFlight = false;
       $("editSaveBtn").addEventListener("click", async () => {{
-        if (!state.currentAlbum) return;
+        if (!state.currentAlbum || _editSaveInFlight) return;
+        const saveBtn = $("editSaveBtn");
+        const prevText = saveBtn.textContent || "Сохранить";
+        _editSaveInFlight = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Сохранение…";
         try {{
           const updated = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}`, {{
             method: "PATCH",
+            retryOnBusy: true,
             headers: {{ "Content-Type": "application/json" }},
             body: JSON.stringify({{
               title: $("editTitleInput").value,
@@ -10859,10 +10895,15 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           state.currentAlbum.allow_download = updated.allow_download;
           $("editModal").classList.remove("open");
           renderAlbumPage();
-          await refreshLists();
           showToast("Сохранено");
+          try {{ await refreshLists(); }} catch (_) {{}}
         }} catch (err) {{
-          showToast(err.message);
+          // При ошибке оставляем редактор открытым, не сбрасывая введённый текст и медиафайлы
+          showToast((err && err.message) || "Не удалось сохранить изменения — попробуйте ещё раз");
+        }} finally {{
+          _editSaveInFlight = false;
+          saveBtn.disabled = false;
+          saveBtn.textContent = prevText;
         }}
       }});
 

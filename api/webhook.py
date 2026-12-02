@@ -1135,7 +1135,7 @@ class handler(BaseHTTPRequestHandler):
         elif isinstance(exc, StorageError):
             self._send_json(400, {"ok": False, "error": str(exc)})
         elif isinstance(exc, TimeoutError):
-            self._send_json(504, {"ok": False, "error": "Telegram долго отвечает. Попробуйте загрузить меньше файлов за раз."})
+            self._send_json(504, {"ok": False, "error": "Хранилище Telegram отвечало слишком долго (504). Данные в редакторе сохранены — нажмите «Сохранить» ещё раз."})
         else:
             logger.exception("API error: %s", exc)
             self._send_json(500, {"ok": False, "error": f"Ошибка сервера ({type(exc).__name__}). Попробуйте ещё раз."})
