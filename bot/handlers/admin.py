@@ -621,12 +621,29 @@ async def cb_admin(
             await callback.answer(f"Ошибка перезагрузки: {str(exc)[:100]}", show_alert=True)
         return
 
+    if cmd == "recover_stop":
+        ev = getattr(suite, "_recovery_stop_event", None)
+        if ev is not None:
+            ev.set()
+            await callback.answer("Останавливаю и сохраняю найденное…")
+        else:
+            await callback.answer("Восстановление не запущено")
+        return
+
     if cmd == "recover":
-        if getattr(suite, "_recovery_running", False):
-            await callback.answer("Восстановление уже запущено, подождите…", show_alert=True)
-            return
+        # Если предыдущая задача ещё висит — мягко останавливаем и перезапускаем
+        old_task = getattr(suite, "_recovery_task", None)
+        old_ev = getattr(suite, "_recovery_stop_event", None)
+        if old_task is not None and not old_task.done():
+            if old_ev is not None:
+                old_ev.set()
+            old_task.cancel()
+            await asyncio.sleep(0.1)
+
+        stop_ev = asyncio.Event()
+        suite._recovery_stop_event = stop_ev
         suite._recovery_running = True
-        await callback.answer("Сканирование запущено в фоне!")
+        await callback.answer("Восстановление запущено!")
         owner_id = callback.from_user.id if callback.from_user else (settings.admin_ids[0] if settings.admin_ids else 8414054937)
         owner_name = (callback.from_user.full_name if callback.from_user else "") or "Администратор"
         owner_uname = (callback.from_user.username if callback.from_user else "") or ""
@@ -635,20 +652,32 @@ async def cb_admin(
         )
         msg_chat_id = callback.message.chat.id if callback.message else owner_id
         msg_id = callback.message.message_id if callback.message else None
-        back_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")]])
+        prog_kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="⏹ Остановить и применить", callback_data="adm:recover_stop")],
+                [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+            ]
+        )
+        done_kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="♻️ Перезагрузить БД", callback_data="adm:reload")],
+                [InlineKeyboardButton(text="⬅️ В меню", callback_data="adm:menu")],
+            ]
+        )
 
         await _safe_edit(
             callback,
-            "🛠 <b>Восстановление публикаций запущено в фоне…</b>\n\n"
-            "Прогресс будет обновляться прямо в этом сообщении.",
-            back_kb,
+            "🛠 <b>Восстановление публикаций запущено…</b>\n\n"
+            "Прогресс обновляется каждые 10 сообщений. Нажмите «⏹ Остановить и применить», если нужно завершить раньше.",
+            prog_kb,
         )
 
         async def _bg_recover() -> None:
             try:
-                async def _on_prog(scanned: int, total: int, found_files: int, max_mid: int) -> None:
+                async def _on_prog(scanned: int, total: int, found_files: int, max_mid: int, note: str = "") -> None:
                     if msg_id is None:
                         return
+                    extra = f"\n{html.escape(note)}" if note else ""
                     try:
                         await bot.edit_message_text(
                             chat_id=msg_chat_id,
@@ -656,17 +685,28 @@ async def cb_admin(
                             text=(
                                 "🛠 <b>Восстановление публикаций из канала…</b>\n\n"
                                 f"• Проверено: <b>{scanned} / {total}</b> (до ID {max_mid})\n"
-                                f"• Найдено медиафайлов: <b>{found_files}</b>"
+                                f"• Найдено медиафайлов: <b>{found_files}</b>{extra}"
                             ),
-                            reply_markup=back_kb,
+                            reply_markup=prog_kb,
                             parse_mode="HTML",
                         )
                     except Exception:
                         pass
 
                 res = await storage.recover_from_channel(
-                    bot, owner_profile=owner_prof, max_scan=5000, progress_cb=_on_prog, replace_overlapping=True
+                    bot,
+                    owner_profile=owner_prof,
+                    max_scan=5000,
+                    progress_cb=_on_prog,
+                    replace_overlapping=True,
+                    stop_event=stop_ev,
                 )
+                # Принудительно перезагружаем индекс в память, чтобы Mini App сразу увидел обновлённую базу
+                try:
+                    await storage.ensure_loaded(bot, force_reload=True)
+                except Exception:
+                    pass
+
                 mode_label = (
                     "из старой копии photobot_index.json"
                     if res["mode"] == "backup_json"
@@ -681,7 +721,7 @@ async def cb_admin(
                         f"• Проверено бэкапов в канале: <b>{res.get('backups_checked', 0)}</b> (авторов: <b>{res.get('distinct_authors', 0)}</b>)\n\n"
                         if res["mode"] == "backup_json" else "\n"
                     )
-                    + "Откройте Mini App и обновите ленту."
+                    + "Кэш базы обновлён — откройте Mini App и обновите ленту."
                 )
                 if msg_id is not None:
                     try:
@@ -689,23 +729,25 @@ async def cb_admin(
                             chat_id=msg_chat_id,
                             message_id=msg_id,
                             text=final_txt,
-                            reply_markup=back_kb,
+                            reply_markup=done_kb,
                             parse_mode="HTML",
                         )
                     except Exception:
-                        await bot.send_message(chat_id=msg_chat_id, text=final_txt, reply_markup=back_kb, parse_mode="HTML")
+                        await bot.send_message(chat_id=msg_chat_id, text=final_txt, reply_markup=done_kb, parse_mode="HTML")
                 else:
-                    await bot.send_message(chat_id=msg_chat_id, text=final_txt, reply_markup=back_kb, parse_mode="HTML")
+                    await bot.send_message(chat_id=msg_chat_id, text=final_txt, reply_markup=done_kb, parse_mode="HTML")
+            except asyncio.CancelledError:
+                pass
             except Exception as exc:
                 err_txt = f"❌ <b>Ошибка восстановления:</b> {html.escape(str(exc))}"
                 try:
-                    await bot.send_message(chat_id=msg_chat_id, text=err_txt, reply_markup=back_kb, parse_mode="HTML")
+                    await bot.send_message(chat_id=msg_chat_id, text=err_txt, reply_markup=done_kb, parse_mode="HTML")
                 except Exception:
                     pass
             finally:
                 suite._recovery_running = False
 
-        asyncio.create_task(_bg_recover())
+        suite._recovery_task = asyncio.create_task(_bg_recover())
         return
 
     await callback.answer("Неизвестная команда")

@@ -3480,6 +3480,7 @@ class TelegramChannelStorage:
         max_scan: int = 5000,
         progress_cb: Any | None = None,
         replace_overlapping: bool = True,
+        stop_event: asyncio.Event | None = None,
     ) -> dict[str, Any]:
         """Сканирует приватный канал-хранилище через forward_message+delete_message в личку админа
         (лимит Telegram ~25-30 msg/s вместо 20 msg/min в канале):
@@ -3515,6 +3516,20 @@ class TelegramChannelStorage:
         }
 
         temp_fwd_ids: list[int] = []
+        last_prog_ts = 0.0
+
+        async def _notify_prog(note: str = "") -> None:
+            nonlocal last_prog_ts
+            if not progress_cb:
+                return
+            now_m = time.monotonic()
+            if not note and scanned != 1 and scanned != total_to_scan and (scanned % 10 != 0) and (now_m - last_prog_ts < 4.0):
+                return
+            last_prog_ts = now_m
+            try:
+                await asyncio.wait_for(progress_cb(scanned, total_to_scan, len(raw_media), max_mid, note), timeout=6.0)
+            except Exception:
+                pass
 
         async def _cleanup_temp_fwds() -> None:
             if not temp_fwd_ids:
@@ -3525,41 +3540,44 @@ class TelegramChannelStorage:
                 chunk = ids_copy[chunk_start:chunk_start + 90]
                 try:
                     if hasattr(bot, "delete_messages"):
-                        await bot.delete_messages(chat_id=fwd_target, message_ids=chunk)
+                        await asyncio.wait_for(bot.delete_messages(chat_id=fwd_target, message_ids=chunk), timeout=10.0)
                         continue
                 except Exception:
                     pass
                 for fid_del in chunk:
                     try:
-                        await bot.delete_message(chat_id=fwd_target, message_id=fid_del)
+                        await asyncio.wait_for(bot.delete_message(chat_id=fwd_target, message_id=fid_del), timeout=6.0)
                     except Exception:
                         pass
 
-        # Сканируем от новых к старым: пустые ID пролетают за 0.02s, а реальные пересылки идут по 0.75s (<1 msg/s на чат)
         try:
             for mid in range(max_mid - 1, start_mid - 1, -1):
+                if stop_event is not None and stop_event.is_set():
+                    break
                 if mid == self._pinned_message_id:
                     continue
                 scanned += 1
-                if progress_cb and (scanned == 1 or scanned % 25 == 0 or scanned == total_to_scan):
-                    try:
-                        await progress_cb(scanned, total_to_scan, len(raw_media), max_mid)
-                    except Exception:
-                        pass
+                await _notify_prog()
 
                 fwd = None
-                for attempt in range(3):
+                for attempt in range(2):
+                    if stop_event is not None and stop_event.is_set():
+                        break
                     try:
-                        fwd = await bot.forward_message(
-                            chat_id=fwd_target,
-                            from_chat_id=self.channel_id,
-                            message_id=mid,
-                            disable_notification=True,
+                        fwd = await asyncio.wait_for(
+                            bot.forward_message(
+                                chat_id=fwd_target,
+                                from_chat_id=self.channel_id,
+                                message_id=mid,
+                                disable_notification=True,
+                            ),
+                            timeout=12.0,
                         )
                         break
                     except TelegramRetryAfter as exc:
-                        wait_s = min(float(getattr(exc, "retry_after", 10.0) or 10.0) + 2.0, 120.0)
-                        logger.warning("FloodWait при восстановлении канала: ждём %.1f сек (mid=%s)", wait_s, mid)
+                        wait_s = min(float(getattr(exc, "retry_after", 5.0) or 5.0) + 1.0, 30.0)
+                        await _cleanup_temp_fwds()
+                        await _notify_prog(f"⏳ Пауза Telegram {int(wait_s)} сек…")
                         await asyncio.sleep(wait_s)
                     except TelegramForbiddenError:
                         if fwd_target != self.channel_id:
@@ -3567,7 +3585,7 @@ class TelegramChannelStorage:
                             fwd_target = self.channel_id
                             continue
                         break
-                    except TelegramBadRequest:
+                    except (TelegramBadRequest, asyncio.TimeoutError):
                         break
                     except Exception:
                         break
@@ -3577,12 +3595,12 @@ class TelegramChannelStorage:
                     continue
 
                 temp_fwd_ids.append(int(fwd.message_id))
-                if len(temp_fwd_ids) >= 30:
+                if len(temp_fwd_ids) >= 8:
                     await _cleanup_temp_fwds()
 
                 cap = (getattr(fwd, "caption", None) or "").strip()
                 if cap.startswith("[TEST]") or cap.startswith("[BOT]"):
-                    await asyncio.sleep(0.75)
+                    await asyncio.sleep(0.45)
                     continue
 
                 doc = getattr(fwd, "document", None)
@@ -3610,11 +3628,10 @@ class TelegramChannelStorage:
                     if fn_low.startswith("photobot_index") and fn_low.endswith(".json"):
                         try:
                             buf = io.BytesIO()
-                            await bot.download(doc, destination=buf)
+                            await asyncio.wait_for(bot.download(doc, destination=buf), timeout=12.0)
                             b_bytes = buf.getvalue()
                             payload = json.loads(b_bytes.decode("utf-8"))
                             if isinstance(payload, dict) and isinstance(payload.get("users"), dict):
-                                pub_cnt = sum(len(v) for v in payload["users"].values() if isinstance(v, list))
                                 backups_checked += 1
                                 users_map = payload["users"]
                                 distinct_authors = sum(
@@ -3630,6 +3647,7 @@ class TelegramChannelStorage:
                                             engagement += int(it_p.get("views", 0) or 0)
                                             engagement += len(it_p.get("comments", []) or []) * 5
                                             engagement += len(it_p.get("reactions", {}) or {}) * 5
+                                pub_cnt = sum(len(v) for v in users_map.values() if isinstance(v, list))
                                 score = (distinct_authors, engagement, pub_cnt)
                                 if pub_cnt > 0 and score > best_backup_score:
                                     best_backup_score = score
@@ -3637,10 +3655,10 @@ class TelegramChannelStorage:
                                     best_backup_bytes = b_bytes
                         except Exception:
                             pass
-                        await asyncio.sleep(0.75)
+                        await asyncio.sleep(0.45)
                         continue
                     if fn_low in skip_names or fn_low.startswith("avatar_") or fn_low.startswith("banner_"):
-                        await asyncio.sleep(0.75)
+                        await asyncio.sleep(0.45)
                         continue
                     mime = (getattr(doc, "mime_type", None) or "").strip() or "application/octet-stream"
                     raw_media.append({
@@ -3691,7 +3709,7 @@ class TelegramChannelStorage:
                         "height": int(getattr(best_p, "height", 0) or 0),
                     })
 
-                await asyncio.sleep(0.75)
+                await asyncio.sleep(0.45)
         finally:
             await _cleanup_temp_fwds()
 
