@@ -206,6 +206,7 @@ class UserProfile:
                     "mime_type": str(tr.get("mime_type", "audio/mpeg") or "audio/mpeg"),
                     "file_size": int(tr.get("file_size", 0) or 0),
                     "audio_url": f"/media/profile/{self.id}/track/{tr.get('id', '')}",
+                    "download_url": f"/media/profile/{self.id}/track/{tr.get('id', '')}?download=1",
                     "cover_url": (f"/media/profile/{self.id}/track_cover/{tr.get('id', '')}" if tr.get("cover_file_id") else ""),
                     "is_primary": bool(tr.get("id") and tr.get("id") == self.primary_track_id),
                     "created_at": str(tr.get("created_at", "")),
@@ -1815,11 +1816,21 @@ class TelegramChannelStorage:
             fid = str(tr.get("file_id", "") or "")
             if not fid:
                 return None
+            t_mime = str(tr.get("mime_type", "audio/mpeg") or "audio/mpeg")
+            t_ext = {
+                "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/aac": ".aac",
+                "audio/ogg": ".ogg", "audio/wav": ".wav", "audio/flac": ".flac",
+                "audio/webm": ".webm", "audio/amr": ".amr", "audio/x-ms-wma": ".wma",
+                "audio/aiff": ".aiff",
+            }.get(t_mime.lower(), ".mp3")
+            t_label = " - ".join(p for p in [str(tr.get("artist", "") or "").strip(), str(tr.get("title", "") or "").strip()] if p) or "track"
+            safe_stem = re.sub(r'[\\/:*?"<>|]+', "_", t_label).strip(" .")[:80] or "track"
             return MediaItem(
                 file_id=fid,
                 file_unique_id=fid,
-                mime_type=str(tr.get("mime_type", "audio/mpeg") or "audio/mpeg"),
+                mime_type=t_mime,
                 media_type="audio",
+                filename=f"{safe_stem}{t_ext}",
                 file_size=int(tr.get("file_size", 0) or 0),
                 chunk_file_ids=[str(x) for x in (tr.get("chunk_file_ids") or []) if x],
                 chunk_size=self.TELEGRAM_CHUNK_BYTES,

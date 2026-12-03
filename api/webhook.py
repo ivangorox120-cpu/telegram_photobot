@@ -1566,6 +1566,13 @@ class handler(BaseHTTPRequestHandler):
                             self._send_json(404, {"ok": False, "error": "profile_track_not_found"})
                             return
                         t_mime = t_item.mime_type or ("image/jpeg" if t_is_cov else "audio/mpeg")
+                        is_dl = (not t_is_cov) and (query.get("download", ["0"])[0] == "1")
+                        dl_disp = ""
+                        if is_dl:
+                            from urllib.parse import quote as _url_quote
+                            t_fn = (getattr(t_item, "filename", "") or f"track_{t_id}.mp3").strip()
+                            ascii_fn = "".join(ch if 32 <= ord(ch) < 127 and ch not in '\"\\' else "_" for ch in t_fn) or f"track_{t_id}.mp3"
+                            dl_disp = f'attachment; filename="{ascii_fn}"; filename*=UTF-8''{_url_quote(t_fn)}'
                         if not t_is_cov and t_item.chunk_file_ids and t_item.file_size > 0:
                             total_t = int(t_item.file_size)
                             range_hdr = self.headers.get("Range", "").strip()
@@ -1594,6 +1601,9 @@ class handler(BaseHTTPRequestHandler):
                             self.send_header("Content-Type", t_mime)
                             self.send_header("Accept-Ranges", "bytes")
                             self.send_header("Content-Length", str(total_t))
+                            self.send_header("X-Content-Type-Options", "nosniff")
+                            if dl_disp:
+                                self.send_header("Content-Disposition", dl_disp)
                             self.send_header("Access-Control-Allow-Origin", "*")
                             self.send_header("Cache-Control", "public, max-age=86400")
                             self.end_headers()
@@ -1635,8 +1645,11 @@ class handler(BaseHTTPRequestHandler):
                         self.send_header("Content-Type", t_mime)
                         self.send_header("Accept-Ranges", "bytes")
                         self.send_header("Content-Length", str(total_t))
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        if dl_disp:
+                            self.send_header("Content-Disposition", dl_disp)
                         self.send_header("Access-Control-Allow-Origin", "*")
-                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length")
+                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length, Content-Disposition")
                         self.send_header("Cache-Control", "public, max-age=86400")
                         self.end_headers()
                         self.wfile.write(raw_t)

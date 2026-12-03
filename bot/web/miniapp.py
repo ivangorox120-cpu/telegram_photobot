@@ -4718,35 +4718,66 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       border-radius: 14px;
     }}
 
-    /* v105: Личная музыка профиля и улучшенные комментарии профиля */
+    /* v108: Премиальный музыкальный блок профиля, единые SVG-иконки и страница композиции */
+    @keyframes fpEqBar {{
+      0%, 100% {{ transform: scaleY(0.24); }}
+      50% {{ transform: scaleY(1); }}
+    }}
+    @keyframes fpCoverBreath {{
+      0%, 100% {{ transform: scale(1.035); }}
+      50% {{ transform: scale(1.065); }}
+    }}
     .prof-music-card {{
       margin-top: 10px;
-      padding: 10px 12px;
-      border-radius: 14px;
+      padding: 11px 13px;
+      border-radius: 16px;
       background: rgba(255,255,255,0.045);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
+      cursor: pointer;
+      transition: border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                  background 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.18s ease;
+    }}
+    .prof-music-card:active {{
+      transform: scale(0.992);
+    }}
+    .prof-music-card.is-playing {{
+      border-color: color-mix(in srgb, var(--prof-accent, var(--accent, #38bdf8)) 52%, var(--border));
+      background: linear-gradient(135deg, rgba(255,255,255,0.065), rgba(255,255,255,0.03));
+      box-shadow: 0 8px 26px rgba(0,0,0,0.28), 0 0 0 1px rgba(255,255,255,0.04) inset;
     }}
     .prof-music-top {{
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
       min-width: 0;
     }}
     .prof-music-cover {{
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      flex: 0 0 44px;
+      position: relative;
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      flex: 0 0 46px;
       overflow: hidden;
-      background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(168,85,247,0.25));
-      border: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(56,189,248,0.20), rgba(168,85,247,0.24));
+      border: 1px solid rgba(255,255,255,0.10);
       display: flex;
       align-items: center;
       justify-content: center;
       color: var(--text);
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }}
+    .prof-music-card.is-playing .prof-music-cover {{
+      animation: fpCoverBreath 3.2s ease-in-out infinite;
+      box-shadow: 0 4px 18px color-mix(in srgb, var(--prof-accent, var(--accent, #38bdf8)) 38%, transparent);
     }}
     .prof-music-cover img {{
       width: 100%;
@@ -4754,8 +4785,51 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       object-fit: cover;
       display: block;
     }}
+    .prof-music-cover-eq {{
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 10, 16, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }}
+    .prof-music-card.is-playing .prof-music-cover-eq {{
+      opacity: 1;
+    }}
+    .fp-eq-bars {{
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2.5px;
+      height: 14px;
+    }}
+    .fp-eq-bars span {{
+      width: 2.5px;
+      height: 100%;
+      border-radius: 2px;
+      background: #fff;
+      transform-origin: bottom center;
+      transform: scaleY(0.26);
+      animation: fpEqBar 0.85s ease-in-out infinite;
+      animation-play-state: paused;
+      will-change: transform;
+    }}
+    .fp-eq-bars span:nth-child(2) {{ animation-delay: 0.16s; animation-duration: 0.72s; }}
+    .fp-eq-bars span:nth-child(3) {{ animation-delay: 0.32s; animation-duration: 0.94s; }}
+    .fp-eq-bars span:nth-child(4) {{ animation-delay: 0.08s; animation-duration: 0.78s; }}
+    .is-playing .fp-eq-bars span {{
+      animation-play-state: running;
+    }}
     .prof-music-meta {{
       flex: 1 1 auto;
+      min-width: 0;
+    }}
+    .prof-music-title-row {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
       min-width: 0;
     }}
     .prof-music-title {{
@@ -4772,19 +4846,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-top: 1px;
+      margin-top: 2px;
     }}
     .prof-music-nav {{
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
       flex: 0 0 auto;
     }}
     .prof-music-btn {{
       width: 32px;
       height: 32px;
       border-radius: 999px;
-      border: 1px solid var(--border);
+      border: 1px solid rgba(255,255,255,0.10);
       background: rgba(255,255,255,0.06);
       color: var(--text);
       display: inline-flex;
@@ -4792,40 +4866,213 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       justify-content: center;
       cursor: pointer;
       padding: 0;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease;
+    }}
+    .prof-music-btn:active {{
+      transform: scale(0.9);
     }}
     .prof-music-btn.play {{
-      width: 36px;
-      height: 36px;
-      background: var(--accent, #fff);
+      position: relative;
+      width: 38px;
+      height: 38px;
+      background: var(--prof-accent, var(--accent, #fff));
       color: #0b0b0d;
       border-color: transparent;
-      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.28);
     }}
+    .fp-play-morph {{
+      position: relative;
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .fp-play-morph svg {{
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    .fp-play-morph .ic-play {{ opacity: 1; transform: scale(1) rotate(0deg); }}
+    .fp-play-morph .ic-pause {{ opacity: 0; transform: scale(0.65) rotate(-25deg); }}
+    .is-playing .fp-play-morph .ic-play {{ opacity: 0; transform: scale(0.65) rotate(25deg); }}
+    .is-playing .fp-play-morph .ic-pause {{ opacity: 1; transform: scale(1) rotate(0deg); }}
+
     .prof-music-controls {{
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       font-size: 11px;
+      font-variant-numeric: tabular-nums;
       color: var(--muted);
     }}
     .prof-music-seek {{
+      -webkit-appearance: none;
+      appearance: none;
       flex: 1 1 auto;
-      accent-color: var(--accent, #38bdf8);
       height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(
+        to right,
+        var(--prof-accent, var(--accent, #38bdf8)) 0%,
+        var(--prof-accent, var(--accent, #38bdf8)) var(--seek-pct, 0%),
+        rgba(255,255,255,0.14) var(--seek-pct, 0%),
+        rgba(255,255,255,0.14) 100%
+      );
+      outline: none;
       cursor: pointer;
     }}
-    .prof-music-vol-row {{
+    .prof-music-seek::-webkit-slider-thumb {{
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 6px rgba(0,0,0,0.45);
+      transition: transform 0.16s ease;
+    }}
+    .prof-music-seek:active::-webkit-slider-thumb {{
+      transform: scale(1.25);
+    }}
+
+    /* Полноэкранная страница композиции (v108) */
+    .track-modal-card {{
+      max-width: 430px;
+      width: 100%;
+      padding: 18px 18px 22px;
+      border-radius: 24px;
+      background: rgba(16, 17, 23, 0.94);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255,255,255,0.10);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+      overflow: hidden;
+    }}
+    .track-modal-head {{
       display: flex;
       align-items: center;
-      gap: 6px;
-      font-size: 11px;
+      justify-content: space-between;
+      gap: 10px;
+    }}
+    .track-modal-art-wrap {{
+      position: relative;
+      width: 220px;
+      height: 220px;
+      margin: 4px auto 2px;
+      border-radius: 22px;
+      overflow: hidden;
+      background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(168,85,247,0.28));
+      border: 1px solid rgba(255,255,255,0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+      box-shadow: 0 18px 44px rgba(0,0,0,0.48);
+      transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+                  box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }}
+    .track-modal-card.is-playing .track-modal-art-wrap {{
+      animation: fpCoverBreath 3.4s ease-in-out infinite;
+      box-shadow: 0 22px 54px color-mix(in srgb, var(--prof-accent, var(--accent, #38bdf8)) 32%, rgba(0,0,0,0.65));
+    }}
+    .track-modal-art-wrap img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }}
+    .track-modal-info {{
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }}
+    .track-modal-title {{
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }}
+    .track-modal-artist {{
+      font-size: 13.5px;
       color: var(--muted);
     }}
-    .prof-music-vol {{
-      width: 78px;
-      accent-color: var(--accent, #38bdf8);
-      height: 4px;
+    .track-modal-badges {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }}
+    .track-meta-pill {{
+      font-size: 11px;
+      color: var(--muted);
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.08);
+    }}
+    .track-modal-controls {{
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      margin-top: 2px;
+    }}
+    .track-modal-controls .prof-music-btn {{
+      width: 44px;
+      height: 44px;
+    }}
+    .track-modal-controls .prof-music-btn.play {{
+      width: 58px;
+      height: 58px;
+    }}
+    .track-modal-controls .fp-play-morph {{
+      width: 24px;
+      height: 24px;
+    }}
+    .track-modal-actions {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+    .track-playlist-mini {{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 148px;
+      overflow-y: auto;
+      padding-top: 4px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+    }}
+    .track-playlist-row {{
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 11px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid transparent;
       cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }}
+    .track-playlist-row.active {{
+      background: rgba(255,255,255,0.08);
+      border-color: color-mix(in srgb, var(--prof-accent, var(--accent, #38bdf8)) 48%, transparent);
     }}
     .comment-author-link {{
       cursor: pointer;
@@ -5259,7 +5506,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v107</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v108</div>
       </div>
     </section>
   </main>
@@ -5381,6 +5628,57 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   </div>
 
   <!-- Полноценный редактор профиля FrankPhoto v50 -->
+  <!-- Полноценная страница композиции профиля (v108) -->
+  <div id="trackDetailModal" class="modal-backdrop" style="z-index:240;">
+    <div id="trackDetailCard" class="modal-card track-modal-card">
+      <div class="track-modal-head">
+        <button id="tdBackBtn" class="icon-btn" type="button" aria-label="Назад в профиль" title="Назад в профиль">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div style="text-align:center;min-width:0;">
+          <div style="font-size:12px;font-weight:600;color:var(--muted);letter-spacing:0.03em;text-transform:uppercase;">Музыка профиля</div>
+          <div id="tdCounter" style="font-size:11px;color:var(--muted);margin-top:1px;"></div>
+        </div>
+        <button id="tdCloseBtn" class="icon-btn" type="button" aria-label="Закрыть" title="Закрыть">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="tdArtWrap" class="track-modal-art-wrap"></div>
+      <div class="track-modal-info">
+        <div class="fp-eq-bars" style="height:16px;margin-bottom:4px;" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+        <div id="tdTitle" class="track-modal-title">—</div>
+        <div id="tdArtist" class="track-modal-artist"></div>
+        <div id="tdBadges" class="track-modal-badges"></div>
+      </div>
+      <div class="prof-music-controls" style="gap:10px;font-size:12px;">
+        <span id="tdCurTime">0:00</span>
+        <input id="tdSeek" type="range" class="prof-music-seek" min="0" max="100" value="0" step="0.2" aria-label="Перемотка трека" />
+        <span id="tdDurTime">0:00</span>
+      </div>
+      <div class="track-modal-controls">
+        <button id="tdPrevBtn" type="button" class="prof-music-btn" aria-label="Предыдущий трек" title="Предыдущий трек">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+        </button>
+        <button id="tdPlayBtn" type="button" class="prof-music-btn play" aria-label="Воспроизвести / Пауза" title="Воспроизвести / Пауза">
+          <span class="fp-play-morph">
+            <svg class="ic-play" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          </span>
+        </button>
+        <button id="tdNextBtn" type="button" class="prof-music-btn" aria-label="Следующий трек" title="Следующий трек">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+        </button>
+      </div>
+      <div class="track-modal-actions">
+        <button id="tdDownloadBtn" type="button" class="btn primary" style="flex:1;justify-content:center;gap:8px;">
+          <svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="tdDownloadLabel">Скачать композицию</span>
+        </button>
+      </div>
+      <div id="tdPlaylist" class="track-playlist-mini" style="display:none;"></div>
+    </div>
+  </div>
+
   <div id="profileEditorModal" class="modal-backdrop" style="z-index:180;">
     <div class="modal-card" style="max-width:460px;max-height:88dvh;overflow-y:auto;">
       <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -12569,29 +12867,357 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         }});
       }}
 
-      // ===== Компактный музыкальный плеер профиля (v105, без автозапуска со звуком) =====
+      // ===== Премиальный музыкальный плеер профиля + страница композиции + скачивание (v108) =====
+      const FP_MUSIC_ICONS = {{
+        music: `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+        musicLg: `<svg style="width:52px;height:52px;opacity:0.82;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`,
+        prev: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>`,
+        next: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>`,
+        playMorph: `<span class="fp-play-morph" aria-hidden="true"><svg class="ic-play" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg><svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></span>`,
+        download: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+        check: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+        star: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+        starFilled: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+        up: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>`,
+        down: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`,
+        trash: `<svg class="ic ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`,
+      }};
+
       const fpMusicState = {{
         audio: new Audio(),
         activeKey: "",
         activeTrackId: "",
-        volume: 0.8,
         uiSyncFns: new Set(),
+        rafId: 0,
+        detailCtx: null,
+        downloading: false,
       }};
       fpMusicState.audio.preload = "metadata";
-      fpMusicState.audio.volume = fpMusicState.volume;
+
       function _fmtAudioTime(sec) {{
         const s = Math.max(0, Math.floor(Number(sec) || 0));
         const m = Math.floor(s / 60);
         const r = s % 60;
         return `${{m}}:${{String(r).padStart(2, "0")}}`;
       }}
+      function _fmtAudioFormat(mime) {{
+        const m = String(mime || "").toLowerCase();
+        if (m.includes("mpeg") || m.includes("mp3")) return "MP3";
+        if (m.includes("mp4") || m.includes("m4a")) return "M4A";
+        if (m.includes("aac")) return "AAC";
+        if (m.includes("ogg") || m.includes("opus")) return "OGG";
+        if (m.includes("wav")) return "WAV";
+        if (m.includes("flac")) return "FLAC";
+        if (m.includes("webm")) return "WebM";
+        return "AUDIO";
+      }}
+      function _fmtAudioExt(mime) {{
+        const map = {{ MP3: ".mp3", M4A: ".m4a", AAC: ".aac", OGG: ".ogg", WAV: ".wav", FLAC: ".flac", WebM: ".webm" }};
+        return map[_fmtAudioFormat(mime)] || ".mp3";
+      }}
+      function _setSeekVisual(seekEl, pct) {{
+        if (!seekEl) return;
+        const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+        seekEl.value = String(clamped);
+        seekEl.style.setProperty("--seek-pct", `${{clamped.toFixed(2)}}%`);
+      }}
       function _notifyMusicUIs() {{
         fpMusicState.uiSyncFns.forEach((fn) => {{
           try {{ fn(); }} catch (_) {{}}
         }});
       }}
-      ["play", "pause", "timeupdate", "loadedmetadata", "ended", "volumechange"].forEach((ev) => {{
+      function _startMusicRaf() {{
+        if (fpMusicState.rafId) return;
+        const step = () => {{
+          if (fpMusicState.audio.paused || fpMusicState.audio.ended) {{
+            fpMusicState.rafId = 0;
+            _notifyMusicUIs();
+            return;
+          }}
+          _notifyMusicUIs();
+          fpMusicState.rafId = requestAnimationFrame(step);
+        }};
+        fpMusicState.rafId = requestAnimationFrame(step);
+      }}
+      fpMusicState.audio.addEventListener("play", () => {{ _notifyMusicUIs(); _startMusicRaf(); }});
+      ["pause", "timeupdate", "loadedmetadata", "ended", "seeking", "seeked"].forEach((ev) => {{
         fpMusicState.audio.addEventListener(ev, _notifyMusicUIs);
+      }});
+      fpMusicState.audio.addEventListener("error", () => {{
+        if (fpMusicState.audio.getAttribute("data-src")) {{
+          showToast("Не удалось загрузить аудиофайл трека");
+        }}
+        _notifyMusicUIs();
+      }});
+
+      function _musicPlayTrack(ownerKey, tr, autoPlay) {{
+        if (!tr || !tr.audio_url) return;
+        const url = tr.audio_url;
+        const sameLoaded = fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId === tr.id && fpMusicState.audio.getAttribute("data-src") === url;
+        if (!sameLoaded) {{
+          fpMusicState.activeKey = ownerKey;
+          fpMusicState.activeTrackId = tr.id;
+          fpMusicState.audio.setAttribute("data-src", url);
+          fpMusicState.audio.src = url;
+        }}
+        if (autoPlay) {{
+          fpMusicState.audio.play().catch((err) => {{
+            showToast("Не удалось воспроизвести трек: " + ((err && err.message) || "ошибка аудио"));
+          }});
+        }}
+        _notifyMusicUIs();
+      }}
+
+      function _musicTogglePlay(ownerKey, tr) {{
+        if (!tr || !tr.audio_url) return;
+        const sameLoaded = fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId === tr.id && fpMusicState.audio.getAttribute("data-src") === tr.audio_url;
+        if (sameLoaded) {{
+          if (fpMusicState.audio.paused) {{
+            fpMusicState.audio.play().catch((err) => {{
+              showToast("Не удалось воспроизвести трек: " + ((err && err.message) || "ошибка аудио"));
+            }});
+          }} else {{
+            fpMusicState.audio.pause();
+          }}
+        }} else {{
+          _musicPlayTrack(ownerKey, tr, true);
+        }}
+      }}
+
+      async function downloadProfileTrack(tr, btnEl, labelEl) {{
+        if (!tr || !tr.audio_url) {{ showToast("Аудиофайл недоступен"); return; }}
+        if (fpMusicState.downloading) return;
+        fpMusicState.downloading = true;
+        const origLabel = labelEl ? labelEl.textContent : "Скачать композицию";
+        if (btnEl) btnEl.disabled = true;
+        if (labelEl) labelEl.textContent = "Подготовка…";
+        const dlPath = tr.download_url || (tr.audio_url + (tr.audio_url.includes("?") ? "&" : "?") + "download=1");
+        const absUrl = new URL(dlPath, window.location.origin).toString();
+        const baseLabel = [tr.artist, tr.title].filter(Boolean).join(" - ") || "track";
+        const safeName = baseLabel.replace(/[\\/:*?"<>|]+/g, "_").trim().slice(0, 80) + _fmtAudioExt(tr.mime_type);
+
+        try {{
+          const tgApp = window.Telegram && window.Telegram.WebApp;
+          if (tgApp && typeof tgApp.downloadFile === "function") {{
+            let tgHandled = false;
+            try {{
+              await new Promise((resolve, reject) => {{
+                tgApp.downloadFile({{ url: absUrl, file_name: safeName }}, (accepted) => {{
+                  tgHandled = true;
+                  if (accepted === false) reject(new Error("Скачивание отменено"));
+                  else resolve();
+                }});
+                setTimeout(() => resolve(), 1500);
+              }});
+              if (tgHandled) {{
+                if (labelEl) labelEl.textContent = "Скачивание начато";
+                showToast(`Скачивание: ${{safeName}}`);
+                setTimeout(() => {{ if (labelEl) labelEl.textContent = origLabel; }}, 2200);
+                return;
+              }}
+            }} catch (_) {{}}
+          }}
+
+          const headers = new Headers();
+          if (state.initData) headers.set("X-Telegram-Init-Data", state.initData);
+          if (state.authToken) headers.set("X-Telegram-Auth-Token", state.authToken);
+          const resp = await fetch(absUrl, {{ headers }});
+          if (!resp.ok) {{
+            throw new Error(`Файл недоступен (код ${{resp.status}})`);
+          }}
+          const ct = (resp.headers.get("Content-Type") || "").toLowerCase();
+          if (ct.includes("text/html") || ct.includes("application/json")) {{
+            throw new Error("Сервер вернул некорректный ответ вместо аудиофайла");
+          }}
+
+          let blob;
+          const totalLen = Number(resp.headers.get("Content-Length") || 0);
+          if (resp.body && typeof resp.body.getReader === "function") {{
+            const reader = resp.body.getReader();
+            const chunks = [];
+            let loaded = 0;
+            while (true) {{
+              const {{ done, value }} = await reader.read();
+              if (done) break;
+              if (value) {{
+                chunks.push(value);
+                loaded += value.byteLength;
+                if (labelEl) {{
+                  labelEl.textContent = totalLen > 0
+                    ? `Загрузка ${{Math.min(99, Math.round((loaded / totalLen) * 100))}}%`
+                    : `Загрузка ${{(loaded / (1024 * 1024)).toFixed(1)}} МБ`;
+                }}
+              }}
+            }}
+            blob = new Blob(chunks, {{ type: ct || tr.mime_type || "audio/mpeg" }});
+          }} else {{
+            blob = await resp.blob();
+          }}
+          if (!blob || blob.size === 0) {{
+            throw new Error("Получен пустой аудиофайл");
+          }}
+
+          const objUrl = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = objUrl;
+          a.download = safeName;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {{
+            a.remove();
+            try {{ URL.revokeObjectURL(objUrl); }} catch (_) {{}}
+          }}, 4000);
+
+          if (labelEl) labelEl.textContent = "Скачано";
+          showToast(`Композиция сохранена: ${{safeName}}`);
+          setTimeout(() => {{ if (labelEl) labelEl.textContent = origLabel; }}, 2400);
+        }} catch (err) {{
+          showToast((err && err.message) || "Не удалось скачать композицию");
+          if (labelEl) labelEl.textContent = origLabel;
+        }} finally {{
+          fpMusicState.downloading = false;
+          if (btnEl) btnEl.disabled = false;
+        }}
+      }}
+
+      // ===== Полноэкранная страница композиции (v108) =====
+      let tdSeeking = false;
+      function _syncTrackDetailUI() {{
+        const ctx = fpMusicState.detailCtx;
+        const modal = $("trackDetailModal");
+        if (!ctx || !modal || !modal.classList.contains("open")) return;
+        const tr = ctx.tracks[ctx.idx] || ctx.tracks[0];
+        if (!tr) return;
+        const loaded = fpMusicState.activeKey === ctx.ownerKey && fpMusicState.activeTrackId === tr.id;
+        const playing = loaded && !fpMusicState.audio.paused;
+        $("trackDetailCard").classList.toggle("is-playing", playing);
+        if (!tdSeeking) {{
+          if (loaded) {{
+            const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
+            const cur = Number.isFinite(fpMusicState.audio.currentTime) ? fpMusicState.audio.currentTime : 0;
+            $("tdCurTime").textContent = _fmtAudioTime(cur);
+            $("tdDurTime").textContent = _fmtAudioTime(dur);
+            _setSeekVisual($("tdSeek"), dur > 0 ? (cur / dur) * 100 : 0);
+          }} else {{
+            $("tdCurTime").textContent = "0:00";
+            $("tdDurTime").textContent = "0:00";
+            _setSeekVisual($("tdSeek"), 0);
+          }}
+        }}
+      }}
+      fpMusicState.uiSyncFns.add(_syncTrackDetailUI);
+
+      function _renderTrackDetailContent() {{
+        const ctx = fpMusicState.detailCtx;
+        if (!ctx || !ctx.tracks.length) return;
+        const tr = ctx.tracks[ctx.idx] || ctx.tracks[0];
+        $("tdCounter").textContent = ctx.tracks.length > 1 ? `Трек ${{ctx.idx + 1}} из ${{ctx.tracks.length}}` : (ctx.ownerName || "");
+        $("tdTitle").textContent = tr.title || "Без названия";
+        $("tdArtist").textContent = tr.artist || "Исполнитель не указан";
+        const art = $("tdArtWrap");
+        if (tr.cover_url) {{
+          art.innerHTML = `<img src="${{escapeHtml(tr.cover_url)}}" alt="" />`;
+          const im = art.querySelector("img");
+          if (im) im.onerror = () => {{ art.innerHTML = FP_MUSIC_ICONS.musicLg; }};
+        }} else {{
+          art.innerHTML = FP_MUSIC_ICONS.musicLg;
+        }}
+        const badges = [];
+        badges.push(_fmtAudioFormat(tr.mime_type));
+        if (tr.file_size > 0) badges.push(`${{(tr.file_size / (1024 * 1024)).toFixed(1)}} МБ`);
+        if (tr.created_at) badges.push(String(tr.created_at).slice(0, 10));
+        $("tdBadges").innerHTML = badges.map((b) => `<span class="track-meta-pill">${{escapeHtml(b)}}</span>`).join("");
+
+        const hasMulti = ctx.tracks.length > 1;
+        $("tdPrevBtn").style.visibility = hasMulti ? "visible" : "hidden";
+        $("tdNextBtn").style.visibility = hasMulti ? "visible" : "hidden";
+
+        const pl = $("tdPlaylist");
+        if (hasMulti) {{
+          pl.style.display = "flex";
+          pl.innerHTML = "";
+          ctx.tracks.forEach((item, i) => {{
+            const row = document.createElement("div");
+            row.className = "track-playlist-row" + (i === ctx.idx ? " active" : "");
+            const cov = item.cover_url
+              ? `<div class="prof-music-cover" style="width:34px;height:34px;flex:0 0 34px;border-radius:8px;"><img src="${{escapeHtml(item.cover_url)}}" alt="" /></div>`
+              : `<div class="prof-music-cover" style="width:34px;height:34px;flex:0 0 34px;border-radius:8px;">${{FP_MUSIC_ICONS.music}}</div>`;
+            row.innerHTML = `${{cov}}<div style="min-width:0;flex:1;"><div class="prof-music-title" style="font-size:12.5px;">${{escapeHtml(item.title || "Без названия")}}</div><div class="prof-music-artist">${{escapeHtml(item.artist || "Исполнитель не указан")}}</div></div>`;
+            row.addEventListener("click", () => {{
+              ctx.idx = i;
+              if (typeof ctx.onIndexChange === "function") ctx.onIndexChange(i);
+              _renderTrackDetailContent();
+              _musicPlayTrack(ctx.ownerKey, ctx.tracks[ctx.idx], true);
+            }});
+            pl.appendChild(row);
+          }});
+        }} else {{
+          pl.style.display = "none";
+          pl.innerHTML = "";
+        }}
+        _syncTrackDetailUI();
+      }}
+
+      function openTrackDetailModal(ownerKey, ownerName, tracks, idx, onIndexChange) {{
+        fpMusicState.detailCtx = {{ ownerKey, ownerName, tracks, idx, onIndexChange }};
+        _renderTrackDetailContent();
+        $("trackDetailModal").classList.add("open");
+      }}
+      function closeTrackDetailModal() {{
+        $("trackDetailModal").classList.remove("open");
+      }}
+      $("tdBackBtn").addEventListener("click", closeTrackDetailModal);
+      $("tdCloseBtn").addEventListener("click", closeTrackDetailModal);
+      $("trackDetailModal").addEventListener("click", (e) => {{
+        if (e.target === $("trackDetailModal")) closeTrackDetailModal();
+      }});
+      $("tdPlayBtn").addEventListener("click", () => {{
+        const ctx = fpMusicState.detailCtx;
+        if (!ctx) return;
+        _musicTogglePlay(ctx.ownerKey, ctx.tracks[ctx.idx]);
+      }});
+      $("tdPrevBtn").addEventListener("click", () => {{
+        const ctx = fpMusicState.detailCtx;
+        if (!ctx || ctx.tracks.length < 2) return;
+        const wasPlaying = !fpMusicState.audio.paused && fpMusicState.activeKey === ctx.ownerKey;
+        ctx.idx = (ctx.idx - 1 + ctx.tracks.length) % ctx.tracks.length;
+        if (typeof ctx.onIndexChange === "function") ctx.onIndexChange(ctx.idx);
+        _renderTrackDetailContent();
+        _musicPlayTrack(ctx.ownerKey, ctx.tracks[ctx.idx], wasPlaying);
+      }});
+      $("tdNextBtn").addEventListener("click", () => {{
+        const ctx = fpMusicState.detailCtx;
+        if (!ctx || ctx.tracks.length < 2) return;
+        const wasPlaying = !fpMusicState.audio.paused && fpMusicState.activeKey === ctx.ownerKey;
+        ctx.idx = (ctx.idx + 1) % ctx.tracks.length;
+        if (typeof ctx.onIndexChange === "function") ctx.onIndexChange(ctx.idx);
+        _renderTrackDetailContent();
+        _musicPlayTrack(ctx.ownerKey, ctx.tracks[ctx.idx], wasPlaying);
+      }});
+      $("tdSeek").addEventListener("pointerdown", () => {{ tdSeeking = true; }});
+      $("tdSeek").addEventListener("input", () => {{
+        const pct = Number($("tdSeek").value) || 0;
+        _setSeekVisual($("tdSeek"), pct);
+        const ctx = fpMusicState.detailCtx;
+        if (!ctx) return;
+        const tr = ctx.tracks[ctx.idx];
+        if (fpMusicState.activeKey === ctx.ownerKey && fpMusicState.activeTrackId === tr.id) {{
+          const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
+          if (dur > 0) {{
+            const target = (pct / 100) * dur;
+            $("tdCurTime").textContent = _fmtAudioTime(target);
+            fpMusicState.audio.currentTime = target;
+          }}
+        }}
+      }});
+      ["pointerup", "change", "pointercancel"].forEach((ev) => {{
+        $("tdSeek").addEventListener(ev, () => {{ tdSeeking = false; _syncTrackDetailUI(); }});
+      }});
+      $("tdDownloadBtn").addEventListener("click", () => {{
+        const ctx = fpMusicState.detailCtx;
+        if (!ctx) return;
+        downloadProfileTrack(ctx.tracks[ctx.idx], $("tdDownloadBtn"), $("tdDownloadLabel"));
       }});
 
       function renderProfileMusicPlayer(boxEl, profileData) {{
@@ -12611,6 +13237,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           fpMusicState.uiSyncFns.delete(boxEl._musicSyncFn);
         }}
         const ownerKey = String(profileData.id || "");
+        const ownerName = profileData.display_name || "Профиль";
         let idx = 0;
         if (profileData.primary_track_id) {{
           const pIdx = tracks.findIndex((t) => t.id === profileData.primary_track_id);
@@ -12623,32 +13250,30 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
 
         boxEl.style.display = "block";
         boxEl.innerHTML = `
-          <div class="prof-music-card">
+          <div class="prof-music-card" data-role="card">
             <div class="prof-music-top">
               <div class="prof-music-cover" data-role="cover"></div>
-              <div class="prof-music-meta">
-                <div class="prof-music-title" data-role="title"></div>
+              <div class="prof-music-meta" data-role="meta">
+                <div class="prof-music-title-row">
+                  <div class="prof-music-title" data-role="title"></div>
+                </div>
                 <div class="prof-music-artist" data-role="artist"></div>
               </div>
               <div class="prof-music-nav">
-                <button type="button" class="prof-music-btn" data-role="prev" title="Предыдущий трек" aria-label="Предыдущий трек">⏮</button>
-                <button type="button" class="prof-music-btn play" data-role="play" title="Воспроизвести / пауза" aria-label="Воспроизвести">▶</button>
-                <button type="button" class="prof-music-btn" data-role="next" title="Следующий трек" aria-label="Следующий трек">⏭</button>
+                <button type="button" class="prof-music-btn" data-role="prev" title="Предыдущий трек" aria-label="Предыдущий трек">${{FP_MUSIC_ICONS.prev}}</button>
+                <button type="button" class="prof-music-btn play" data-role="play" title="Воспроизвести / пауза" aria-label="Воспроизвести">${{FP_MUSIC_ICONS.playMorph}}</button>
+                <button type="button" class="prof-music-btn" data-role="next" title="Следующий трек" aria-label="Следующий трек">${{FP_MUSIC_ICONS.next}}</button>
               </div>
             </div>
             <div class="prof-music-controls">
               <span data-role="curTime">0:00</span>
-              <input type="range" class="prof-music-seek" data-role="seek" min="0" max="100" value="0" step="0.5" aria-label="Позиция трека" />
+              <input type="range" class="prof-music-seek" data-role="seek" min="0" max="100" value="0" step="0.2" aria-label="Позиция трека" />
               <span data-role="durTime">0:00</span>
-            </div>
-            <div class="prof-music-vol-row">
-              <span>🔊</span>
-              <input type="range" class="prof-music-vol" data-role="vol" min="0" max="1" step="0.05" value="${{fpMusicState.volume}}" aria-label="Громкость" />
-              <span data-role="counter" style="margin-left:auto;"></span>
             </div>
           </div>
         `;
 
+        const cardEl = boxEl.querySelector('[data-role="card"]');
         const coverEl = boxEl.querySelector('[data-role="cover"]');
         const titleEl = boxEl.querySelector('[data-role="title"]');
         const artistEl = boxEl.querySelector('[data-role="artist"]');
@@ -12658,103 +13283,93 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const curTimeEl = boxEl.querySelector('[data-role="curTime"]');
         const durTimeEl = boxEl.querySelector('[data-role="durTime"]');
         const seekEl = boxEl.querySelector('[data-role="seek"]');
-        const volEl = boxEl.querySelector('[data-role="vol"]');
-        const counterEl = boxEl.querySelector('[data-role="counter"]');
+        let isDraggingSeek = false;
 
         function currentTrack() {{ return tracks[idx] || tracks[0]; }}
-        function isThisPlaying() {{
-          const tr = currentTrack();
-          return fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId === tr.id && !fpMusicState.audio.paused;
-        }}
         function isThisLoaded() {{
           const tr = currentTrack();
           return fpMusicState.activeKey === ownerKey && fpMusicState.activeTrackId === tr.id;
+        }}
+        function isThisPlaying() {{
+          return isThisLoaded() && !fpMusicState.audio.paused;
         }}
 
         function renderTrackMeta() {{
           const tr = currentTrack();
           titleEl.textContent = tr.title || "Без названия";
           artistEl.textContent = tr.artist || "Исполнитель не указан";
+          const eqHtml = `<div class="prof-music-cover-eq" aria-hidden="true"><div class="fp-eq-bars"><span></span><span></span><span></span><span></span></div></div>`;
           if (tr.cover_url) {{
-            coverEl.innerHTML = `<img src="${{escapeHtml(tr.cover_url)}}" alt="" />`;
+            coverEl.innerHTML = `<img src="${{escapeHtml(tr.cover_url)}}" alt="" />${{eqHtml}}`;
+            const im = coverEl.querySelector("img");
+            if (im) im.onerror = () => {{ coverEl.innerHTML = `${{FP_MUSIC_ICONS.music}}${{eqHtml}}`; }};
           }} else {{
-            coverEl.innerHTML = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
+            coverEl.innerHTML = `${{FP_MUSIC_ICONS.music}}${{eqHtml}}`;
           }}
           prevBtn.style.display = tracks.length > 1 ? "inline-flex" : "none";
           nextBtn.style.display = tracks.length > 1 ? "inline-flex" : "none";
-          counterEl.textContent = tracks.length > 1 ? `Трек ${{idx + 1}} / ${{tracks.length}}` : "Музыка профиля";
         }}
 
         function syncUI() {{
           const active = isThisLoaded();
-          playBtn.textContent = isThisPlaying() ? "⏸" : "▶";
-          volEl.value = String(fpMusicState.audio.volume);
-          if (active) {{
-            const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
-            const cur = Number.isFinite(fpMusicState.audio.currentTime) ? fpMusicState.audio.currentTime : 0;
-            curTimeEl.textContent = _fmtAudioTime(cur);
-            durTimeEl.textContent = _fmtAudioTime(dur);
-            seekEl.value = dur > 0 ? String((cur / dur) * 100) : "0";
-          }} else {{
-            curTimeEl.textContent = "0:00";
-            durTimeEl.textContent = "0:00";
-            seekEl.value = "0";
-          }}
-        }}
-
-        function loadAndPlayTrack(autoPlay) {{
-          const tr = currentTrack();
-          const url = tr.audio_url || "";
-          if (!url) return;
-          if (!isThisLoaded() || fpMusicState.audio.getAttribute("data-src") !== url) {{
-            fpMusicState.activeKey = ownerKey;
-            fpMusicState.activeTrackId = tr.id;
-            fpMusicState.audio.setAttribute("data-src", url);
-            fpMusicState.audio.src = url;
-          }}
-          if (autoPlay) {{
-            fpMusicState.audio.play().catch((err) => {{
-              showToast("Не удалось воспроизвести трек: " + (err.message || "ошибка аудио"));
-            }});
-          }}
-          renderTrackMeta();
-          syncUI();
-        }}
-
-        playBtn.addEventListener("click", () => {{
-          if (isThisLoaded()) {{
-            if (fpMusicState.audio.paused) {{
-              fpMusicState.audio.play().catch(() => {{}});
+          const playing = isThisPlaying();
+          cardEl.classList.toggle("is-playing", playing);
+          if (!isDraggingSeek) {{
+            if (active) {{
+              const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
+              const cur = Number.isFinite(fpMusicState.audio.currentTime) ? fpMusicState.audio.currentTime : 0;
+              curTimeEl.textContent = _fmtAudioTime(cur);
+              durTimeEl.textContent = _fmtAudioTime(dur);
+              _setSeekVisual(seekEl, dur > 0 ? (cur / dur) * 100 : 0);
             }} else {{
-              fpMusicState.audio.pause();
+              curTimeEl.textContent = "0:00";
+              durTimeEl.textContent = "0:00";
+              _setSeekVisual(seekEl, 0);
             }}
-          }} else {{
-            loadAndPlayTrack(true);
           }}
+        }}
+
+        cardEl.addEventListener("click", (e) => {{
+          if (e.target.closest("button, input")) return;
+          openTrackDetailModal(ownerKey, ownerName, tracks, idx, (newIdx) => {{
+            idx = newIdx;
+            renderTrackMeta();
+            syncUI();
+          }});
         }});
-        prevBtn.addEventListener("click", () => {{
+        playBtn.addEventListener("click", (e) => {{
+          e.stopPropagation();
+          _musicTogglePlay(ownerKey, currentTrack());
+        }});
+        prevBtn.addEventListener("click", (e) => {{
+          e.stopPropagation();
+          const wasPlaying = isThisPlaying();
           idx = (idx - 1 + tracks.length) % tracks.length;
-          const wasPlaying = isThisPlaying();
           renderTrackMeta();
-          loadAndPlayTrack(wasPlaying);
+          _musicPlayTrack(ownerKey, currentTrack(), wasPlaying);
         }});
-        nextBtn.addEventListener("click", () => {{
+        nextBtn.addEventListener("click", (e) => {{
+          e.stopPropagation();
+          const wasPlaying = isThisPlaying();
           idx = (idx + 1) % tracks.length;
-          const wasPlaying = isThisPlaying();
           renderTrackMeta();
-          loadAndPlayTrack(wasPlaying);
+          _musicPlayTrack(ownerKey, currentTrack(), wasPlaying);
         }});
+        seekEl.addEventListener("click", (e) => e.stopPropagation());
+        seekEl.addEventListener("pointerdown", () => {{ isDraggingSeek = true; }});
         seekEl.addEventListener("input", () => {{
+          const pct = Number(seekEl.value) || 0;
+          _setSeekVisual(seekEl, pct);
           if (!isThisLoaded()) return;
           const dur = Number.isFinite(fpMusicState.audio.duration) ? fpMusicState.audio.duration : 0;
           if (dur > 0) {{
-            fpMusicState.audio.currentTime = (Number(seekEl.value) / 100) * dur;
+            const target = (pct / 100) * dur;
+            curTimeEl.textContent = _fmtAudioTime(target);
+            fpMusicState.audio.currentTime = target;
           }}
         }});
-        volEl.addEventListener("input", () => {{
-          const v = Math.max(0, Math.min(1, Number(volEl.value)));
-          fpMusicState.volume = v;
-          fpMusicState.audio.volume = v;
+        ["pointerup", "change", "pointercancel"].forEach((ev) => {{
+          seekEl.addEventListener(ev, () => {{ isDraggingSeek = false; syncUI(); }});
         }});
 
         boxEl._musicSyncFn = syncUI;
@@ -13496,7 +14111,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           item.className = "pe-track-item" + (isPrimary ? " primary" : "");
           const covHtml = tr.cover_url
             ? `<div class="prof-music-cover" style="width:36px;height:36px;flex:0 0 36px;"><img src="${{escapeHtml(tr.cover_url)}}" alt="" /></div>`
-            : `<div class="prof-music-cover" style="width:36px;height:36px;flex:0 0 36px;">🎵</div>`;
+            : `<div class="prof-music-cover" style="width:36px;height:36px;flex:0 0 36px;">${{FP_MUSIC_ICONS.music}}</div>`;
           item.innerHTML = `
             ${{covHtml}}
             <div class="pe-track-info">
@@ -13504,10 +14119,10 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
               <div class="prof-music-artist">${{escapeHtml(tr.artist || "Без исполнителя")}}</div>
             </div>
             <div class="pe-track-actions">
-              <button type="button" class="mini-btn" data-act="primary" title="Главный трек">${{isPrimary ? "★" : "☆"}}</button>
-              <button type="button" class="mini-btn" data-act="up" title="Выше" ${{i === 0 ? "disabled" : ""}}>↑</button>
-              <button type="button" class="mini-btn" data-act="down" title="Ниже" ${{i === tracks.length - 1 ? "disabled" : ""}}>↓</button>
-              <button type="button" class="mini-btn" data-act="del" style="color:var(--danger);" title="Удалить">✕</button>
+              <button type="button" class="mini-btn" data-act="primary" title="Главный трек">${{isPrimary ? FP_MUSIC_ICONS.starFilled : FP_MUSIC_ICONS.star}}</button>
+              <button type="button" class="mini-btn" data-act="up" title="Выше" ${{i === 0 ? "disabled" : ""}}>${{FP_MUSIC_ICONS.up}}</button>
+              <button type="button" class="mini-btn" data-act="down" title="Ниже" ${{i === tracks.length - 1 ? "disabled" : ""}}>${{FP_MUSIC_ICONS.down}}</button>
+              <button type="button" class="mini-btn" data-act="del" style="color:var(--danger);" title="Удалить">${{FP_MUSIC_ICONS.trash}}</button>
             </div>
           `;
           const applyServerUser = (u) => {{
