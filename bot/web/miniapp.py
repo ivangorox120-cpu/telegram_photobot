@@ -5259,7 +5259,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v106</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v107</div>
       </div>
     </section>
   </main>
@@ -12406,9 +12406,18 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           const isVideoBn = Boolean(prof.banner_url && (prof.banner_media_type === "video" || String(prof.banner_mime_type || "").toLowerCase().startsWith("video/")));
           const prevMedia = bannerEl.querySelector(".prof-banner-media");
           bannerEl.style.backgroundPosition = `${{posX}}% ${{posY}}%`;
+          const applyBannerFallbackBg = () => {{
+            if (pal.cover) {{
+              bannerEl.style.backgroundImage = `linear-gradient(135deg, ${{pal.cover}} 0%, #14141c 100%)`;
+              bannerEl.style.backgroundSize = "cover";
+            }} else {{
+              const bnp = BANNER_PRESETS.find((x) => x.id === (prof.banner_preset || "")) || BANNER_PRESETS[0];
+              bannerEl.style.backgroundImage = bnp.css;
+              bannerEl.style.backgroundSize = "cover";
+            }}
+          }};
+          applyBannerFallbackBg();
           if (isVideoBn) {{
-            bannerEl.style.backgroundImage = "linear-gradient(135deg, #1b2234 0%, #14141c 100%)";
-            bannerEl.style.backgroundSize = "cover";
             if (prevMedia && prevMedia.tagName === "VIDEO" && prevMedia.getAttribute("data-src") === prof.banner_url) {{
               prevMedia.style.objectPosition = `${{posX}}% ${{posY}}%`;
               prevMedia.style.transform = bZoom > 1.01 ? `scale(${{bZoom}})` : "";
@@ -12426,12 +12435,15 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
                 bv.style.transform = `scale(${{bZoom}})`;
                 bv.style.transformOrigin = `${{posX}}% ${{posY}}%`;
               }}
+              bv.addEventListener("error", () => {{
+                bv.remove();
+                applyBannerFallbackBg();
+              }});
               bannerEl.insertBefore(bv, bannerEl.firstChild);
               _ensureAutoplayVideo(bv);
             }}
           }} else if (prof.banner_url) {{
-            bannerEl.style.backgroundImage = "none";
-            if (prevMedia && prevMedia.tagName === "IMG" && prevMedia.getAttribute("data-src") === prof.banner_url) {{
+            if (prevMedia && prevMedia.tagName === "IMG" && prevMedia.getAttribute("data-src") === prof.banner_url && prevMedia.complete && prevMedia.naturalWidth > 0) {{
               prevMedia.style.objectPosition = `${{posX}}% ${{posY}}%`;
               prevMedia.style.transform = bZoom > 1.01 ? `scale(${{bZoom}})` : "";
               prevMedia.style.transformOrigin = `${{posX}}% ${{posY}}%`;
@@ -12439,26 +12451,32 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
               if (prevMedia) prevMedia.remove();
               const bi = document.createElement("img");
               bi.className = "prof-banner-media";
-              bi.src = prof.banner_url;
-              bi.setAttribute("data-src", prof.banner_url);
               bi.alt = "";
+              bi.style.opacity = "0";
+              bi.style.transition = "opacity 0.18s ease";
               bi.style.objectPosition = `${{posX}}% ${{posY}}%`;
               if (bZoom > 1.01) {{
                 bi.style.transform = `scale(${{bZoom}})`;
                 bi.style.transformOrigin = `${{posX}}% ${{posY}}%`;
               }}
+              bi.addEventListener("load", () => {{
+                if (bi.naturalWidth > 0) {{
+                  bi.style.opacity = "1";
+                }} else {{
+                  bi.remove();
+                  applyBannerFallbackBg();
+                }}
+              }});
+              bi.addEventListener("error", () => {{
+                bi.remove();
+                applyBannerFallbackBg();
+              }});
+              bi.setAttribute("data-src", prof.banner_url);
+              bi.src = prof.banner_url;
               bannerEl.insertBefore(bi, bannerEl.firstChild);
             }}
           }} else {{
             if (prevMedia) prevMedia.remove();
-            if (pal.cover) {{
-              bannerEl.style.backgroundImage = `linear-gradient(135deg, ${{pal.cover}} 0%, #14141c 100%)`;
-              bannerEl.style.backgroundSize = "cover";
-            }} else {{
-              const bnp = BANNER_PRESETS.find((x) => x.id === (prof.banner_preset || "")) || BANNER_PRESETS[0];
-              bannerEl.style.backgroundImage = bnp.css;
-              bannerEl.style.backgroundSize = "cover";
-            }}
           }}
         }}
         if (decoEl) {{
