@@ -1,23 +1,100 @@
-name: Unpack Zip
+name: Unpack Zip & Deploy to FirstVDS
+
 on:
   push:
+    branches: ["main"]
+  workflow_dispatch:
+
 permissions:
   contents: write
+
+concurrency:
+  group: frankphoto-main-pipeline
+  cancel-in-progress: false
+
 jobs:
-  unpack:
+  unpack_verify_deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: |
-          for z in telegram_photobot*.zip; do
-            [ -f "$z" ] || continue
-            unzip -o "$z"
-            cp -r telegram_photobot/. .
-            rm -rf telegram_photobot "$z"
-            git config user.name "github-actions"
-            git config user.email "actions@github.com"
-            git add -A
-            git commit -m "Deploy Mini App v4" || true
-            git push
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Unpack uploaded ZIP archives (if present in repo root)
+        id: unpack
+        run: |
+          shopt -s nullglob
+          zips=( *.zip )
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "No root ZIP files to unpack."
+            exit 0
+          fi
+
+          for z in "${zips[@]}"; do
+            echo "Unpacking: $z"
+            tmp_dir="$(mktemp -d)"
+            unzip -oq "$z" -d "$tmp_dir"
+
+            # Если внутри архива одна корневая папка (например telegram_photobot/), берём её содержимое
+            entries=( "$tmp_dir"/* )
+            src_dir="$tmp_dir"
+            if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
+              src_dir="${entries[0]}"
+            fi
+
+            # Копируем поверх репозитория, защищая .git, .env и локальные БД
+            rsync -a \
+              --exclude='.git/' \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='*.db' \
+              --exclude='*.sqlite*' \
+              --exclude='.venv/' \
+              "$src_dir/" ./
+
+            rm -rf "$tmp_dir" "$z"
           done
-          
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: auto-unpack uploaded update [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Set up Python 3.12 & Node 20
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify Python syntax (0 SyntaxWarnings)
+        run: python -W error::SyntaxWarning -m compileall -q .
+
+      - name: Run smoke tests & Mini App JS syntax check
+        run: |
+          if [ -f scripts/smoke_test.py ]; then
+            python scripts/smoke_test.py
+          fi
+
+      - name: Deploy to FirstVDS (with backup & auto-rollback)
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_USER: ${{ secrets.VDS_USER }}
+          VDS_PORT: ${{ secrets.VDS_PORT }}
+          VDS_SSH_KEY: ${{ secrets.VDS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VDS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          PORT="${VDS_PORT:-22}"
+          USER="${VDS_USER:-root}"
+          ssh-keyscan -p "$PORT" -H "$VDS_HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=15 "${USER}@${VDS_HOST}" \
+            "bash /opt/frankphoto/scripts/deploy_vds.sh main"
+            
