@@ -5120,6 +5120,42 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       gap: 4px;
       flex-shrink: 0;
     }}
+
+    /* FP_GALLERY_V3_ACTIVE: smooth horizontal drag (stage) & vertical TikTok swipe (fullscreen) */
+    body.fp-safe-gallery #stageCounter,
+    body.fp-safe-gallery #lightboxCounter,
+    body.fp-safe-gallery #lightbox.open #lightboxCounter {{ display:none !important; }}
+    body.fp-safe-gallery #stagePrev, body.fp-safe-gallery #stageNext,
+    body.fp-safe-gallery #lightboxPrev, body.fp-safe-gallery #lightboxNext {{
+      display:inline-flex !important; width:32px; height:32px; border:1px solid rgba(255,255,255,0.18);
+      background:rgba(12,12,16,0.34); color:rgba(255,255,255,0.84); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+      z-index:215; opacity:0.78; padding:0; transition:opacity 180ms ease, transform 180ms ease;
+    }}
+    body.fp-safe-gallery #stagePrev[hidden],
+    body.fp-safe-gallery #stageNext[hidden],
+    body.fp-safe-gallery #lightboxPrev[hidden],
+    body.fp-safe-gallery #lightboxNext[hidden] {{ display:none !important; }}
+    body.fp-safe-gallery #lightboxPrev {{ top: max(64px, calc(var(--fp-safe-top, env(safe-area-inset-top)) + 52px)); left:50%; right:auto; transform:translateX(-50%) rotate(90deg); }}
+    body.fp-safe-gallery #lightboxNext {{ top:auto; bottom:max(48px, calc(var(--fp-safe-bottom, env(safe-area-inset-bottom)) + 34px)); left:50%; right:auto; transform:translateX(-50%) rotate(90deg); }}
+    .fp-gallery-hint, #fpLightboxDots {{ display:none; }}
+    body.fp-safe-gallery .fp-gallery-hint:not([hidden]) {{
+      display:block; position:absolute; bottom:12px; left:50%; transform:translateX(-50%);
+      color:rgba(255,255,255,0.88); background:rgba(10,10,14,0.48); border:1px solid rgba(255,255,255,0.16);
+      backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+      padding:4px 12px; border-radius:999px; font-size:11.5px; pointer-events:none; z-index:216; white-space:nowrap;
+    }}
+    body.fp-safe-gallery #lightbox #fpLightboxHint:not([hidden]) {{
+      bottom: max(14px, calc(var(--fp-safe-bottom, env(safe-area-inset-bottom)) + 8px));
+    }}
+    body.fp-safe-gallery #fpLightboxDots:not([hidden]) {{
+      display:flex; position:absolute; right:12px; top:50%; transform:translateY(-50%);
+      flex-direction:column; gap:5px; align-items:center; max-height:60%; z-index:215; pointer-events:none;
+    }}
+    #fpLightboxDots span {{ width:5px; height:5px; flex:0 1 5px; border-radius:8px; background:rgba(255,255,255,0.34); transition:height 220ms cubic-bezier(.22,1,.36,1), background 220ms ease; }}
+    #fpLightboxDots span.active {{ background:rgba(255,255,255,0.92); height:18px; flex-basis:18px; }}
+    body.fp-safe-gallery #stageTrack .carousel-slide.fp-drag-visible {{ visibility:visible; opacity:1; pointer-events:none; z-index:3; will-change:transform, opacity; }}
+    body.fp-safe-gallery #stageTrack .carousel-slide.fp-drag-animate {{ transition:transform 320ms cubic-bezier(.22,1,.36,1), opacity 320ms cubic-bezier(.22,1,.36,1); }}
+    @media(prefers-reduced-motion:reduce) {{ body.fp-safe-gallery #stageTrack .carousel-slide.fp-drag-animate {{ transition-duration:1ms; }} }}
   </style>
 </head>
 <body>
@@ -5315,6 +5351,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
+        <span id="fpStageHint" class="fp-gallery-hint" hidden>‹ Смахни в сторону ›</span>
         <button id="stageNext" class="stage-nav stage-next" style="z-index:10;display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
       <div id="stageDots" class="dots-bar"></div>
@@ -5595,9 +5632,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   <div id="lightbox" class="lightbox">
     <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
     <button id="lightboxClose" class="fs-toggle-btn" type="button" aria-label="Выйти из полноэкранного режима">{ic_fullscreen}</button>
-    <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
+    <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none;" aria-label="Назад">{ic_arrow_left}</button>
     <div id="lightboxTrack" class="carousel-track"></div>
-    <button id="lightboxNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
+    <div id="fpLightboxDots" aria-hidden="true" hidden></div>
+    <span id="fpLightboxHint" class="fp-gallery-hint" hidden>↑ Смахни вверх или вниз ↓</span>
+    <button id="lightboxNext" class="stage-nav stage-next" style="display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
   </div>
 
   <!-- Меню настроек видеоплеера уровня YouTube (качество, скорость, субтитры, ИИ-перевод текста) -->
@@ -6432,11 +6471,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function setRichText(el, rawText) {{
         const escaped = escapeHtml(rawText);
         const withUrls = escaped.replace(
-          /(https?:\/\/[^\s<]+)/gi,
+          /(https?:\\/\\/[^\\s<]+)/gi,
           (url) => `<a class="rich-link" href="${{url}}" target="_blank" rel="noopener noreferrer">${{url}}</a>`
         );
         const withMentions = withUrls.replace(
-          /(^|[\s(])@([A-Za-z0-9_]{{5,32}})\\b/g,
+          /(^|[\\s(])@([A-Za-z0-9_]{{5,32}})\\b/g,
           (m, prefix, uname) => `${{prefix}}<a class="rich-link" href="https://t.me/${{uname}}" target="_blank" rel="noopener noreferrer">@${{uname}}</a>`
         );
         el.innerHTML = withMentions;
@@ -8261,7 +8300,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             if (!f) return;
             try {{
               const rawText = await f.text();
-              await ctrl.uploadSubtitleFile(rawText, ctrl.aiPrefs.sourceLang === "auto" ? "en" : ctrl.aiPrefs.sourceLang, f.name.replace(/\.(vtt|srt)$/i, ""));
+              await ctrl.uploadSubtitleFile(rawText, ctrl.aiPrefs.sourceLang === "auto" ? "en" : ctrl.aiPrefs.sourceLang, f.name.replace(/\\.(vtt|srt)$/i, ""));
               renderVideoSettingsSheet();
             }} catch (err) {{
               showToast((err && err.message) || "Ошибка загрузки субтитров");
@@ -10023,7 +10062,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const relX = rect.width > 0 ? ((cx - rect.left) / rect.width) : 0.65;
           singleTapTimer = setTimeout(() => {{
             singleTapTimer = null;
-            if (scale <= 1.02) onSingleTap(relX);
+            if (scale <= 1.02 && !state.isSwipingPost) onSingleTap(relX);
           }}, 210);
         }});
       }}
@@ -10046,6 +10085,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const stageTrack = $("stageTrack");
         const lbTrack = $("lightboxTrack");
         const dotsBar = $("stageDots");
+        document.body.classList.toggle("fp-safe-gallery", fpGalleryEnabled());
 
         function updateActiveSlideUI(idx) {{
           if (!visuals.length) return;
@@ -10155,6 +10195,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("lightboxNext").style.display = "none";
 
           updateActiveSlideUI(state.currentPhotoIdx);
+          fpGalleryIndicators(state.currentPhotoIdx, visuals.length);
           virtualizeAlbumVideos(state.currentPhotoIdx);
           requestAnimationFrame(() => {{
             if (lbTrack.clientHeight) lbTrack.scrollTop = state.currentPhotoIdx * lbTrack.clientHeight;
@@ -10523,8 +10564,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (!st) return;
         const slides = Array.from(st.querySelectorAll(".carousel-slide"));
         slides.forEach((sl, i) => {{
-          sl.classList.remove("is-animating", "is-leaving");
+          sl.classList.remove("is-animating", "is-leaving", "fp-drag-visible", "fp-drag-animate");
           sl.style.transform = "";
+          sl.style.opacity = "";
           if (i === idx) {{
             sl.classList.add("is-active");
           }} else {{
@@ -10534,6 +10576,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       function animateStageSlide(prevIdx, nextIdx, direction, axis = "x") {{
+        if (fpGalleryEnabled() && axis === "x") {{
+          fpAnimateStage(prevIdx, nextIdx, 0);
+          return;
+        }}
         const t0 = performance.now();
         const st = $("stageTrack");
         if (!st) return;
@@ -10659,6 +10705,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("lightboxCounter").textContent = counterText;
         $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+        fpGalleryIndicators(idx, visLen);
 
         const inLb = $("lightbox").classList.contains("open");
         const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
@@ -10729,10 +10776,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (idx < vis.length - 1) scrollToSlide(idx + 1, false, opts);
       }}
 
-      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "x" }}); }});
-      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "x" }}); }});
-      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "y", autoPlay: true }}); }});
-      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "y", autoPlay: true }}); }});
+      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkStageHintSeen(); prevPhoto({{ axis: "x" }}); }});
+      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkStageHintSeen(); nextPhoto({{ axis: "x" }}); }});
+      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkLightboxHintSeen(); prevPhoto({{ axis: "y", autoPlay: true }}); }});
+      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkLightboxHintSeen(); nextPhoto({{ axis: "y", autoPlay: true }}); }});
 
       // Синхронизация нативного GPU-скролла #lightboxTrack без рывков: во время листания обновляем только счётчик, тяжёлую синхронизацию — после остановки
       function bindVerticalTrackScroll(trackEl) {{
@@ -10767,6 +10814,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (!vis.length) return;
               const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
               $("lightboxCounter").textContent = `${{idx + 1}} / ${{vis.length}}`;
+              fpGalleryIndicators(idx, vis.length);
             }});
           }}
           if (settleTimer) clearTimeout(settleTimer);
@@ -10855,6 +10903,184 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         containerEl.addEventListener("touchcancel", () => {{ tracking = false; }}, {{ passive: true }});
       }}
 
+
+      function fpGalleryEnabled() {{
+        // Ограничения доступа к 18+ обеспечиваются бэкендом и настройками контента.
+        // Если публикация уже открыта пользователю — включаем плавную галерею без привязки к allow_nsfw или неполному gallery_safe.
+        return Boolean(state.currentAlbum && getCurrentAlbumVisuals().length > 0);
+      }}
+      let fpHintStageSeen = false, fpHintFullSeen = false;
+      function fpMarkStageHintSeen() {{
+        fpHintStageSeen = true;
+        const h = $("fpStageHint");
+        if (h) h.hidden = true;
+      }}
+      function fpMarkLightboxHintSeen() {{
+        fpHintFullSeen = true;
+        const h = $("fpLightboxHint");
+        if (h) h.hidden = true;
+      }}
+      function fpGalleryIndicators(idx, length) {{
+        const allowed = fpGalleryEnabled();
+        document.body.classList.toggle("fp-safe-gallery", allowed);
+        for (const id of ["stagePrev", "lightboxPrev"]) {{
+          const btn = $(id);
+          if (btn) btn.hidden = !allowed || length < 2 || idx <= 0;
+        }}
+        for (const id of ["stageNext", "lightboxNext"]) {{
+          const btn = $(id);
+          if (btn) btn.hidden = !allowed || length < 2 || idx >= length - 1;
+        }}
+        const dots = $("fpLightboxDots");
+        if (dots) {{
+          dots.hidden = !allowed || length < 2;
+          if (allowed && dots.children.length !== length) {{
+            dots.replaceChildren(...Array.from({{ length }}, () => document.createElement("span")));
+          }}
+          if (allowed) Array.from(dots.children).forEach((dot, i) => dot.classList.toggle("active", i === idx));
+        }}
+        const sh = $("fpStageHint");
+        if (sh) sh.hidden = !allowed || length < 2 || fpHintStageSeen;
+        const lh = $("fpLightboxHint");
+        if (lh) lh.hidden = !allowed || length < 2 || fpHintFullSeen;
+      }}
+      function fpStageSlides() {{ return Array.from($("stageTrack").querySelectorAll(".carousel-slide")); }}
+      function fpShowStageDrag(idx, offset, neighbor, animate = false) {{
+        const slides = fpStageSlides();
+        const st = $("stageTrack");
+        const w = Math.max(1, (st && st.clientWidth) || 1);
+        const progress = Math.min(1, Math.abs(offset) / w);
+        slides.forEach((sl, i) => {{
+          const visible = i === idx || i === neighbor;
+          sl.classList.toggle("fp-drag-visible", visible);
+          sl.classList.toggle("fp-drag-animate", visible && animate);
+          if (visible) {{
+            const base = i === idx ? 0 : (i > idx ? w : -w);
+            sl.style.transform = `translate3d(${{(offset + base).toFixed(2)}}px,0,0)`;
+            if (i === neighbor && neighbor !== idx) {{
+              sl.style.opacity = String((0.55 + 0.45 * progress).toFixed(3));
+            }} else {{
+              sl.style.opacity = "1";
+            }}
+          }} else {{
+            sl.style.transform = "";
+            sl.style.opacity = "";
+          }}
+        }});
+      }}
+      function fpAnimateStage(from, to, offset, neighbor = to) {{
+        const slides = fpStageSlides();
+        if (!slides[from] || !slides[to]) return;
+        const st = $("stageTrack");
+        const w = Math.max(1, (st && st.clientWidth) || 1);
+        const seq = ++stageAnimSeq;
+        if (stageAnimTimer) clearTimeout(stageAnimTimer);
+        slides.forEach((sl, i) => {{
+          sl.classList.toggle("is-active", i === from);
+          sl.classList.remove("is-leaving", "is-animating");
+        }});
+        // Фиксируем текущую позицию без скачка, сбрасываем layout и запускаем плавный 320ms переход
+        fpShowStageDrag(from, offset, neighbor, false);
+        void st.offsetWidth;
+        const targetOffset = to === from ? 0 : (to > from ? -w : w);
+        fpShowStageDrag(from, targetOffset, neighbor, true);
+        stageAnimTimer = setTimeout(() => {{
+          if (seq !== stageAnimSeq) return;
+          stageAnimTimer = null;
+          syncStageSlidesInstant(to);
+          fitAlbumStageToActiveSlide(false);
+        }}, 340);
+      }}
+      function fpBindDrag(el) {{
+        if (!el || el.dataset.fpDragBound === "1") return;
+        el.dataset.fpDragBound = "1";
+        let drag = null, releaseTimer = null, dragRaf = 0;
+        const excluded = (t) => Boolean(t && t.closest && t.closest(".fp-video-bar,.fp-scrub,.yt-sheet-card,button,input,select,textarea,a"));
+        const clearDrag = () => {{
+          if (dragRaf) {{ cancelAnimationFrame(dragRaf); dragRaf = 0; }}
+          if (drag && drag.locked) syncStageSlidesInstant(resolveActiveSlideIndex());
+          drag = null;
+          state.isSwipingPost = false;
+        }};
+        el.addEventListener("touchstart", (e) => {{
+          if (!fpGalleryEnabled()) return;
+          if (!e.touches || e.touches.length !== 1 || state.isPhotoZoomed || $("lightbox").classList.contains("open") || excluded(e.target) || getCurrentAlbumVisuals().length < 2) {{
+            clearDrag(); return;
+          }}
+          if (releaseTimer) {{ clearTimeout(releaseTimer); releaseTimer = null; }}
+          const idx = resolveActiveSlideIndex();
+          syncStageSlidesInstant(idx);
+          state.isSwipingPost = false;
+          drag = {{
+            idx,
+            code: state.currentAlbum ? state.currentAlbum.code : "",
+            x: e.touches[0].clientX,
+            y: e.touches[0].clientY,
+            t: performance.now(),
+            offset: 0,
+            neighbor: idx,
+            locked: false,
+          }};
+        }}, {{ passive: true, capture: true }});
+        el.addEventListener("touchmove", (e) => {{
+          if (!drag) return;
+          if (!fpGalleryEnabled() || state.isPhotoZoomed || !e.touches || e.touches.length !== 1 || !state.currentAlbum || drag.code !== state.currentAlbum.code) {{
+            clearDrag(); return;
+          }}
+          const dx = e.touches[0].clientX - drag.x;
+          const dy = e.touches[0].clientY - drag.y;
+          if (!drag.locked) {{
+            if (Math.abs(dy) > 9 && Math.abs(dy) > Math.abs(dx)) {{ drag = null; return; }}
+            if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+            drag.locked = true;
+            state.isSwipingPost = true;
+            fpMarkStageHintSeen();
+          }}
+          if (e.cancelable) e.preventDefault();
+          const n = getCurrentAlbumVisuals().length;
+          const w = Math.max(1, el.clientWidth || 1);
+          const candidate = drag.idx + (dx < 0 ? 1 : -1);
+          drag.neighbor = (candidate >= 0 && candidate < n) ? candidate : drag.idx;
+          drag.offset = Math.max(-w, Math.min(w, dx)) * (drag.neighbor === drag.idx ? 0.22 : 1);
+          if (!dragRaf) {{
+            dragRaf = requestAnimationFrame(() => {{
+              dragRaf = 0;
+              if (drag && drag.locked) fpShowStageDrag(drag.idx, drag.offset, drag.neighbor, false);
+            }});
+          }}
+        }}, {{ passive: false, capture: true }});
+        function finish(e, cancel = false) {{
+          if (!drag) return;
+          if (dragRaf) {{ cancelAnimationFrame(dragRaf); dragRaf = 0; }}
+          const d = drag;
+          drag = null;
+          if (!d.locked) return;
+          if (!fpGalleryEnabled() || !state.currentAlbum || d.code !== state.currentAlbum.code) {{
+            syncStageSlidesInstant(resolveActiveSlideIndex());
+            state.isSwipingPost = false;
+            return;
+          }}
+          const raw = (e.changedTouches && e.changedTouches[0]) ? (e.changedTouches[0].clientX - d.x) : d.offset;
+          const speed = Math.abs(raw) / Math.max(1, performance.now() - d.t);
+          const w = Math.max(1, el.clientWidth || 1);
+          const commit = !cancel && d.neighbor !== d.idx && (Math.abs(raw) > w * 0.22 || (Math.abs(raw) > 24 && speed > 0.42));
+          const to = commit ? d.neighbor : d.idx;
+          if (commit) syncSlideState(to, false);
+          fpAnimateStage(d.idx, to, d.offset, d.neighbor);
+          releaseTimer = setTimeout(() => {{ state.isSwipingPost = false; releaseTimer = null; }}, 350);
+        }}
+        el.addEventListener("touchend", (e) => finish(e, false), {{ passive: true, capture: true }});
+        el.addEventListener("touchcancel", (e) => finish(e, true), {{ passive: true, capture: true }});
+      }}
+      fpBindDrag($("stageTrack"));
+      const _lbTrackEl = $("lightboxTrack");
+      if (_lbTrackEl && _lbTrackEl.dataset.fpHintBound !== "1") {{
+        _lbTrackEl.dataset.fpHintBound = "1";
+        _lbTrackEl.addEventListener("touchmove", () => {{
+          if (fpGalleryEnabled() && !state.isPhotoZoomed) fpMarkLightboxHintSeen();
+        }}, {{ passive: true }});
+      }}
+
       bindVerticalTrackScroll($("lightboxTrack"));
       // В обычном режиме альбома вертикальная прокрутка страницы ВСЕГДА принадлежит странице (никогда не переключает видео).
       // Для переключения слайдов внутри альбома поддерживается только явный горизонтальный свайп (|dx| > 56 и |dx| > |dy| * 1.6).
@@ -10863,7 +11089,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         let tracking = false, startX = 0, startY = 0, startT = 0;
         const isInteractive = (target) => Boolean(target && typeof target.closest === "function" && target.closest(".fp-video-bar, .fp-scrub, .yt-sheet-card, button, input, select, textarea, a"));
         containerEl.addEventListener("touchstart", (e) => {{
-          if (state.isPhotoZoomed || $("lightbox").classList.contains("open") || !e.touches || e.touches.length !== 1 || isInteractive(e.target)) {{
+          if (fpGalleryEnabled() || state.isPhotoZoomed || $("lightbox").classList.contains("open") || !e.touches || e.touches.length !== 1 || isInteractive(e.target)) {{
             tracking = false; return;
           }}
           if (getCurrentAlbumVisuals().length <= 1) {{ tracking = false; return; }}
@@ -10930,6 +11156,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           document.body.classList.add("landscape-video-fs");
         }}
         alignLightboxScrollInstant(targetIdx);
+        fpGalleryIndicators(targetIdx, visuals.length);
         syncTelegramBackButton();
         PlatformBridge.setImmersiveFullscreen(true);
       }}
@@ -11570,12 +11797,12 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       function isVideoFile(file) {{
         const ftype = (file && file.type || "").toLowerCase();
         const fname = (file && file.name || "").toLowerCase();
-        return ftype.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(fname);
+        return ftype.startsWith("video/") || /\\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(fname);
       }}
       function isAudioFile(file) {{
         const ftype = (file && file.type || "").toLowerCase();
         const fname = (file && file.name || "").toLowerCase();
-        return ftype.startsWith("audio/") || /\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(fname);
+        return ftype.startsWith("audio/") || /\\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(fname);
       }}
 
       function scoreVideoFrameBrightness(videoEl) {{
@@ -12450,7 +12677,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         let deb = null;
         const refresh = async () => {{
           const raw = inputEl.value || "";
-          const parts = raw.split(/[\s,;]+/);
+          const parts = raw.split(/[\\s,;]+/);
           const cur = (parts[parts.length - 1] || "").replace(/^#/, "").trim();
           try {{
             const info = await apiFetch(`/api/hashtags?prefix=${{encodeURIComponent(cur)}}`);
@@ -12544,7 +12771,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           }}
         }} catch (_) {{}}
         if ((INITIAL_CODE || "").trim()) return String(INITIAL_CODE).trim();
-        const pathMatch = /^\/(?:a|album)\/([^\/?#]+)/i.exec(window.location.pathname || "");
+        const pathMatch = /^\\/(?:a|album)\\/([^\\/?#]+)/i.exec(window.location.pathname || "");
         if (pathMatch && pathMatch[1]) {{
           try {{ return decodeURIComponent(pathMatch[1]).trim(); }} catch (_) {{ return pathMatch[1].trim(); }}
         }}
@@ -14184,7 +14411,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           if (!f) return;
           pePendingAudioFile = f;
           if (!$("peTrackTitle").value.trim()) {{
-            $("peTrackTitle").value = (f.name || "").replace(/\.[^.]+$/, "").slice(0, 80);
+            $("peTrackTitle").value = (f.name || "").replace(/\\.[^.]+$/, "").slice(0, 80);
           }}
           _updatePeTrackFileInfo();
         }});
@@ -14387,7 +14614,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       $("avCropCancelBtn").addEventListener("click", closeAvatarCropEditor);
 
       async function renderOrientedAvatarBlob(file) {{
-        const mime = /^image\/(png|webp)$/i.test(file.type || "") ? file.type : "image/jpeg";
+        const mime = /^image\\/(png|webp)$/i.test(file.type || "") ? file.type : "image/jpeg";
         try {{
           const bmp = typeof createImageBitmap === "function"
             ? await createImageBitmap(file, {{ imageOrientation: "from-image" }})
@@ -14512,7 +14739,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           headers: {{ "Content-Type": "application/json" }},
           body: JSON.stringify({{
             filename: file.name || "profile_media.mp4",
-            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : (/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm|amr|wma)$/i.test(file.name || "") ? "audio/mpeg" : "application/octet-stream")),
+            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : (/\\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm|amr|wma)$/i.test(file.name || "") ? "audio/mpeg" : "application/octet-stream")),
             total_size: file.size,
           }}),
         }});
@@ -14719,7 +14946,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const rawUrl = ($("peNewLinkUrl").value || "").trim();
         if (!rawUrl) {{ showToast("Введите адрес ссылки"); return; }}
         if (/^(javascript|data|vbscript):/i.test(rawUrl)) {{ showToast("Небезопасная ссылка отклонена"); return; }}
-        const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl.replace(/^http:\/\//i, "https://") : `https://${{rawUrl}}`;
+        const safeUrl = /^https?:\\/\\//i.test(rawUrl) ? rawUrl.replace(/^http:\\/\\//i, "https://") : `https://${{rawUrl}}`;
         const icon = $("peNewLinkIcon").value || "globe";
         const title = ($("peNewLinkTitle").value || "").trim() || LINK_LABELS[icon] || "Ссылка";
         peDraft.links.push({{ id: "lk_" + Date.now().toString(36), title, url: safeUrl, icon }});
@@ -14739,7 +14966,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const btn = $("peSaveBtn");
         const rawUserCheck = String(peDraft.custom_username || "").replace(/^@+/, "");
         if (rawUserCheck) {{
-          if (/\s/.test(rawUserCheck)) {{
+          if (/\\s/.test(rawUserCheck)) {{
             showToast("Юзернейм не должен содержать пробелы");
             return;
           }}
@@ -14819,7 +15046,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         if (rawStart) {{
           let targetCode = rawStart;
           let targetPhoto = urlPhoto !== null ? parseInt(urlPhoto, 10) : 0;
-          const pMatch = /^(.+)_p(\d+)$/.exec(rawStart);
+          const pMatch = /^(.+)_p(\\d+)$/.exec(rawStart);
           if (pMatch) {{
             targetCode = pMatch[1];
             targetPhoto = parseInt(pMatch[2], 10);
