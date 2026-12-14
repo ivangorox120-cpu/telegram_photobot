@@ -74,4 +74,3 @@ def create_dispatcher(settings: Settings, *, enable_album_middleware: bool = Tru
     dp.include_router(upload.router)
 
     return dp
-    

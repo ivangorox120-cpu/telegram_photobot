@@ -36,9 +36,8 @@ sha256_file() {
 
 check_port_listening() {
   if command -v ss >/dev/null 2>&1; then
-    if ss -ltn "( sport = :${HTTP_PORT} )" 2>/dev/null | grep -q ":${HTTP_PORT}"; then
-      return 0
-    fi
+    ss -ltn "( sport = :${HTTP_PORT} )" 2>/dev/null | grep -q ":${HTTP_PORT}"
+    return $?
   fi
   "${VENV_DIR}/bin/python" - <<PYEOF
 import socket, sys
@@ -63,6 +62,7 @@ check_single_bot_instance() {
   fi
   extra_pids="$(pgrep -f "(run_polling\.py|run_vps\.py|${APP_DIR}/\.venv/bin/python)" 2>/dev/null | grep -vx "$main_pid" || true)"
   if [ -n "$extra_pids" ]; then
+    # Фильтруем дочерние процессы самого MainPID и текущий deploy-процесс
     local real_dups=""
     local pid ppid
     for pid in $extra_pids; do
@@ -84,37 +84,30 @@ verify_health() {
   local since_iso="$1"
   local attempt
   local healthy=0
-  local active_state="unknown"
-  local substate="unknown"
-  local port_ok="no"
-  local health_resp=""
 
   for attempt in $(seq 1 20); do
-    active_state="$(/bin/systemctl is-active "$SERVICE_NAME" 2>/dev/null || true)"
+    local substate
     substate="$(/bin/systemctl show -p SubState --value "$SERVICE_NAME" 2>/dev/null || echo "unknown")"
-    if [ "$active_state" = "active" ] && [ "$substate" = "running" ]; then
+    if /bin/systemctl is-active --quiet "$SERVICE_NAME" && [ "$substate" = "running" ]; then
       if check_port_listening; then
-        port_ok="yes"
+        local health_resp
         health_resp="$(curl -fsS --max-time 5 "${LOCAL_BASE_URL}/health" 2>/dev/null || true)"
         if printf '%s' "$health_resp" | grep -q '"status"' && printf '%s' "$health_resp" | grep -q '"ok"'; then
           healthy=1
           break
         fi
-      else
-        port_ok="no"
       fi
     fi
     sleep 2
   done
 
   if [ "$healthy" -ne 1 ]; then
-    log "ERROR: Проверка не пройдена (active=${active_state}, substate=${substate}, port_${HTTP_PORT}=${port_ok}, health='${health_resp}')."
-    log "--- Последние 25 строк journalctl -u ${SERVICE_NAME} ---"
-    sudo -n /bin/journalctl -u "$SERVICE_NAME" -n 25 --no-pager 2>/dev/null || /bin/journalctl -u "$SERVICE_NAME" -n 25 --no-pager 2>/dev/null || true
+    log "ERROR: Сервис ${SERVICE_NAME}, порт ${HTTP_PORT} или ${LOCAL_BASE_URL}/health не прошли проверку."
     return 1
   fi
   log "OK: ${SERVICE_NAME} active (running), порт ${HTTP_PORT} слушает, локальный /health отвечает."
 
+  # Проверка Mini App локально
   local local_app_code
   local_app_code="$(curl -fsS --max-time 8 -o /tmp/fp_local_app.html -w '%{http_code}' "${LOCAL_BASE_URL}/app" 2>/dev/null || echo "000")"
   if [ "$local_app_code" != "200" ] || ! grep -qi 'FrankPhoto' /tmp/fp_local_app.html; then
@@ -125,14 +118,16 @@ verify_health() {
   rm -f /tmp/fp_local_app.html
   log "OK: Локальный Mini App (/app) отвечает HTTP 200."
 
+  # Проверка единственного экземпляра бота
   if ! check_single_bot_instance; then
     return 1
   fi
   log "OK: Запущен единственный экземпляр бота."
 
+  # Проверка логов Telegram polling/runtime на критические ошибки и конфликты
   sleep 2
   local recent_logs
-  recent_logs="$(sudo -n /bin/journalctl -u "$SERVICE_NAME" --since "$since_iso" --no-pager 2>/dev/null || /bin/journalctl -u "$SERVICE_NAME" --since "$since_iso" --no-pager 2>/dev/null || true)"
+  recent_logs="$(sudo -n /bin/journalctl -u "$SERVICE_NAME" --since "$since_iso" --no-pager 2>/dev/null || true)"
   if printf '%s' "$recent_logs" | grep -Eqi 'TelegramConflictError|Conflict: terminated by other getUpdates|ConfigError|Traceback \(most recent call last\)'; then
     log "ERROR: В логах ${SERVICE_NAME} обнаружены критические ошибки запуска или конфликт Telegram polling!"
     printf '%s\n' "$recent_logs" | tail -n 25
@@ -140,6 +135,7 @@ verify_health() {
   fi
   log "OK: Критических ошибок и конфликтов Telegram polling в journalctl не обнаружено."
 
+  # Проверка HTTPS и внешнего Mini App (Caddy + sslip.io)
   if [ -n "$PUBLIC_HTTPS_URL" ]; then
     local https_health https_app_code
     https_health="$(curl -fsS --max-time 10 "${PUBLIC_HTTPS_URL}/health" 2>/dev/null || true)"
@@ -186,6 +182,7 @@ backup_state() {
     ls -1t "${BACKUP_DIR}"/env_*.bak 2>/dev/null | tail -n +11 | xargs -r rm -f --
   fi
 
+  # Если в проекте есть локальные SQLite-файлы, создаём их резервную копию (без удаления оригиналов)
   local db_file
   shopt -s nullglob
   for db_file in "${APP_DIR}"/*.db "${APP_DIR}"/*.sqlite "${APP_DIR}"/*.sqlite3; do
@@ -236,6 +233,7 @@ main() {
   backup_state
   printf '%s\n' "$prev_commit" > "${BACKUP_DIR}/prev_commit"
 
+  # Не позволяем перезаписать .env даже если кто-то случайно добавил его
   if [ ! -f "${APP_DIR}/.env" ]; then
     log "WARNING: Файл ${APP_DIR}/.env отсутствует (продолжаю без изменения переменных окружения)."
   fi
@@ -258,6 +256,7 @@ main() {
     git reset --hard "$target_commit"
   fi
 
+  # Делаем скрипты деплоя исполняемыми
   chmod +x "${APP_DIR}"/deploy/*.sh 2>/dev/null || true
 
   if ! install_deps_if_needed; then
@@ -289,4 +288,3 @@ main() {
 }
 
 main "$@"
-

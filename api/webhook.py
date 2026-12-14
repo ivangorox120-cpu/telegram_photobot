@@ -383,18 +383,28 @@ class _AsyncRuntime:
                     async def _init_bot() -> tuple[Bot, Dispatcher]:
                         bot = create_bot(settings)
                         dp = create_dispatcher(settings, enable_album_middleware=True)
-                        me = await bot.get_me()
-                        self.bot_username = me.username or ""
-                        if settings.public_base_url.startswith("https://"):
+
+                        async def _post_init_bot() -> None:
                             try:
-                                await bot.set_chat_menu_button(
-                                    menu_button=MenuButtonWebApp(
-                                        text="Открыть FrankPhoto",
-                                        web_app=WebAppInfo(url=f"{settings.public_base_url}/app"),
-                                    )
-                                )
+                                me = await asyncio.wait_for(bot.get_me(), timeout=15)
+                                self.bot_username = me.username or ""
                             except Exception as exc:
-                                logger.warning("Не удалось обновить Menu Button: %s", exc)
+                                logger.warning("Фоновый get_me() не завершился вовремя: %s", exc)
+                            if settings.public_base_url.startswith("https://"):
+                                try:
+                                    await asyncio.wait_for(
+                                        bot.set_chat_menu_button(
+                                            menu_button=MenuButtonWebApp(
+                                                text="Открыть FrankPhoto",
+                                                web_app=WebAppInfo(url=f"{settings.public_base_url}/app"),
+                                            )
+                                        ),
+                                        timeout=15,
+                                    )
+                                except Exception as exc:
+                                    logger.warning("Не удалось обновить Menu Button: %s", exc)
+
+                        asyncio.create_task(_post_init_bot())
                         return bot, dp
 
                     bot, dp = asyncio.run_coroutine_threadsafe(_init_bot(), loop).result(timeout=15)
