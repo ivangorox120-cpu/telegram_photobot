@@ -110,6 +110,14 @@ jobs:
             echo "--- workers.dev via $ip ---"
             curl -4 -sS --resolve "tg-proxy.ivangorox120.workers.dev:443:$ip" -o /dev/null --connect-timeout 4 --max-time 8 -w 'http=%{http_code}; connect=%{time_connect}s; tls=%{time_appconnect}s; total=%{time_total}s; remote=%{remote_ip}\\n' https://tg-proxy.ivangorox120.workers.dev/ 2>&1
           done
+          echo '=== CLOUDFLARE HOST-HEADER ROUTING TEST ==='
+          for sni in www.cloudflare.com cloudflare.com; do
+            echo "--- SNI=$sni Host=workers.dev ---"
+            curl -4 -sS --connect-timeout 5 --max-time 10 -H 'Host: tg-proxy.ivangorox120.workers.dev' -o /tmp/fp_cf_host_body -D /tmp/fp_cf_host_headers -w 'http=%{http_code}; tls=%{time_appconnect}s; total=%{time_total}s; remote=%{remote_ip}\\n' "https://$sni/" 2>&1
+            head -n 8 /tmp/fp_cf_host_headers 2>/dev/null
+            head -c 250 /tmp/fp_cf_host_body 2>/dev/null; echo
+          done
+          rm -f /tmp/fp_cf_host_body /tmp/fp_cf_host_headers
           echo '=== TELEGRAM DNS ==='
           getent ahostsv4 api.telegram.org 2>&1 | head -n 8
           echo '=== CLOUDFLARE WORKER HOST REACHABILITY (NO TOKEN) ==='
