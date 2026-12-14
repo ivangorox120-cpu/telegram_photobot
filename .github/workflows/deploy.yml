@@ -158,8 +158,13 @@ jobs:
           set -euo pipefail
           HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45-130-171-216.sslip.io}"
           HTTPS_URL="${HTTPS_URL%/}"
-          curl -fsSL --max-time 15 "${HTTPS_URL}/health" | grep -q '"ok"'
-          curl -fsSL --max-time 15 "${HTTPS_URL}/app" | grep -qi 'FrankPhoto'
+          health_file="$(mktemp)"
+          app_file="$(mktemp)"
+          trap 'rm -f "$health_file" "$app_file"' EXIT
+          curl -fsSL --max-time 15 -o "$health_file" "${HTTPS_URL}/health"
+          grep -q '"ok"' "$health_file"
+          curl -fsSL --max-time 15 -o "$app_file" "${HTTPS_URL}/app"
+          grep -qi 'FrankPhoto' "$app_file"
       - name: Cleanup SSH key
         if: always()
         run: rm -f "$HOME/.ssh/frankphoto_deploy_key"
