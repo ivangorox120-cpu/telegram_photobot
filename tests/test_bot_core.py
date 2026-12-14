@@ -3818,7 +3818,16 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         rt = BotRuntime()
         with tempfile.TemporaryDirectory() as td:
             rt._media_disk_cache_dir = Path(td)
-            jpeg_bytes = b"\xff\xd8\xff\xe0fake-jpeg-data"
+            from PIL import Image
+            import io
+            image_buffer = io.BytesIO()
+            Image.new("RGB", (8, 8), (120, 40, 200)).save(image_buffer, format="JPEG", quality=90)
+            jpeg_bytes = image_buffer.getvalue()
+            truncated_jpeg = jpeg_bytes[:24]
+            self.assertTrue(BotRuntime._valid_photo_payload(jpeg_bytes, "image/jpeg"))
+            self.assertFalse(BotRuntime._valid_photo_payload(truncated_jpeg, "image/jpeg"))
+            self.assertFalse(BotRuntime._valid_photo_payload(b"<html>502 Bad Gateway</html>", "image/jpeg"))
+            self.assertFalse(BotRuntime._valid_photo_payload(b'{"error":"unavailable"}', "image/jpeg"))
             rt._write_media_disk_cache("fid_cached_1", jpeg_bytes, "image/jpeg")
             rt._media_bytes_cache.clear()
             rt._file_path_cache.clear()
@@ -3842,7 +3851,7 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
                     destination.write(jpeg_bytes)
 
             rt._file_path_cache["fid_flaky"] = ("photos/stale.jpg", 9999999999.0)
-            got = asyncio.run(rt._download_telegram_file_bytes(_FlakyBot(), "fid_flaky", attempts=3))
+            got = asyncio.run(rt._download_telegram_file_bytes(_FlakyBot(), "fid_flaky", attempts=3, photo_mime="image/jpeg"))
             self.assertEqual(got, jpeg_bytes)
             self.assertEqual(calls["download_file"], 2)
             self.assertEqual(calls["get_file"], 1)
@@ -3887,6 +3896,26 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
                 valid_code = encode_publication_code([101], b"secret")
                 res = rt.fetch_media_bytes(valid_code, "0")
                 self.assertEqual(res, (jpeg_bytes, "image/jpeg"))
+
+                # Invalid RAM + disk cache entries must be discarded and refreshed from Telegram.
+                pub_item.file_id = "fid_corrupt_cache"
+                rt._media_bytes_cache["fid_corrupt_cache"] = (truncated_jpeg, "image/jpeg")
+                rt._write_media_disk_cache("fid_corrupt_cache", truncated_jpeg, "image/jpeg")
+                refresh_calls = {"get_file": 0, "download_file": 0}
+
+                class _RefreshingBot:
+                    async def get_file(self, _fid):
+                        refresh_calls["get_file"] += 1
+                        return SimpleNamespace(file_path="photos/refreshed.jpg")
+
+                    async def download_file(self, _path, destination):
+                        refresh_calls["download_file"] += 1
+                        destination.write(jpeg_bytes)
+
+                rt.ensure_started = lambda: (loop, fake_settings, _RefreshingBot(), {"storage": _FakeStorage()})
+                refreshed = rt.fetch_media_bytes(valid_code, "0")
+                self.assertEqual(refreshed, (jpeg_bytes, "image/jpeg"))
+                self.assertEqual(refresh_calls, {"get_file": 1, "download_file": 1})
             finally:
                 loop.close()
 
