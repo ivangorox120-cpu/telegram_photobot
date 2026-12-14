@@ -5950,12 +5950,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
   <script>
     (function () {{
+      // FrankPhoto is a Telegram Mini App. Do not initialize the app in a regular browser.
+      const telegramHost = window.Telegram && window.Telegram.WebApp;
+      if (!telegramHost || !telegramHost.initData) {{
+        document.title = "FrankPhoto — Telegram";
+        document.body.innerHTML = '<main style="min-height:100vh;display:grid;place-items:center;padding:32px;box-sizing:border-box;background:#0b0b0e;color:#f5f5f7;font:16px/1.5 system-ui;text-align:center"><section><h1 style="font-size:24px">FrankPhoto</h1><p>Это приложение работает только внутри Telegram.</p><p>Откройте FrankPhoto через кнопку «Открыть FrankPhoto» в чате с ботом.</p></section></main>';
+        return;
+      }}
+      try {{ telegramHost.ready(); telegramHost.expand(); }} catch (_) {{}}
       const INITIAL_CODE = "{safe_code}";
       const BOT_USERNAME = "{safe_bot}";
       const MINIAPP_SHORT_NAME = "{safe_short}";
       /**
-       * PlatformBridge — адаптер платформы (Telegram Mini App / обычный браузер / будущая Android-оболочка).
-       * Вся работа с window.Telegram.WebApp изолирована здесь, чтобы приложение работало и без Telegram.
+       * PlatformBridge — адаптер Telegram Mini App.
        */
       const PlatformBridge = (() => {{
         let backHandler = null;
@@ -5973,7 +5980,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         let _tgFsBeforeLightbox = false;
         function isTelegram() {{
           const app = tg();
-          return Boolean(app && (app.initData || (app.platform && app.platform !== "unknown")));
+          return Boolean(app && app.initData);
         }}
         function hasApiVersion(minVer) {{
           const app = tg();
@@ -5987,7 +5994,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         function requestTelegramFullscreen(fromGesture = false) {{
           const app = tg();
           if (!app) {{
-            console.info("[FrankPhoto Fullscreen] Telegram.WebApp SDK не обнаружен (обычный браузер).");
+            console.info("[FrankPhoto Fullscreen] Telegram.WebApp SDK недоступен.");
             return false;
           }}
           if (fsUnsupported) return false;
@@ -6152,7 +6159,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               window.addEventListener("pointerdown", retryFsOnce, {{ once: true, passive: true }});
             }}
           }} else {{
-            console.info("[FrankPhoto Fullscreen] Запуск вне Telegram Mini App.");
+            console.info("[FrankPhoto Fullscreen] Telegram Mini App viewport initialized.");
           }}
           syncViewportVars();
           window.addEventListener("resize", syncViewportVars);
