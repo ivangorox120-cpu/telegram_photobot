@@ -94,6 +94,55 @@ jobs:
           echo '=== LOCAL FEED API (NO AUTH) ==='
           curl -sS --connect-timeout 3 --max-time 25 -o /tmp/fp_diag_feed -w 'HTTP %{http_code}; total=%{time_total}s\\n' 'http://127.0.0.1:8000/api/feed?tab=for_you&limit=5' 2>&1
           head -c 1500 /tmp/fp_diag_feed 2>/dev/null; echo
+          echo '=== TELEGRAM NETWORK PATH CHECK (TOKEN REDACTED) ==='
+          python3 - <<'PY'
+          import os, glob, urllib.request, urllib.error
+          pid = ""
+          try:
+              with open("/run/systemd/system/frankphoto.service") as f:
+                  pass
+          except Exception:
+              pass
+          for p in glob.glob("/proc/[0-9]*/cmdline"):
+              try:
+                  cmd = open(p, "rb").read().replace(b"\\0", b" ").decode(errors="ignore")
+                  if "/opt/frankphoto/run_vps.py" in cmd:
+                      pid = p.split("/")[2]
+                      break
+              except Exception:
+                  pass
+          env = {}
+          if pid:
+              try:
+                  for item in open(f"/proc/{pid}/environ", "rb").read().split(b"\\0"):
+                      if b"=" in item:
+                          k,v=item.split(b"=",1); env[k.decode(errors="ignore")]=v.decode(errors="ignore")
+              except Exception as e:
+                  print("process_env=unavailable", type(e).__name__)
+          token = env.get("BOT_TOKEN","")
+          worker = env.get("TG_WORKER_URL","https://tg-proxy.ivangorox120.workers.dev").rstrip("/")
+          print("service_pid_found=", bool(pid), "bot_token_present=", bool(token), "worker_host=", urllib.request.urlparse(worker).hostname if hasattr(urllib.request,"urlparse") else worker.split("/")[2] if "://" in worker else "invalid")
+          def probe(label, url):
+              try:
+                  req=urllib.request.Request(url, headers={"User-Agent":"FrankPhoto-readonly-diagnostic/1.0"})
+                  with urllib.request.urlopen(req, timeout=12) as r:
+                      body=r.read(4096)
+                      import json
+                      try: data=json.loads(body)
+                      except Exception: data={}
+                      print(label, "http=",r.status,"telegram_ok=",data.get("ok"),"description=",str(data.get("description",""))[:120])
+              except urllib.error.HTTPError as e:
+                  try: body=e.read(2048); data=json.loads(body)
+                  except Exception: data={}
+                  print(label,"http=",e.code,"telegram_ok=",data.get("ok"),"description=",str(data.get("description",""))[:120])
+              except Exception as e:
+                  print(label,"error=",type(e).__name__,str(e)[:160])
+          if token:
+              probe("worker_getMe", worker + "/bot" + token + "/getMe")
+              probe("direct_telegram_getMe", "https://api.telegram.org/bot" + token + "/getMe")
+          else:
+              print("Cannot probe Telegram API: BOT_TOKEN not present in service process environment.")
+          PY
           echo '=== RECENT FRANKPHOTO JOURNAL ==='
           sudo -n journalctl -u frankphoto.service -n 160 --no-pager -o short-iso 2>&1 | redact | tail -n 180
           echo '=== RECENT CADDY JOURNAL ==='
