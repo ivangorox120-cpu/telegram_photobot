@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import logging
+import os
 import re
 import unicodedata
 import secrets
@@ -802,7 +803,12 @@ class TelegramChannelStorage:
         self.max_publications_per_user = max_publications_per_user
 
         self._lock = asyncio.Lock()
+        self._load_lock = asyncio.Lock()
         self._persist_lock = asyncio.Lock()
+        # Локальный атомарный снимок позволяет читать ленту даже при временной
+        # недоступности Telegram/Worker. Каталог сохраняется между git-деплоями.
+        default_cache = Path(__file__).resolve().parents[2] / "data" / "photobot_index.json"
+        self._local_cache_path = Path(os.environ.get("FRANKPHOTO_INDEX_CACHE", str(default_cache))).expanduser()
         self._persist_seq: int = 0
         self._last_persisted_seq: int = 0
         self._loaded = False
@@ -829,31 +835,82 @@ class TelegramChannelStorage:
         self._bg_flush_task: asyncio.Task[None] | None = None
 
     async def ensure_loaded(self, bot: Bot, force_reload: bool = False) -> None:
-        async with self._lock:
+        if self._loaded and not force_reload:
+            return
+        # Сетевые операции загрузки индекса не должны держать общий lock:
+        # иначе один Telegram timeout блокирует все запросы Mini App.
+        async with self._load_lock:
             if self._loaded and not force_reload:
                 return
-            await self._load_index_unlocked(bot)
+            await self._load_index_unlocked(bot, prefer_local_cache=not force_reload)
 
-    async def _load_index_unlocked(self, bot: Bot) -> None:
+    def _read_local_index_cache(self) -> bool:
+        path = self._local_cache_path
         try:
-            chat = await bot.get_chat(self.channel_id)
+            raw = path.read_bytes()
+            if not raw:
+                return False
+            self._deserialize_index(raw)
+            self._loaded = True
+            logger.info("Загружен локальный снимок индекса FrankPhoto: %s публикаций", len(self._by_code))
+            return True
+        except FileNotFoundError:
+            return False
+        except Exception:
+            logger.exception("Не удалось прочитать локальный снимок индекса FrankPhoto")
+            return False
+
+    def _write_local_index_cache(self, data: bytes) -> None:
+        path = self._local_cache_path
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            try:
+                os.chmod(path.parent, 0o700)
+            except OSError:
+                pass
+            with tmp.open("wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except Exception:
+            logger.exception("Не удалось сохранить локальный снимок индекса FrankPhoto")
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    async def _load_index_unlocked(self, bot: Bot, *, prefer_local_cache: bool = True) -> None:
+        if prefer_local_cache and self._read_local_index_cache():
+            return
+        try:
+            chat = await asyncio.wait_for(bot.get_chat(self.channel_id), timeout=12)
         except (TelegramBadRequest, TelegramForbiddenError) as exc:
             raise StorageError(
                 "Нет доступа к каналу-хранилищу. Проверьте, что бот — администратор приватного канала."
+            ) from exc
+        except (asyncio.TimeoutError, OSError) as exc:
+            raise StorageError(
+                "Telegram временно недоступен, а локальный снимок индекса ещё не создан."
             ) from exc
 
         pinned = chat.pinned_message
         if pinned and pinned.document and pinned.document.file_name == INDEX_FILENAME:
             self._pinned_message_id = pinned.message_id
             buffer = io.BytesIO()
-            await bot.download(pinned.document, destination=buffer)
-            self._deserialize_index(buffer.getvalue())
+            await asyncio.wait_for(bot.download(pinned.document, destination=buffer), timeout=25)
+            raw_index = buffer.getvalue()
+            self._deserialize_index(raw_index)
+            self._write_local_index_cache(raw_index)
         else:
             self._pinned_message_id = None
             self._users = {}
             self._by_code = {}
             self._profiles = {}
             self._notifications = {}
+            self._write_local_index_cache(self._serialize_index())
 
         self._loaded = True
         if self._last_auto_backup_ts == 0.0:
@@ -972,6 +1029,9 @@ class TelegramChannelStorage:
         """Отправляет сериализованный снимок индекса в Telegram под отдельной сетевой блокировкой _persist_lock,
         не блокируя _lock и чтение постов/ленты/комментариев."""
         async with self._persist_lock:
+            # Локальный снимок обновляется до сетевого вызова Telegram. Поэтому
+            # Mini App продолжает читать последние данные при сбоях Worker.
+            self._write_local_index_cache(data)
             if seq < self._last_persisted_seq:
                 return
             if seq < self._persist_seq:
