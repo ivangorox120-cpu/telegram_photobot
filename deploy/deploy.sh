@@ -36,8 +36,9 @@ sha256_file() {
 
 check_port_listening() {
   if command -v ss >/dev/null 2>&1; then
-    ss -ltn "( sport = :${HTTP_PORT} )" 2>/dev/null | grep -q ":${HTTP_PORT}"
-    return $?
+    if ss -ltn "( sport = :${HTTP_PORT} )" 2>/dev/null | grep -q ":${HTTP_PORT}"; then
+      return 0
+    fi
   fi
   "${VENV_DIR}/bin/python" - <<PYEOF
 import socket, sys
@@ -83,25 +84,33 @@ verify_health() {
   local since_iso="$1"
   local attempt
   local healthy=0
+  local active_state="unknown"
+  local substate="unknown"
+  local port_ok="no"
+  local health_resp=""
 
-  for attempt in $(seq 1 12); do
-    local substate
+  for attempt in $(seq 1 20); do
+    active_state="$(/bin/systemctl is-active "$SERVICE_NAME" 2>/dev/null || true)"
     substate="$(/bin/systemctl show -p SubState --value "$SERVICE_NAME" 2>/dev/null || echo "unknown")"
-    if /bin/systemctl is-active --quiet "$SERVICE_NAME" && [ "$substate" = "running" ]; then
+    if [ "$active_state" = "active" ] && [ "$substate" = "running" ]; then
       if check_port_listening; then
-        local health_resp
+        port_ok="yes"
         health_resp="$(curl -fsS --max-time 5 "${LOCAL_BASE_URL}/health" 2>/dev/null || true)"
         if printf '%s' "$health_resp" | grep -q '"status"' && printf '%s' "$health_resp" | grep -q '"ok"'; then
           healthy=1
           break
         fi
+      else
+        port_ok="no"
       fi
     fi
     sleep 2
   done
 
   if [ "$healthy" -ne 1 ]; then
-    log "ERROR: Сервис ${SERVICE_NAME}, порт ${HTTP_PORT} или ${LOCAL_BASE_URL}/health не прошли проверку."
+    log "ERROR: Проверка не пройдена (active=${active_state}, substate=${substate}, port_${HTTP_PORT}=${port_ok}, health='${health_resp}')."
+    log "--- Последние 25 строк journalctl -u ${SERVICE_NAME} ---"
+    sudo -n /bin/journalctl -u "$SERVICE_NAME" -n 25 --no-pager 2>/dev/null || /bin/journalctl -u "$SERVICE_NAME" -n 25 --no-pager 2>/dev/null || true
     return 1
   fi
   log "OK: ${SERVICE_NAME} active (running), порт ${HTTP_PORT} слушает, локальный /health отвечает."
@@ -280,3 +289,4 @@ main() {
 }
 
 main "$@"
+
