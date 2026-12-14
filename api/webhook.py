@@ -1192,8 +1192,8 @@ class _AsyncRuntime:
                     pass
             return warmed
 
-        if self._loop and self._loop.is_running():
-            asyncio.run_coroutine_threadsafe(_warm(), self._loop)
+        if self.loop and self.loop.is_running():
+            asyncio.run_coroutine_threadsafe(_warm(), self.loop)
             return {"queued_albums": len(clean_codes), "queued_authors": len(clean_authors)}
         return {"queued_albums": 0, "queued_authors": 0}
 
