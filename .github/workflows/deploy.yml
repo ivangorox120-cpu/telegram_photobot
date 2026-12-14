@@ -99,13 +99,41 @@ jobs:
           chmod 600 "$HOME/.ssh/frankphoto_deploy_key"
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 644 "$HOME/.ssh/known_hosts"
+      - name: Normalize public HTTPS URL
+        id: public_url
+        env:
+          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from urllib.parse import urlsplit, urlunsplit
+
+          fallback = "https://45.130.171.216.sslip.io"
+          raw = (os.environ.get("PUBLIC_HTTPS_URL") or "").strip().strip("\\\"'")
+          raw = raw.strip("[]")
+          if raw and "://" not in raw:
+              raw = "https://" + raw
+          try:
+              p = urlsplit(raw or fallback)
+              netloc = p.netloc.replace("[", "").replace("]", "")
+              if p.scheme not in {"http", "https"} or not netloc or not p.hostname:
+                  raise ValueError("invalid URL")
+              host = p.hostname
+              if not host or any(ch.isspace() for ch in netloc):
+                  raise ValueError("invalid host")
+              url = urlunsplit(("https", netloc, p.path.rstrip("/"), "", ""))
+          except Exception:
+              url = fallback
+          print("url=" + url)
+          PY
       - name: Remote deploy or rollback
         id: remote_deploy
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
-          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+          PUBLIC_HTTPS_URL: ${{ steps.public_url.outputs.url }}
           DEPLOY_COMMIT: ${{ github.sha }}
           DEPLOY_BRANCH: ${{ github.ref_name }}
           DEPLOY_ACTOR: ${{ github.actor }}
@@ -125,7 +153,7 @@ jobs:
           fi
       - name: Verify public HTTPS
         env:
-          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+          PUBLIC_HTTPS_URL: ${{ steps.public_url.outputs.url }}
         run: |
           set -euo pipefail
           HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
@@ -138,7 +166,7 @@ jobs:
       - name: Write summary
         if: always()
         env:
-          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+          PUBLIC_HTTPS_URL: ${{ steps.public_url.outputs.url }}
         run: |
           {
             echo "## FrankPhoto Deployment Summary"
