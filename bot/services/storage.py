@@ -807,8 +807,8 @@ class TelegramChannelStorage:
         self._persist_lock = asyncio.Lock()
         # Локальный атомарный снимок позволяет читать ленту даже при временной
         # недоступности Telegram/Worker. Каталог сохраняется между git-деплоями.
-        default_cache = Path(__file__).resolve().parents[2] / "data" / "photobot_index.json"
-        self._local_cache_path = Path(os.environ.get("FRANKPHOTO_INDEX_CACHE", str(default_cache))).expanduser()
+        cache_path = os.environ.get("FRANKPHOTO_INDEX_CACHE", "").strip()
+        self._local_cache_path = Path(cache_path).expanduser() if cache_path else None
         self._persist_seq: int = 0
         self._last_persisted_seq: int = 0
         self._loaded = False
@@ -846,6 +846,8 @@ class TelegramChannelStorage:
 
     def _read_local_index_cache(self) -> bool:
         path = self._local_cache_path
+        if path is None:
+            return False
         try:
             raw = path.read_bytes()
             if not raw:
@@ -862,6 +864,8 @@ class TelegramChannelStorage:
 
     def _write_local_index_cache(self, data: bytes) -> None:
         path = self._local_cache_path
+        if path is None:
+            return
         tmp = path.with_name(path.name + ".tmp")
         try:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
