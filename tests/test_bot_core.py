@@ -3801,3 +3801,116 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         sub_py = (Path(__file__).resolve().parent.parent / "bot" / "services" / "subtitles.py").read_text(encoding="utf-8")
         self.assertIn('"word_timestamps": True', sub_py)
         self.assertIn('"speech_pad_ms": 120', sub_py)
+
+
+    def test_v111_media_disk_cache_before_telegram_and_retry_mime_sniff(self) -> None:
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from api.webhook import _AsyncRuntime as BotRuntime, _mime_to_ext
+
+        self.assertEqual(_mime_to_ext("image/jpeg"), "jpg")
+        self.assertEqual(BotRuntime._sniff_media_mime(b"\xff\xd8\xff\xe0test", "application/octet-stream"), "image/jpeg")
+        self.assertEqual(BotRuntime._sniff_media_mime(b"\x89PNG\r\n\x1a\ntest", ""), "image/png")
+        self.assertEqual(BotRuntime._sniff_media_mime(b"RIFF1234WEBPtest", "application/octet-stream"), "image/webp")
+
+        rt = BotRuntime()
+        with tempfile.TemporaryDirectory() as td:
+            rt._media_disk_cache_dir = Path(td)
+            jpeg_bytes = b"\xff\xd8\xff\xe0fake-jpeg-data"
+            rt._write_media_disk_cache("fid_cached_1", jpeg_bytes, "image/jpeg")
+            rt._media_bytes_cache.clear()
+            rt._file_path_cache.clear()
+
+            # 1. Дисковый кэш должен читаться корректно без обращения к Telegram.
+            disk_hit = rt._read_media_disk_cache("fid_cached_1")
+            self.assertEqual(disk_hit, (jpeg_bytes, "image/jpeg"))
+
+            # 2. _download_telegram_file_bytes сбрасывает протухший file_path и успешно повторяет загрузку.
+            calls = {"get_file": 0, "download_file": 0}
+
+            class _FlakyBot:
+                async def get_file(self, file_id: str):
+                    calls["get_file"] += 1
+                    return SimpleNamespace(file_path=f"photos/{file_id}_v{calls['get_file']}.jpg")
+
+                async def download_file(self, file_path: str, destination):
+                    calls["download_file"] += 1
+                    if calls["download_file"] == 1:
+                        raise TimeoutError("simulated transient timeout")
+                    destination.write(jpeg_bytes)
+
+            rt._file_path_cache["fid_flaky"] = ("photos/stale.jpg", 9999999999.0)
+            got = asyncio.run(rt._download_telegram_file_bytes(_FlakyBot(), "fid_flaky", attempts=3))
+            self.assertEqual(got, jpeg_bytes)
+            self.assertEqual(calls["download_file"], 2)
+            self.assertEqual(calls["get_file"], 1)
+
+            # 3. fetch_media_bytes сначала проверяет RAM и диск, не вызывая bot.get_file() при попадании в кэш.
+            loop = asyncio.new_event_loop()
+            try:
+                pub_item = SimpleNamespace(
+                    file_id="fid_cached_1",
+                    mime_type="image/jpeg",
+                    thumb_file_id="",
+                    thumb_mime_type="",
+                    media_type="photo",
+                    chunk_file_ids=[],
+                    quality_variants=[],
+                )
+                pub_rec = SimpleNamespace(
+                    code="code123",
+                    allow_download=True,
+                    cover_item=pub_item,
+                    cover_index=0,
+                    items=[pub_item],
+                )
+
+                class _FakeStorage:
+                    async def get_publication_by_code(self, _bot, _code):
+                        return pub_rec
+
+                class _OfflineBot:
+                    async def get_file(self, _fid):
+                        raise AssertionError("bot.get_file() must NOT be called when media is in disk cache")
+
+                    async def download_file(self, _fp, destination):
+                        raise AssertionError("bot.download_file() must NOT be called when media is in disk cache")
+
+                fake_settings = SimpleNamespace(link_secret=b"secret")
+                rt.ensure_started = lambda: (loop, fake_settings, _OfflineBot(), {"storage": _FakeStorage()})
+                rt.run = lambda coro, timeout=30.0: loop.run_until_complete(coro)
+                rt.fetch_media_item_meta = lambda *a, **kw: pub_item
+                # Используем валидный подписанный код для decode_publication_code
+                from bot.links import encode_publication_code
+                valid_code = encode_publication_code([101], b"secret")
+                res = rt.fetch_media_bytes(valid_code, "0")
+                self.assertEqual(res, (jpeg_bytes, "image/jpeg"))
+            finally:
+                loop.close()
+
+    def test_v111_album_top_scroll_pin_and_resilient_photo_ui(self) -> None:
+        from bot.web.miniapp import render_miniapp_html
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        # Задача №1: устойчивая загрузка и локальная кнопка повтора при ошибке отдельного фото
+        for marker in [
+            "fp-img-retry-box",
+            "function invalidate(url)",
+            "imgEl._fpResilientBound",
+            "Не удалось загрузить фото",
+            "Не удалось загрузить оригинал",
+        ]:
+            self.assertIn(marker, html)
+        # Задача №2: надёжный сброс скролла при открытии публикации и сохранение позиции ленты
+        for marker in [
+            "html, body { overflow-anchor: none; }",
+            'history.scrollRestoration = "manual"',
+            "function resetAllScrollContainersToTop()",
+            "function pinAlbumScrollTop(",
+            "function cancelAlbumScrollPin()",
+            'if (state.currentView !== "album" || state.currentAlbumCode !== code) return;',
+            "state.feedScrollY = getPageScrollY();",
+        ]:
+            self.assertIn(marker, html)

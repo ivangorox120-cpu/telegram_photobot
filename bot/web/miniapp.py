@@ -3931,8 +3931,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
 
     /* Не позволяем браузеру восстанавливать старую позицию ленты внутри открытой публикации. */
+    html, body {{ overflow-anchor: none; }}
     #viewAlbum {{ overflow-anchor: none; }}
     #viewAlbum #albumContentWrap {{ overflow-anchor: none; }}
+    .fp-img-retry-box {{
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 14px;
+      text-align: center;
+      background: rgba(10, 12, 18, 0.88);
+      color: var(--muted, #9aa4b2);
+      font-size: 12px;
+      z-index: 4;
+    }}
 
     /* 1. Галерея (v58): адаптивная высота контейнера под пропорции фото/видео — без пустых чёрных полос сверху и снизу */
     #viewAlbum .album-stage {{
@@ -6673,6 +6689,101 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         PlatformBridge.syncBackButton(needBack, handleBackNavigation);
       }}
 
+      try {{
+        if (typeof history !== "undefined" && "scrollRestoration" in history) {{
+          history.scrollRestoration = "manual";
+        }}
+      }} catch (_) {{}}
+
+      let _feedScrollRestoreRaf = null;
+      let _albumTopPinActive = false;
+      let _albumTopPinUntil = 0;
+      let _albumTopPinTimers = [];
+
+      function getPageScrollY() {{
+        const se = document.scrollingElement;
+        return Math.max(
+          window.scrollY || window.pageYOffset || 0,
+          (se && se.scrollTop) || 0,
+          (document.documentElement && document.documentElement.scrollTop) || 0,
+          (document.body && document.body.scrollTop) || 0
+        );
+      }}
+
+      function resetAllScrollContainersToTop() {{
+        try {{
+          const se = document.scrollingElement;
+          if (se) se.scrollTop = 0;
+          if (document.documentElement) document.documentElement.scrollTop = 0;
+          if (document.body) document.body.scrollTop = 0;
+          const va = $("viewAlbum");
+          if (va) va.scrollTop = 0;
+          const cont = document.querySelector(".container");
+          if (cont) cont.scrollTop = 0;
+          window.scrollTo(0, 0);
+        }} catch (_) {{}}
+      }}
+
+      function cancelAlbumScrollPin() {{
+        _albumTopPinActive = false;
+        _albumTopPinUntil = 0;
+        if (_albumTopPinTimers.length) {{
+          _albumTopPinTimers.forEach((id) => clearTimeout(id));
+          _albumTopPinTimers = [];
+        }}
+      }}
+
+      function pinAlbumScrollTop(durationMs = 950) {{
+        if (_feedScrollRestoreRaf !== null) {{
+          cancelAnimationFrame(_feedScrollRestoreRaf);
+          _feedScrollRestoreRaf = null;
+        }}
+        try {{
+          const ae = document.activeElement;
+          if (ae && ae !== document.body && typeof ae.blur === "function" && !ae.closest("#commentForm")) {{
+            ae.blur();
+          }}
+        }} catch (_) {{}}
+        cancelAlbumScrollPin();
+        _albumTopPinActive = true;
+        _albumTopPinUntil = Date.now() + durationMs;
+        resetAllScrollContainersToTop();
+        requestAnimationFrame(() => {{
+          if (!_albumTopPinActive || state.currentView !== "album") return;
+          resetAllScrollContainersToTop();
+          requestAnimationFrame(() => {{
+            if (!_albumTopPinActive || state.currentView !== "album") return;
+            resetAllScrollContainersToTop();
+          }});
+        }});
+        [60, 180, 380].forEach((ms) => {{
+          const tid = setTimeout(() => {{
+            if (!_albumTopPinActive || state.currentView !== "album") return;
+            if (getPageScrollY() > 2) resetAllScrollContainersToTop();
+          }}, ms);
+          _albumTopPinTimers.push(tid);
+        }});
+        const endTid = setTimeout(() => {{
+          _albumTopPinActive = false;
+        }}, durationMs);
+        _albumTopPinTimers.push(endTid);
+      }}
+
+      ["touchstart", "wheel", "pointerdown", "keydown"].forEach((evName) => {{
+        window.addEventListener(evName, () => {{
+          if (_albumTopPinActive) cancelAlbumScrollPin();
+        }}, {{ passive: true }});
+      }});
+      window.addEventListener("scroll", () => {{
+        if (_albumTopPinActive && state.currentView === "album") {{
+          if (Date.now() < _albumTopPinUntil) {{
+            if (getPageScrollY() > 2) resetAllScrollContainersToTop();
+          }} else {{
+            cancelAlbumScrollPin();
+          }}
+        }}
+      }}, {{ passive: true }});
+
       function switchView(name, title) {{
         if (name === "saved") {{
           name = "profile";
@@ -6682,8 +6793,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           name = "profile";
           title = "Профиль";
         }}
+        if (_feedScrollRestoreRaf !== null) {{
+          cancelAnimationFrame(_feedScrollRestoreRaf);
+          _feedScrollRestoreRaf = null;
+        }}
         if (state.currentView === "feed" && name !== "feed") {{
-          state.feedScrollY = window.scrollY || 0;
+          state.feedScrollY = getPageScrollY();
         }}
         state.currentView = name;
         document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
@@ -6703,38 +6818,31 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }});
         if (name === "album") {{
           // Каждая публикация открывается с начала страницы, независимо от scrollY ленты.
-          try {{
-            if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-            const scroller = document.scrollingElement || document.documentElement;
-            scroller.scrollTop = 0;
-            document.body.scrollTop = 0;
-            window.scrollTo(0, 0);
-            requestAnimationFrame(() => {{
-              scroller.scrollTop = 0;
-              window.scrollTo(0, 0);
-              requestAnimationFrame(() => {{
-                scroller.scrollTop = 0;
-                window.scrollTo(0, 0);
-              }});
-            }});
-          }} catch (_) {{}}
+          pinAlbumScrollTop(950);
         }}
         if (name !== "album") {{
+          cancelAlbumScrollPin();
           cancelPendingView();
           releaseAlbumVideos();
           if ($("lightbox").classList.contains("open")) {{
             $("lightbox").classList.remove("open");
           }}
           document.body.classList.remove("lightbox-open", "landscape-video-fs");
-          if (name === "upload" || name === "profile" || name === "settings") {{
-            window.scrollTo(0, 0);
+          if (name === "upload" || name === "profile" || name === "settings" || name === "author") {{
+            resetAllScrollContainersToTop();
           }}
         }}
         if (name === "feed" || name === "upload" || name === "profile" || name === "settings") {{
           syncUrlForAlbum("", 0);
         }}
         if (name === "feed" && state.feedScrollY > 0) {{
-          requestAnimationFrame(() => window.scrollTo(0, state.feedScrollY));
+          const targetFeedY = state.feedScrollY;
+          _feedScrollRestoreRaf = requestAnimationFrame(() => {{
+            _feedScrollRestoreRaf = null;
+            if (state.currentView === "feed") {{
+              window.scrollTo(0, targetFeedY);
+            }}
+          }});
         }}
         if (name === "profile" && state.user) {{ loadMyRichProfile(false, false); }}
         if (name === "settings" && state.user) {{ renderNsfwSettingBtn(); loadAuthorAnalytics(); }}
@@ -6962,6 +7070,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
         }}
 
+        function invalidate(url) {{
+          if (!url || typeof url !== "string") return;
+          const existing = l1Map.get(url);
+          if (existing) {{
+            l1Map.delete(url);
+            l1Bytes = Math.max(0, l1Bytes - existing.bytes);
+            try {{ URL.revokeObjectURL(existing.objectUrl); }} catch (_) {{}}
+          }}
+          openL2Cache().then((cache) => {{
+            if (cache) cache.delete(url).catch(() => {{}});
+          }}).catch(() => {{}});
+        }}
+
         function fetchImageCached(url, priority = 1) {{
           if (!url || typeof url !== "string" || url.startsWith("blob:") || url.startsWith("data:")) {{
             return Promise.resolve(url || "");
@@ -6974,7 +7095,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             const run = async () => {{
               try {{
                 const l2Blob = await l2GetBlob(url);
-                if (l2Blob && l2Blob.size > 0) {{
+                if (l2Blob && l2Blob.size > 0 && !String(l2Blob.type || "").toLowerCase().includes("json") && !String(l2Blob.type || "").toLowerCase().includes("html")) {{
                   resolve(l1Put(url, l2Blob) || url);
                   return;
                 }}
@@ -6982,16 +7103,44 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                   resolve(url);
                   return;
                 }}
-                const res = await fetch(url, {{ credentials: "same-origin" }});
-                if (!res.ok) {{ resolve(url); return; }}
-                const ct = (res.headers.get("Content-Type") || "").toLowerCase();
-                if (ct.includes("text/html") || ct.includes("application/json")) {{
-                  resolve(url);
-                  return;
+                const maxAttempts = priority === 0 ? 2 : 1;
+                for (let attempt = 0; attempt < maxAttempts; attempt++) {{
+                  try {{
+                    const reqUrl = attempt === 0 ? url : bustMediaCacheUrl(url);
+                    const res = await fetch(reqUrl, {{ credentials: "same-origin" }});
+                    if (!res.ok) {{
+                      if (attempt + 1 < maxAttempts && (res.status >= 500 || res.status === 429 || res.status === 408)) {{
+                        await new Promise((r) => setTimeout(r, 450));
+                        continue;
+                      }}
+                      resolve(url);
+                      return;
+                    }}
+                    const ct = (res.headers.get("Content-Type") || "").toLowerCase();
+                    if (ct.includes("text/html") || ct.includes("application/json") || ct.includes("text/plain")) {{
+                      resolve(url);
+                      return;
+                    }}
+                    const blob = await res.blob();
+                    if (!blob || blob.size <= 0) {{
+                      if (attempt + 1 < maxAttempts) {{
+                        await new Promise((r) => setTimeout(r, 450));
+                        continue;
+                      }}
+                      resolve(url);
+                      return;
+                    }}
+                    l2PutBlob(url, blob, ct || "image/jpeg", TTL_IMAGE_MS).catch(() => {{}});
+                    resolve(l1Put(url, blob) || url);
+                    return;
+                  }} catch (_) {{
+                    if (attempt + 1 < maxAttempts) {{
+                      await new Promise((r) => setTimeout(r, 450));
+                      continue;
+                    }}
+                  }}
                 }}
-                const blob = await res.blob();
-                l2PutBlob(url, blob, ct, TTL_IMAGE_MS).catch(() => {{}});
-                resolve(l1Put(url, blob) || url);
+                resolve(url);
               }} catch (_) {{
                 resolve(url);
               }} finally {{
@@ -7042,18 +7191,79 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           inflight.set(cacheKey, p);
         }}
 
-        function attachImage(imgEl, url, priority = 0) {{
+        function attachImage(imgEl, url, priority = 0, opts = {{}}) {{
           if (!imgEl || !url) return;
+          imgEl.dataset.fpOrigUrl = url;
+          imgEl.dataset.fpRetry = "0";
+          const maxRetries = Number.isFinite(Number(opts.maxRetries)) ? Number(opts.maxRetries) : 2;
+          const onPermanentError = typeof opts.onPermanentError === "function" ? opts.onPermanentError : null;
+          const onRecovered = typeof opts.onRecovered === "function" ? opts.onRecovered : null;
+
+          const manualRetry = () => {{
+            imgEl.dataset.fpRetry = "0";
+            invalidate(url);
+            imgEl.style.display = "";
+            imgEl.src = bustMediaCacheUrl(url);
+          }};
+
+          if (!imgEl._fpResilientBound) {{
+            imgEl._fpResilientBound = true;
+            imgEl.addEventListener("load", () => {{
+              if (imgEl._fpRetryTimer) {{
+                clearTimeout(imgEl._fpRetryTimer);
+                imgEl._fpRetryTimer = null;
+              }}
+              imgEl.dataset.fpRetry = "0";
+              if (typeof imgEl._fpOnRecovered === "function") imgEl._fpOnRecovered();
+            }});
+            imgEl.addEventListener("error", () => {{
+              const orig = imgEl.dataset.fpOrigUrl || "";
+              if (!orig) return;
+              // Если отозвался временный ObjectURL из L1 — мгновенно переключаемся на прямой URL.
+              if (String(imgEl.currentSrc || imgEl.src || "").startsWith("blob:")) {{
+                invalidate(orig);
+                imgEl.src = orig;
+                return;
+              }}
+              const retries = Number(imgEl.dataset.fpRetry || "0");
+              const limit = Number(imgEl.dataset.fpMaxRetries || "2");
+              if (retries < limit) {{
+                imgEl.dataset.fpRetry = String(retries + 1);
+                invalidate(orig);
+                const delay = retries === 0 ? 500 : 1300;
+                if (imgEl._fpRetryTimer) clearTimeout(imgEl._fpRetryTimer);
+                imgEl._fpRetryTimer = setTimeout(() => {{
+                  imgEl._fpRetryTimer = null;
+                  if (!imgEl.isConnected) return;
+                  imgEl.src = bustMediaCacheUrl(orig);
+                }}, delay);
+                return;
+              }}
+              if (typeof imgEl._fpOnPermanentError === "function") {{
+                imgEl._fpOnPermanentError(imgEl, () => {{
+                  imgEl.dataset.fpRetry = "0";
+                  invalidate(orig);
+                  imgEl.style.display = "";
+                  imgEl.src = bustMediaCacheUrl(orig);
+                }});
+              }}
+            }});
+          }}
+          imgEl.dataset.fpMaxRetries = String(maxRetries);
+          imgEl._fpOnPermanentError = onPermanentError;
+          imgEl._fpOnRecovered = onRecovered;
+
           const fast = l1Get(url);
           if (fast) {{
             imgEl.src = fast;
             return;
           }}
           fetchImageCached(url, priority).then((resolved) => {{
-            if (imgEl.isConnected && resolved) {{
+            if (imgEl.isConnected && imgEl.dataset.fpOrigUrl === url && resolved) {{
               imgEl.src = resolved;
             }}
           }});
+          return manualRetry;
         }}
 
         function warmServerMetadata(albumCodes, authorIds) {{
@@ -7183,6 +7393,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return {{
           PREFETCH_AHEAD,
           attachImage,
+          invalidate,
           fetchImageCached,
           prefetchVideoHead,
           prefetchFeedWindow,
@@ -7280,7 +7491,30 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               saveCachedAspect(item.code, realA);
             }}
           }}, {{ once: true }});
+          const _showCardPhotoRetry = (retryFn) => {{
+            if (!coverEl || coverEl.querySelector(".fp-img-retry-box")) return;
+            const fb = document.createElement("div");
+            fb.className = "fp-img-retry-box";
+            fb.innerHTML = `<span>Не удалось загрузить фото</span><button type="button" class="mini-btn">Повторить</button>`;
+            const retryBtn = fb.querySelector("button");
+            if (retryBtn) {{
+              retryBtn.addEventListener("click", (ev) => {{
+                ev.stopPropagation();
+                fb.remove();
+                retryFn();
+              }});
+            }}
+            coverEl.appendChild(fb);
+          }};
+          imgEl.addEventListener("load", () => {{
+            const oldFb = coverEl && coverEl.querySelector(".fp-img-retry-box");
+            if (oldFb) oldFb.remove();
+          }});
           imgEl.addEventListener("error", () => {{
+            // Если включён автоповтор через FrankPhotoPrefetch и попытки ещё есть — не показываем заглушку раньше времени.
+            if (imgEl._fpResilientBound && Number(imgEl.dataset.fpRetry || "0") < Number(imgEl.dataset.fpMaxRetries || "2")) {{
+              return;
+            }}
             imgEl.classList.add("is-loaded");
             const fallbackVideoUrl = (item.video_url && !String(item.video_url).startsWith("blob:"))
               ? item.video_url
@@ -7314,8 +7548,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 coverEl.insertBefore(fb, coverEl.firstChild);
               }}, {{ once: true }});
               coverEl.insertBefore(fbVid, coverEl.firstChild);
+            }} else {{
+              _showCardPhotoRetry(() => {{
+                FrankPhotoPrefetch.invalidate(item.cover_url);
+                imgEl.dataset.fpRetry = "0";
+                imgEl.src = bustMediaCacheUrl(item.cover_url);
+              }});
             }}
-          }}, {{ once: true }});
+          }});
           if (_lazyMediaObserver) _lazyMediaObserver.observe(imgEl);
           else if (imgEl.dataset.src) {{ imgEl.src = imgEl.dataset.src; delete imgEl.dataset.src; }}
         }}
@@ -10169,10 +10409,17 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         grid.innerHTML = "";
         try {{
           const res = await apiFetch(`/api/albums/${{encodeURIComponent(code)}}/similar`);
+          if (state.currentView !== "album" || state.currentAlbumCode !== code) return;
           const items = res.items || [];
           if (items.length) {{
             sec.style.display = "block";
             renderCards(grid, document.createElement("div"), items, false);
+            if (_albumTopPinActive && state.currentView === "album") {{
+              resetAllScrollContainersToTop();
+              requestAnimationFrame(() => {{
+                if (_albumTopPinActive && state.currentView === "album") resetAllScrollContainersToTop();
+              }});
+            }}
           }}
         }} catch (_) {{}}
       }}
@@ -10284,18 +10531,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         syncUrlForAlbum(code, state.currentPhotoIdx);
         switchView("album", data.title || "Альбом");
         renderAlbumPage();
-        // Повторно фиксируем верх после отрисовки контента: Telegram WebView иногда
-        // восстанавливает прежний scrollY уже после смены активной секции.
-        requestAnimationFrame(() => {{
-          const scroller = document.scrollingElement || document.documentElement;
-          scroller.scrollTop = 0;
-          document.body.scrollTop = 0;
-          window.scrollTo(0, 0);
-          requestAnimationFrame(() => {{
-            scroller.scrollTop = 0;
-            window.scrollTo(0, 0);
-          }});
-        }});
+        // Повторно фиксируем верх после отрисовки контента (до первого жеста пользователя).
+        pinAlbumScrollTop(950);
         scheduleViewCount(code);
         sendSignal("open_album", {{ album_code: code }});
         loadSimilarPosts(code);
@@ -10557,10 +10794,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 const im = document.createElement("img");
                 im.decoding = "async";
                 im.addEventListener("load", () => {{
+                  const oldErr = slide.querySelector(".fp-img-retry-box");
+                  if (oldErr) oldErr.remove();
                   if (Number(idx) === state.currentPhotoIdx) fitAlbumStageToActiveSlide(true);
                 }});
-                im.src = item.url;
                 im.alt = `Фото ${{idx + 1}}`;
+                FrankPhotoPrefetch.attachImage(im, item.url, idx === state.currentPhotoIdx ? 0 : 1, {{
+                  maxRetries: 2,
+                  onPermanentError: (_el, retryFn) => {{
+                    if (slide.querySelector(".fp-img-retry-box")) return;
+                    const box = document.createElement("div");
+                    box.className = "fp-img-retry-box";
+                    box.innerHTML = `<span>Не удалось загрузить фото #${{idx + 1}}</span><button type="button" class="mini-btn">Повторить</button>`;
+                    const btnR = box.querySelector("button");
+                    if (btnR) {{
+                      btnR.addEventListener("click", (ev) => {{
+                        ev.stopPropagation();
+                        box.remove();
+                        retryFn();
+                      }});
+                    }}
+                    slide.appendChild(box);
+                  }},
+                }});
                 im.draggable = canDownload;
                 attachPhotoZoom(im, slide, {{
                   isLightbox: false,
@@ -10591,8 +10847,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }} else {{
                 const lim = document.createElement("img");
                 lim.decoding = "async";
-                lim.src = item.original_url || item.url;
+                lim.addEventListener("load", () => {{
+                  const oldErr = lbSlide.querySelector(".fp-img-retry-box");
+                  if (oldErr) oldErr.remove();
+                }});
                 lim.alt = `Фото ${{idx + 1}}`;
+                FrankPhotoPrefetch.attachImage(lim, item.original_url || item.url, idx === state.currentPhotoIdx ? 0 : 1, {{
+                  maxRetries: 2,
+                  onPermanentError: (_el, retryFn) => {{
+                    if (lbSlide.querySelector(".fp-img-retry-box")) return;
+                    const box = document.createElement("div");
+                    box.className = "fp-img-retry-box";
+                    box.innerHTML = `<span>Не удалось загрузить оригинал #${{idx + 1}}</span><button type="button" class="mini-btn">Повторить</button>`;
+                    const btnR = box.querySelector("button");
+                    if (btnR) {{
+                      btnR.addEventListener("click", (ev) => {{
+                        ev.stopPropagation();
+                        box.remove();
+                        retryFn();
+                      }});
+                    }}
+                    lbSlide.appendChild(box);
+                  }},
+                }});
                 lim.draggable = canDownload;
                 if (!canDownload) lim.classList.add("protected-img");
                 lbSlide.appendChild(lim);
@@ -10703,6 +10980,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                 ? `<img src="${{p.thumb_url}}" alt="" /><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`
                 : `<video class="thumb-video-preview" src="${{p.url}}#t=0.1" muted playsinline preload="metadata"></video><span class="thumb-play-dot">${{iconSvg("play", "ic ic-xs")}}</span>`)
             : `<img src="${{p.url}}" alt="" />`;
+          const tImg = btn.querySelector("img");
+          if (tImg) {{
+            const thumbOrig = tImg.getAttribute("src") || "";
+            if (thumbOrig) {{
+              FrankPhotoPrefetch.attachImage(tImg, thumbOrig, 1, {{ maxRetries: 2 }});
+            }}
+          }}
           const tVid = btn.querySelector("video.thumb-video-preview");
           if (tVid) {{
             tVid.addEventListener("loadeddata", () => {{
@@ -10983,6 +11267,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           requestAnimationFrame(() => stageEl.classList.remove("no-height-anim"));
         }} else {{
           stageEl.style.height = `${{targetH}}px`;
+        }}
+        if (_albumTopPinActive && state.currentView === "album" && getPageScrollY() > 2) {{
+          resetAllScrollContainersToTop();
         }}
       }}
 

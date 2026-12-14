@@ -357,6 +357,7 @@ class _AsyncRuntime:
         self._media_disk_cache_limit = 512 * 1024 * 1024
         self._inflight_chunk_locks: dict[str, threading.Lock] = {}
         self._inflight_chunk_guard = threading.Lock()
+        self._inflight_media_async_locks: dict[str, asyncio.Lock] = {}
         self._auto_thumb_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self._chunk_bytes_cache: OrderedDict[str, bytes] = OrderedDict()
         self._upload_sessions: dict[str, dict[str, Any]] = {}
@@ -368,6 +369,80 @@ class _AsyncRuntime:
         self.subtitle_service: SubtitleService | None = None
         self.media_pipeline = MediaProcessingPipeline(max_workers=1)
         self.content_moderator = LocalContentModerationService()
+
+    @staticmethod
+    def _sniff_media_mime(data: bytes, fallback: str = "") -> str:
+        clean_fallback = (fallback or "").split(";", 1)[0].strip().lower()
+        if clean_fallback == "image/jpg":
+            clean_fallback = "image/jpeg"
+        head = data[:16] if data else b""
+        detected = ""
+        if head.startswith(b"\xff\xd8\xff"):
+            detected = "image/jpeg"
+        elif head.startswith(b"\x89PNG\r\n\x1a\n"):
+            detected = "image/png"
+        elif head.startswith((b"GIF87a", b"GIF89a")):
+            detected = "image/gif"
+        elif len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+            detected = "image/webp"
+        elif head.startswith(b"BM"):
+            detected = "image/bmp"
+        elif len(head) >= 12 and head[4:8] == b"ftyp":
+            brand = head[8:12]
+            if brand in (b"avif", b"avis"):
+                detected = "image/avif"
+            elif brand in (b"heic", b"heix", b"hevc", b"mif1"):
+                detected = "image/heic"
+            elif clean_fallback.startswith("audio/"):
+                detected = clean_fallback
+            else:
+                detected = "video/mp4"
+        if detected and (not clean_fallback or clean_fallback == "application/octet-stream" or (detected.startswith("image/") and clean_fallback.startswith("image/"))):
+            return detected
+        if clean_fallback and clean_fallback != "application/octet-stream":
+            return clean_fallback
+        return detected or "application/octet-stream"
+
+    def _store_media_bytes_cache(self, file_id: str, data: bytes, mime_type: str) -> None:
+        if not file_id or not data or len(data) > 20 * 1024 * 1024:
+            return
+        self._media_bytes_cache[file_id] = (data, mime_type)
+        self._media_bytes_cache.move_to_end(file_id)
+        while len(self._media_bytes_cache) > 64 or sum(len(v[0]) for v in self._media_bytes_cache.values()) > 48 * 1024 * 1024:
+            if len(self._media_bytes_cache) <= 1:
+                break
+            self._media_bytes_cache.popitem(last=False)
+
+    async def _download_telegram_file_bytes(self, bot: Bot, file_id: str, *, attempts: int = 3) -> bytes | None:
+        last_exc: Exception | None = None
+        for attempt in range(max(1, attempts)):
+            now = time.monotonic()
+            cached = self._file_path_cache.get(file_id)
+            file_path = cached[0] if cached and cached[1] > now else None
+            try:
+                if not file_path:
+                    tg_file = await bot.get_file(file_id)
+                    if not tg_file or not tg_file.file_path:
+                        return None
+                    file_path = tg_file.file_path
+                    self._file_path_cache[file_id] = (file_path, time.monotonic() + FILE_PATH_CACHE_TTL)
+                buf = io.BytesIO()
+                await bot.download_file(file_path, destination=buf)
+                raw = buf.getvalue()
+                if raw:
+                    return raw
+                # Пустой ответ — сбрасываем кэш file_path и повторяем
+                self._file_path_cache.pop(file_id, None)
+                last_exc = RuntimeError("Empty media payload from Telegram")
+            except Exception as exc:
+                # При сбое сбрасываем возможный протухший file_path перед следующей попыткой
+                self._file_path_cache.pop(file_id, None)
+                last_exc = exc
+            if attempt + 1 < attempts:
+                await asyncio.sleep(0.35 * (attempt + 1))
+        if last_exc is not None:
+            raise last_exc
+        return None
 
     def _media_disk_cache_path(self, file_id: str) -> Path:
         key = hashlib.sha256(str(file_id).encode("utf-8")).hexdigest()
@@ -874,38 +949,46 @@ class _AsyncRuntime:
                             target_mime = str(qv.get("mime_type", target_mime) or target_mime)
                             break
 
-            now = time.monotonic()
-            cached = self._file_path_cache.get(target_fid)
-            file_path = cached[0] if cached and cached[1] > now else None
-            if not file_path:
-                tg_file = await bot.get_file(target_fid)
-                if not tg_file.file_path:
-                    return None
-                file_path = tg_file.file_path
-                self._file_path_cache[target_fid] = (file_path, now + FILE_PATH_CACHE_TTL)
-
+            # 1. Сначала проверяем RAM и локальный дисковый кэш — без обращения к Telegram API.
             if target_fid in self._media_bytes_cache:
                 self._media_bytes_cache.move_to_end(target_fid)
                 return self._media_bytes_cache[target_fid]
 
-            disk_cached = self._read_media_disk_cache(target_fid)
+            disk_cached = await asyncio.to_thread(self._read_media_disk_cache, target_fid)
             if disk_cached is not None:
-                self._media_bytes_cache[target_fid] = disk_cached
-                self._media_bytes_cache.move_to_end(target_fid)
+                self._store_media_bytes_cache(target_fid, disk_cached[0], disk_cached[1])
                 return disk_cached
 
-            buf = io.BytesIO()
-            await bot.download_file(file_path, destination=buf)
-            result = (buf.getvalue(), target_mime)
-            if len(result[0]) <= 20 * 1024 * 1024:
-                self._media_bytes_cache[target_fid] = result
-                self._media_bytes_cache.move_to_end(target_fid)
-                while len(self._media_bytes_cache) > 12:
-                    self._media_bytes_cache.popitem(last=False)
-                await asyncio.to_thread(self._write_media_disk_cache, target_fid, result[0], result[1])
-            return result
+            # 2. Дедупликация параллельных скачиваний одного и того же file_id.
+            fid_lock = self._inflight_media_async_locks.get(target_fid)
+            if fid_lock is None:
+                fid_lock = asyncio.Lock()
+                self._inflight_media_async_locks[target_fid] = fid_lock
+            try:
+                async with fid_lock:
+                    if target_fid in self._media_bytes_cache:
+                        self._media_bytes_cache.move_to_end(target_fid)
+                        return self._media_bytes_cache[target_fid]
 
-        return self.run(_download(), timeout=30.0)
+                    disk_cached = await asyncio.to_thread(self._read_media_disk_cache, target_fid)
+                    if disk_cached is not None:
+                        self._store_media_bytes_cache(target_fid, disk_cached[0], disk_cached[1])
+                        return disk_cached
+
+                    raw = await self._download_telegram_file_bytes(bot, target_fid, attempts=3)
+                    if not raw:
+                        return None
+                    resolved_mime = self._sniff_media_mime(raw, target_mime)
+                    result = (raw, resolved_mime)
+                    if len(raw) <= 20 * 1024 * 1024:
+                        self._store_media_bytes_cache(target_fid, raw, resolved_mime)
+                        await asyncio.to_thread(self._write_media_disk_cache, target_fid, raw, resolved_mime)
+                    return result
+            finally:
+                if not fid_lock.locked() and len(self._inflight_media_async_locks) > 256:
+                    self._inflight_media_async_locks.pop(target_fid, None)
+
+        return self.run(_download(), timeout=35.0)
 
 
     def fetch_media_item_meta(
@@ -957,16 +1040,17 @@ class _AsyncRuntime:
         if cached is not None:
             self._media_bytes_cache.move_to_end(file_id)
             return cached
+        disk_cached = self._read_media_disk_cache(file_id)
+        if disk_cached is not None:
+            self._store_media_bytes_cache(file_id, disk_cached[0], disk_cached[1])
+            return disk_cached
         raw = self.fetch_telegram_chunk_bytes(file_id)
-        if raw is None:
+        if not raw:
             return None
-        self._media_bytes_cache[file_id] = (raw, mime_type)
-        self._media_bytes_cache.move_to_end(file_id)
-        while len(self._media_bytes_cache) > 24 or sum(len(v[0]) for v in self._media_bytes_cache.values()) > 48 * 1024 * 1024:
-            if len(self._media_bytes_cache) <= 1:
-                break
-            self._media_bytes_cache.popitem(last=False)
-        return raw, mime_type
+        resolved_mime = self._sniff_media_mime(raw, mime_type)
+        self._store_media_bytes_cache(file_id, raw, resolved_mime)
+        self._write_media_disk_cache(file_id, raw, resolved_mime)
+        return raw, resolved_mime
 
     def fetch_telegram_chunk_bytes(self, file_id: str) -> bytes | None:
         """Скачивает один 16 МБ чанк из Telegram с LRU-кешем (макс. 4 чанка в RAM) и дедупликацией параллельных запросов."""
@@ -990,18 +1074,7 @@ class _AsyncRuntime:
         _, _, bot, _ = self.ensure_started()
 
         async def _dl() -> bytes | None:
-            now = time.monotonic()
-            cached = self._file_path_cache.get(file_id)
-            file_path = cached[0] if cached and cached[1] > now else None
-            if not file_path:
-                tg_file = await bot.get_file(file_id)
-                if not tg_file.file_path:
-                    return None
-                file_path = tg_file.file_path
-                self._file_path_cache[file_id] = (file_path, now + FILE_PATH_CACHE_TTL)
-            buf = io.BytesIO()
-            await bot.download_file(file_path, destination=buf)
-            return buf.getvalue()
+            return await self._download_telegram_file_bytes(bot, file_id, attempts=3)
 
         raw = self.run(_dl(), timeout=60.0)
         if raw is not None:
@@ -1264,7 +1337,11 @@ _RUNTIME = _AsyncRuntime()
 
 def _mime_to_ext(mime_type: str) -> str:
     return {
+        "image/jpeg": "jpg",
+        "image/jpg": "jpg",
         "image/png": "png",
+        "image/avif": "avif",
+        "image/heic": "heic",
         "image/webp": "webp",
         "image/gif": "gif",
         "video/mp4": "mp4",
@@ -2009,10 +2086,24 @@ class handler(BaseHTTPRequestHandler):
                                 self.wfile.write(cbytes)
                             return
 
-                    media = _RUNTIME.fetch_media_bytes(
-                        parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
-                    )
-                    if media is None:
+                    try:
+                        media = _RUNTIME.fetch_media_bytes(
+                            parts[0], parts[1], download=download, thumb=thumb, quality=quality, viewer_id=viewer.id if viewer else None
+                        )
+                    except PermissionDeniedError:
+                        raise
+                    except Exception as media_exc:
+                        logger.warning("Временная ошибка загрузки медиа %s/%s: %s", parts[0], parts[1], media_exc)
+                        body_err = json.dumps({"ok": False, "error": "media_temporarily_unavailable"}).encode("utf-8")
+                        self.send_response(503)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Retry-After", "2")
+                        self.send_header("Content-Length", str(len(body_err)))
+                        self.end_headers()
+                        self.wfile.write(body_err)
+                        return
+                    if media is None or not media[0]:
                         self._send_json(404, {"ok": False, "error": "media_not_found"})
                         return
                     if download:
