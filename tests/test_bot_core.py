@@ -3923,6 +3923,10 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         from bot.web.miniapp import render_miniapp_html
 
         html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        # Queue cancellation must settle discarded promises and never delete a newer inflight task.
+        self.assertIn("run.cancel = () =>", html)
+        self.assertIn("resolve(url);", html)
+        self.assertIn("if (inflight.get(url) === taskPromise) inflight.delete(url);", html)
         # Задача №1: устойчивая загрузка и локальная кнопка повтора при ошибке отдельного фото
         for marker in [
             "fp-img-retry-box",
