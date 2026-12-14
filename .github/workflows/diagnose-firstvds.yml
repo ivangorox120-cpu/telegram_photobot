@@ -37,7 +37,19 @@ jobs:
           test -n "$VPS_HOST"
           test -n "$VPS_USER"
           SSH_PORT="${VPS_PORT:-22}"
-          URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          URL="$(python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, urlunsplit
+          fallback = "https://45-130-171-216.sslip.io"
+          raw = (os.environ.get("PUBLIC_HTTPS_URL") or "").strip().strip("\\\"\'")
+          if raw and "://" not in raw: raw = "https://" + raw
+          try:
+              p = urlsplit(raw or fallback)
+              if p.scheme not in {"http", "https"} or not p.hostname: raise ValueError("invalid URL")
+              print(urlunsplit(("https", p.netloc, p.path.rstrip("/"), "", "")))
+          except Exception: print(fallback)
+          PY
+          )"
           ssh -i "$HOME/.ssh/diag_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "URL='${URL}' bash -s" <<'REMOTE'
           set +e
           redact() {
@@ -79,10 +91,13 @@ jobs:
           else
             echo '/opt/frankphoto/run_vps.py NOT FOUND'
           fi
+          echo '=== LOCAL FEED API (NO AUTH) ==='
+          curl -sS --connect-timeout 3 --max-time 25 -o /tmp/fp_diag_feed -w 'HTTP %{http_code}; total=%{time_total}s\\n' 'http://127.0.0.1:8000/api/feed?tab=for_you&limit=5' 2>&1
+          head -c 1500 /tmp/fp_diag_feed 2>/dev/null; echo
           echo '=== RECENT FRANKPHOTO JOURNAL ==='
-          journalctl -u frankphoto.service -n 120 --no-pager -o short-iso 2>&1 | redact | tail -n 140
+          sudo -n journalctl -u frankphoto.service -n 160 --no-pager -o short-iso 2>&1 | redact | tail -n 180
           echo '=== RECENT CADDY JOURNAL ==='
-          journalctl -u caddy.service -n 60 --no-pager -o short-iso 2>&1 | redact | tail -n 70
+          sudo -n journalctl -u caddy.service -n 80 --no-pager -o short-iso 2>&1 | redact | tail -n 90
           echo '=== PUBLIC URL SHAPE ==='
           python3 - "$URL" <<'PY'
           import sys
@@ -97,10 +112,13 @@ jobs:
           echo '=== PUBLIC HTTPS HEALTH (GLOB DISABLED) ==='
           curl --globoff -sS -v --connect-timeout 5 --max-time 12 -o /tmp/fp_diag_public_health -w 'HTTP %{http_code}; remote=%{remote_ip}; tls_verify=%{ssl_verify_result}\\n' "${URL%/}/health" 2>&1 | tail -n 35
           head -c 500 /tmp/fp_diag_public_health 2>/dev/null; echo
+          echo '=== PUBLIC FEED API (NO AUTH) ==='
+          curl --globoff -sS --connect-timeout 5 --max-time 25 -o /tmp/fp_diag_public_feed -w 'HTTP %{http_code}; remote=%{remote_ip}; total=%{time_total}s\\n' "${URL%/}/api/feed?tab=for_you&limit=5" 2>&1
+          head -c 1500 /tmp/fp_diag_public_feed 2>/dev/null; echo
           echo '=== CADDY CONFIG VALIDATION ==='
           caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -n 15
           echo '=== END ==='
-          rm -f /tmp/fp_diag_health /tmp/fp_diag_public_health
+          rm -f /tmp/fp_diag_health /tmp/fp_diag_feed /tmp/fp_diag_public_health /tmp/fp_diag_public_feed
           REMOTE
       - name: Cleanup
         if: always()
