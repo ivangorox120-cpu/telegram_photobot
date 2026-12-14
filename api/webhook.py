@@ -690,15 +690,15 @@ class _AsyncRuntime:
         asyncio.run_coroutine_threadsafe(_send(), loop)
 
     def warm_media_cache(self, items: list[Any], files: list[tuple[str, bytes, str]]) -> None:
-        """Сразу кладёт только что загруженные файлы в LRU-кэш, чтобы не качать их обратно из Telegram."""
+        """Кладёт загруженные файлы в RAM и постоянный дисковый кэш: повторно скачивать их из Telegram не нужно."""
         for item, (_, raw_bytes, mime_type) in zip(items, files):
-            if item.file_id and len(raw_bytes) <= 20 * 1024 * 1024:
-                self._media_bytes_cache[item.file_id] = (raw_bytes, mime_type or item.mime_type or "image/jpeg")
-                self._media_bytes_cache.move_to_end(item.file_id)
-                while len(self._media_bytes_cache) > 24 or sum(len(v[0]) for v in self._media_bytes_cache.values()) > 48 * 1024 * 1024:
-                    if len(self._media_bytes_cache) <= 1:
-                        break
-                    self._media_bytes_cache.popitem(last=False)
+            if not item.file_id or not raw_bytes or len(raw_bytes) > 20 * 1024 * 1024:
+                continue
+            resolved_mime = mime_type or item.mime_type or "image/jpeg"
+            self._store_media_bytes_cache(item.file_id, raw_bytes, resolved_mime)
+            # Upload handler already owns these bytes; persist them before returning the new album.
+            # This keeps freshly published media warm across process restarts and RAM-cache eviction.
+            self._write_media_disk_cache(item.file_id, raw_bytes, resolved_mime)
 
     async def _run_media_pipeline_task(self, task: MediaPipelineTask) -> None:
         """Фоновый воркер: метаданные -> распознавание речи -> автоперевод субтитров (ru, en) -> сохранение в индекс."""
