@@ -1,0 +1,69 @@
+name: FirstVDS Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Read-only VDS diagnostics
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_KNOWN_HOSTS"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/diag_key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/diag_key" "$HOME/.ssh/known_hosts"
+      - name: Collect read-only diagnostics
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_HOST"
+          test -n "$VPS_USER"
+          SSH_PORT="${VPS_PORT:-22}"
+          URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          ssh -i "$HOME/.ssh/diag_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "URL='${URL}' bash -s" <<'REMOTE'
+          set +e
+          echo '=== HOST ==='
+          date -u
+          hostname
+          uptime
+          df -h /
+          echo '=== SERVICES ==='
+          systemctl show frankphoto.service -p ActiveState -p SubState -p MainPID -p ExecMainStatus -p Result
+          systemctl show caddy.service -p ActiveState -p SubState -p MainPID -p ExecMainStatus -p Result
+          echo '=== LISTENERS ==='
+          ss -ltnp 2>/dev/null | grep -E ':(80|443|8000)\\b' || true
+          echo '=== LOCAL HEALTH ==='
+          curl -sS --connect-timeout 3 --max-time 8 -o /tmp/fp_diag_health -w 'HTTP %{http_code}; remote=%{remote_ip}; tls=%{ssl_verify_result}\n' http://127.0.0.1:8000/health
+          head -c 500 /tmp/fp_diag_health 2>/dev/null; echo
+          echo '=== PUBLIC DNS ==='
+          HOST="$(printf '%s' "$URL" | sed -E 's#^https?://([^/]+).*#\\1#')"
+          getent ahosts "$HOST" | head -n 5
+          echo '=== PUBLIC HTTPS HEALTH ==='
+          curl -sS -v --connect-timeout 5 --max-time 12 -o /tmp/fp_diag_public_health -w 'HTTP %{http_code}; remote=%{remote_ip}; tls_verify=%{ssl_verify_result}\n' "$URL/health" 2>&1 | tail -n 35
+          head -c 500 /tmp/fp_diag_public_health 2>/dev/null; echo
+          echo '=== CADDY CONFIG VALIDATION ==='
+          caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -n 15
+          echo '=== RECENT ERROR SUMMARY (SECRETS REDACTED) ==='
+          journalctl -u frankphoto.service -u caddy.service --since '-30 minutes' --no-pager 2>/dev/null | grep -Ei 'error|failed|traceback|exception|timeout|certificate|tls|bind|address already' | tail -n 35 | sed -E 's/[0-9]{8,12}:[A-Za-z0-9_-]{25,}/[REDACTED_BOT_TOKEN]/g; s/(BOT_TOKEN|API_HASH|SECRET_KEY)=([^[:space:]]+)/\\1=[REDACTED]/g'
+          echo '=== END ==='
+          rm -f /tmp/fp_diag_health /tmp/fp_diag_public_health
+          REMOTE
+      - name: Cleanup
+        if: always()
+        run: rm -f "$HOME/.ssh/diag_key"
