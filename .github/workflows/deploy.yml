@@ -109,7 +109,7 @@ jobs:
           import os
           from urllib.parse import urlsplit, urlunsplit
 
-          fallback = "https://45.130.171.216.sslip.io"
+          fallback = "https://45-130-171-216.sslip.io"
           raw = (os.environ.get("PUBLIC_HTTPS_URL") or "").strip().strip("\\\"'")
           raw = raw.strip("[]")
           if raw and "://" not in raw:
@@ -142,7 +142,7 @@ jobs:
         run: |
           set -euo pipefail
           SSH_PORT="${VPS_PORT:-22}"
-          HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45-130-171-216.sslip.io}"
           BOOTSTRAP="git -C /opt/frankphoto fetch --prune origin main && git -C /opt/frankphoto checkout origin/main -- deploy && chmod +x /opt/frankphoto/deploy/*.sh"
           if [ -n "${ROLLBACK_REF:-}" ]; then
             echo "MODE=rollback" >> "$GITHUB_OUTPUT"
@@ -156,7 +156,7 @@ jobs:
           PUBLIC_HTTPS_URL: ${{ steps.public_url.outputs.url }}
         run: |
           set -euo pipefail
-          HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45-130-171-216.sslip.io}"
           HTTPS_URL="${HTTPS_URL%/}"
           curl -fsSL --max-time 15 "${HTTPS_URL}/health" | grep -q '"ok"'
           curl -fsSL --max-time 15 "${HTTPS_URL}/app" | grep -qi 'FrankPhoto'
@@ -173,6 +173,6 @@ jobs:
             echo "- **Статус:** \`${{ job.status }}\`"
             echo "- **Режим:** \`${{ steps.remote_deploy.outputs.MODE || 'deploy' }}\`"
             echo "- **Коммит:** \`${{ github.sha }}\`"
-            echo "- **URL:** ${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+            echo "- **URL:** ${PUBLIC_HTTPS_URL:-https://45-130-171-216.sslip.io}"
           } >> "$GITHUB_STEP_SUMMARY"
           
