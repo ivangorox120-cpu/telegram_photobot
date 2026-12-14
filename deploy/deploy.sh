@@ -156,6 +156,19 @@ verify_health() {
   return 0
 }
 
+install_vps_entrypoint() {
+  local source="${APP_DIR}/deploy/run_vps.py"
+  local target="${APP_DIR}/run_vps.py"
+  if [ ! -f "$source" ]; then
+    log "ERROR: Не найден управляемый entrypoint $source"
+    return 1
+  fi
+  "${VENV_DIR}/bin/python" -m py_compile "$source"
+  install -m 0644 "$source" "${target}.new"
+  mv -f "${target}.new" "$target"
+  log "OK: VPS entrypoint обновлён из deploy/run_vps.py."
+}
+
 install_deps_if_needed() {
   local current_hash saved_hash
   current_hash="$(sha256_file "${APP_DIR}/requirements.txt")"
@@ -197,6 +210,7 @@ rollback_to_commit() {
   local reason="$2"
   log "ROLLBACK: Откатываю код к предыдущему коммиту ${prev_commit} (причина: ${reason})..."
   git -C "$APP_DIR" reset --hard "$prev_commit"
+  install_vps_entrypoint || log "WARNING: Не удалось восстановить управляемый VPS entrypoint."
   install_deps_if_needed
   local rb_since
   rb_since="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
@@ -258,6 +272,11 @@ main() {
 
   # Делаем скрипты деплоя исполняемыми
   chmod +x "${APP_DIR}"/deploy/*.sh 2>/dev/null || true
+
+  if ! install_vps_entrypoint; then
+    rollback_to_commit "$prev_commit" "vps_entrypoint_install_failed"
+    exit 1
+  fi
 
   if ! install_deps_if_needed; then
     rollback_to_commit "$prev_commit" "pip_install_failed"
