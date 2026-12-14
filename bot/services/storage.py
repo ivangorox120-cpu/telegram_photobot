@@ -1029,15 +1029,15 @@ class TelegramChannelStorage:
         """Отправляет сериализованный снимок индекса в Telegram под отдельной сетевой блокировкой _persist_lock,
         не блокируя _lock и чтение постов/ленты/комментариев."""
         async with self._persist_lock:
-            # Локальный снимок обновляется до сетевого вызова Telegram. Поэтому
-            # Mini App продолжает читать последние данные при сбоях Worker.
-            self._write_local_index_cache(data)
             if seq < self._last_persisted_seq:
                 return
             if seq < self._persist_seq:
                 self._rebuild_indexes_unlocked()
                 data = self._serialize_index()
                 seq = self._persist_seq
+            # Сохраняем именно самый свежий снимок до сетевого вызова Telegram.
+            # Mini App продолжает читать последние данные при сбоях Worker.
+            self._write_local_index_cache(data)
             input_file = BufferedInputFile(data, filename=INDEX_FILENAME)
 
             if self._pinned_message_id is not None:
