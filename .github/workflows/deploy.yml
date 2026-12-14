@@ -115,12 +115,13 @@ jobs:
           set -euo pipefail
           SSH_PORT="${VPS_PORT:-22}"
           HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          BOOTSTRAP="git -C /opt/frankphoto fetch --prune origin main && git -C /opt/frankphoto checkout origin/main -- deploy && chmod +x /opt/frankphoto/deploy/*.sh"
           if [ -n "${ROLLBACK_REF:-}" ]; then
             echo "MODE=rollback" >> "$GITHUB_OUTPUT"
-            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/rollback.sh '${ROLLBACK_REF}'"
+            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "${BOOTSTRAP} && PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/rollback.sh '${ROLLBACK_REF}'"
           else
             echo "MODE=deploy" >> "$GITHUB_OUTPUT"
-            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "DEPLOY_COMMIT='${DEPLOY_COMMIT}' DEPLOY_BRANCH='${DEPLOY_BRANCH}' DEPLOY_ACTOR='${DEPLOY_ACTOR}' DEPLOY_RUN_ID='${DEPLOY_RUN_ID}' PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/deploy.sh"
+            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "${BOOTSTRAP} && DEPLOY_COMMIT='${DEPLOY_COMMIT}' DEPLOY_BRANCH='${DEPLOY_BRANCH}' DEPLOY_ACTOR='${DEPLOY_ACTOR}' DEPLOY_RUN_ID='${DEPLOY_RUN_ID}' PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/deploy.sh"
           fi
       - name: Verify public HTTPS
         env:
@@ -146,4 +147,3 @@ jobs:
             echo "- **Коммит:** \`${{ github.sha }}\`"
             echo "- **URL:** ${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
           } >> "$GITHUB_STEP_SUMMARY"
-          
