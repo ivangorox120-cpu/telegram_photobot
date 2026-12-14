@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -14,13 +16,33 @@ from bot.middlewares.antispam import ThrottlingMiddleware
 from bot.services.admin_suite import AdminSuite
 from bot.services.storage import TelegramChannelStorage
 
+DEFAULT_TELEGRAM_API_BASE = "https://tg-proxy.ivangorox120.workers.dev"
+
 
 def create_bot(settings: Settings) -> Bot:
-    """Создаёт экземпляр Bot с HTML-разметкой по умолчанию."""
-    return Bot(
-        token=settings.bot_token,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    """Создаёт экземпляр Bot с HTML-разметкой и поддержкой Cloudflare Worker прокси."""
+    api_base = (
+        os.getenv("TELEGRAM_API_BASE")
+        or os.getenv("TELEGRAM_API_URL")
+        or os.getenv("TG_API_BASE")
+        or os.getenv("TG_PROXY_URL")
+        or DEFAULT_TELEGRAM_API_BASE
+    ).strip().rstrip("/")
+
+    kwargs: dict = {
+        "token": settings.bot_token,
+        "default": DefaultBotProperties(parse_mode=ParseMode.HTML),
+    }
+    if api_base and api_base.lower() not in {"direct", "off", "none", "default"}:
+        try:
+            from aiogram.client.session.aiohttp import AiohttpSession
+            from aiogram.client.telegram import TelegramAPIServer
+
+            kwargs["session"] = AiohttpSession(api=TelegramAPIServer.from_base(api_base))
+        except ImportError:
+            pass
+
+    return Bot(**kwargs)
 
 
 def create_dispatcher(settings: Settings, *, enable_album_middleware: bool = True) -> Dispatcher:
@@ -52,3 +74,4 @@ def create_dispatcher(settings: Settings, *, enable_album_middleware: bool = Tru
     dp.include_router(upload.router)
 
     return dp
+    
