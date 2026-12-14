@@ -105,6 +105,13 @@ jobs:
             timeout 5 bash -c ":</dev/tcp/$host/443" 2>&1
             echo "$host tcp443_exit=$?"
           done
+          echo '=== CLOUDFLARE WORKER EDGE IP PIN TESTS ==='
+          for ip in 104.21.76.102 172.67.193.11 104.16.124.96 104.17.175.85; do
+            echo "--- workers.dev via $ip ---"
+            curl -4 -sS --resolve "tg-proxy.ivangorox120.workers.dev:443:$ip" -o /dev/null --connect-timeout 4 --max-time 8 -w 'http=%{http_code}; connect=%{time_connect}s; tls=%{time_appconnect}s; total=%{time_total}s; remote=%{remote_ip}\\n' https://tg-proxy.ivangorox120.workers.dev/ 2>&1
+          done
+          echo '=== TELEGRAM DNS ==='
+          getent ahostsv4 api.telegram.org 2>&1 | head -n 8
           echo '=== CLOUDFLARE WORKER HOST REACHABILITY (NO TOKEN) ==='
           getent ahosts tg-proxy.ivangorox120.workers.dev 2>&1 | head -n 5
           curl -sS --connect-timeout 5 --max-time 12 -D - -o /tmp/fp_worker_root -w 'worker_root_http=%{http_code}; connect=%{time_connect}s; total=%{time_total}s\\n' https://tg-proxy.ivangorox120.workers.dev/ 2>&1 | tail -n 20
