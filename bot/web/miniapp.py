@@ -3930,6 +3930,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       bottom: calc(82px + var(--fp-safe-bottom, 0px)) !important;
     }}
 
+    /* Не позволяем браузеру восстанавливать старую позицию ленты внутри открытой публикации. */
+    #viewAlbum {{ overflow-anchor: none; }}
+    #viewAlbum #albumContentWrap {{ overflow-anchor: none; }}
+
     /* 1. Галерея (v58): адаптивная высота контейнера под пропорции фото/видео — без пустых чёрных полос сверху и снизу */
     #viewAlbum .album-stage {{
       margin: 0 -10px;
@@ -6697,6 +6701,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         document.querySelectorAll(".tab-btn").forEach((btn) => {{
           btn.classList.toggle("active", btn.dataset.tab === name);
         }});
+        if (name === "album") {{
+          // Каждая публикация открывается с начала страницы, независимо от scrollY ленты.
+          try {{
+            if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+            const scroller = document.scrollingElement || document.documentElement;
+            scroller.scrollTop = 0;
+            document.body.scrollTop = 0;
+            window.scrollTo(0, 0);
+            requestAnimationFrame(() => {{
+              scroller.scrollTop = 0;
+              window.scrollTo(0, 0);
+              requestAnimationFrame(() => {{
+                scroller.scrollTop = 0;
+                window.scrollTo(0, 0);
+              }});
+            }});
+          }} catch (_) {{}}
+        }}
         if (name !== "album") {{
           cancelPendingView();
           releaseAlbumVideos();
@@ -10262,6 +10284,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         syncUrlForAlbum(code, state.currentPhotoIdx);
         switchView("album", data.title || "Альбом");
         renderAlbumPage();
+        // Повторно фиксируем верх после отрисовки контента: Telegram WebView иногда
+        // восстанавливает прежний scrollY уже после смены активной секции.
+        requestAnimationFrame(() => {{
+          const scroller = document.scrollingElement || document.documentElement;
+          scroller.scrollTop = 0;
+          document.body.scrollTop = 0;
+          window.scrollTo(0, 0);
+          requestAnimationFrame(() => {{
+            scroller.scrollTop = 0;
+            window.scrollTo(0, 0);
+          }});
+        }});
         scheduleViewCount(code);
         sendSignal("open_album", {{ album_code: code }});
         loadSimilarPosts(code);
