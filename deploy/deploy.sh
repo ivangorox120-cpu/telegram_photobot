@@ -137,19 +137,36 @@ verify_health() {
 
   # Проверка HTTPS и внешнего Mini App (Caddy + sslip.io)
   if [ -n "$PUBLIC_HTTPS_URL" ]; then
-    local https_health https_app_code
-    https_health="$(curl -fsS --max-time 10 "${PUBLIC_HTTPS_URL}/health" 2>/dev/null || true)"
+    local https_health="" https_app_code="000" attempt
+    # Public DNS/TLS may need a few seconds after restart; retry transient failures.
+    for attempt in 1 2 3 4 5; do
+      https_health="$(curl -fsS --connect-timeout 5 --max-time 15 "${PUBLIC_HTTPS_URL}/health" 2>/dev/null || true)"
+      if printf '%s' "$https_health" | grep -q '"status"' && printf '%s' "$https_health" | grep -q '"ok"'; then
+        break
+      fi
+      log "WARN: HTTPS /health попытка ${attempt}/5 не прошла; повтор через 3 секунды."
+      sleep 3
+    done
     if ! printf '%s' "$https_health" | grep -q '"status"' || ! printf '%s' "$https_health" | grep -q '"ok"'; then
-      log "ERROR: HTTPS проверка ${PUBLIC_HTTPS_URL}/health не пройдена."
+      log "ERROR: HTTPS проверка ${PUBLIC_HTTPS_URL}/health не пройдена после 5 попыток."
       return 1
     fi
-    https_app_code="$(curl -fsS --max-time 10 -o /tmp/fp_https_app.html -w '%{http_code}' "${PUBLIC_HTTPS_URL}/app" 2>/dev/null || echo "000")"
-    if [ "$https_app_code" != "200" ] || ! grep -qi 'FrankPhoto' /tmp/fp_https_app.html; then
-      rm -f /tmp/fp_https_app.html
-      log "ERROR: HTTPS Mini App ${PUBLIC_HTTPS_URL}/app недоступен (HTTP ${https_app_code})."
-      return 1
-    fi
+
+    local app_ok=0
+    for attempt in 1 2 3 4 5; do
+      https_app_code="$(curl -sS --connect-timeout 5 --max-time 15 -o /tmp/fp_https_app.html -w '%{http_code}' "${PUBLIC_HTTPS_URL}/app" 2>/dev/null || true)"
+      if [ "$https_app_code" = "200" ] && grep -qi 'FrankPhoto' /tmp/fp_https_app.html 2>/dev/null; then
+        app_ok=1
+        break
+      fi
+      log "WARN: HTTPS /app попытка ${attempt}/5 не прошла (HTTP ${https_app_code}); повтор через 3 секунды."
+      sleep 3
+    done
     rm -f /tmp/fp_https_app.html
+    if [ "$app_ok" -ne 1 ]; then
+      log "ERROR: HTTPS Mini App ${PUBLIC_HTTPS_URL}/app недоступен после 5 попыток (HTTP ${https_app_code})."
+      return 1
+    fi
     log "OK: HTTPS (${PUBLIC_HTTPS_URL}/health и /app) работает."
   fi
 
