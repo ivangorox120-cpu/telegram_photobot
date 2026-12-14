@@ -2919,8 +2919,8 @@ class handler(BaseHTTPRequestHandler):
                     timeout=90.0,
                 )
                 if rec.cover_item and rec.cover_item.file_id and len(fdata) <= 20 * 1024 * 1024:
-                    _RUNTIME._media_bytes_cache[rec.cover_item.file_id] = (fdata, fmime or "image/jpeg")
-                    _RUNTIME._media_bytes_cache.move_to_end(rec.cover_item.file_id)
+                    _RUNTIME._store_media_bytes_cache(rec.cover_item.file_id, fdata, fmime or "image/jpeg")
+                    _RUNTIME._write_media_disk_cache(rec.cover_item.file_id, fdata, fmime or "image/jpeg")
                 self._send_json(200, {"ok": True, "album": _album_to_detail(rec, user.id)})
                 return
 
