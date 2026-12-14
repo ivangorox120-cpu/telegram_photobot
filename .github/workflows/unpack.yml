@@ -1,8 +1,6 @@
-name: Unpack Zip & Deploy to FirstVDS
+name: Legacy manual ZIP import (disabled on push)
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
