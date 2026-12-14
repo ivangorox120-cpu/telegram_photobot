@@ -179,17 +179,17 @@ jobs:
           sudo -n systemctl cat frankphoto.service 2>&1 | sed -E 's/(BOT_TOKEN|TELEGRAM_BOT_TOKEN|API_TOKEN)([=: ]+)[^ ]+/\\1\\2[REDACTED]/Ig' | tail -n 50
           if [ -f /opt/frankphoto/data/photobot_index.json ]; then
             stat -c 'cache_exists=yes size=%s mode=%a owner=%U:%G mtime=%y' /opt/frankphoto/data/photobot_index.json
-            python3 - <<'PY'
-            import json
-            p="/opt/frankphoto/data/photobot_index.json"
-            try:
-                d=json.load(open(p,encoding="utf-8"))
-                print("cache_json=valid top_level_keys="+",".join(sorted(d.keys())))
-                print("cache_users="+str(len(d.get("users",{})))+" cache_profiles="+str(len(d.get("profiles",{}))))
-                print("cache_publications="+str(sum(len(v) for v in d.get("users",{}).values() if isinstance(v,list))))
-            except Exception as e:
-                print("cache_json=invalid error="+type(e).__name__)
-            PY
+          python3 - <<'PY'
+          import json
+          p="/opt/frankphoto/data/photobot_index.json"
+          try:
+              d=json.load(open(p,encoding="utf-8"))
+              print("cache_json=valid top_level_keys="+",".join(sorted(d.keys())))
+              print("cache_users="+str(len(d.get("users",{})))+" cache_profiles="+str(len(d.get("profiles",{}))))
+              print("cache_publications="+str(sum(len(v) for v in d.get("users",{}).values() if isinstance(v,list))))
+          except Exception as e:
+              print("cache_json=invalid error="+type(e).__name__)
+          PY
           else
             echo 'cache_exists=no path=/opt/frankphoto/data/photobot_index.json'
           fi
