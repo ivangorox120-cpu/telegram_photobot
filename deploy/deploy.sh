@@ -55,14 +55,13 @@ PYEOF
 
 check_single_bot_instance() {
   local main_pid extra_pids
-  main_pid="$(sudo -n /bin/systemctl show -p MainPID --value "$SERVICE_NAME" 2>/dev/null || echo "0")"
+  main_pid="$(/bin/systemctl show -p MainPID --value "$SERVICE_NAME" 2>/dev/null || echo "0")"
   if [ -z "$main_pid" ] || [ "$main_pid" = "0" ]; then
     log "ERROR: Не удалось получить MainPID сервиса ${SERVICE_NAME}."
     return 1
   fi
   extra_pids="$(pgrep -f "(run_polling\.py|run_vps\.py|${APP_DIR}/\.venv/bin/python)" 2>/dev/null | grep -vx "$main_pid" || true)"
   if [ -n "$extra_pids" ]; then
-    # Фильтруем дочерние процессы самого MainPID и текущий deploy-процесс
     local real_dups=""
     local pid ppid
     for pid in $extra_pids; do
@@ -87,8 +86,8 @@ verify_health() {
 
   for attempt in $(seq 1 12); do
     local substate
-    substate="$(sudo -n /bin/systemctl show -p SubState --value "$SERVICE_NAME" 2>/dev/null || echo "unknown")"
-    if sudo -n /bin/systemctl is-active --quiet "$SERVICE_NAME" && [ "$substate" = "running" ]; then
+    substate="$(/bin/systemctl show -p SubState --value "$SERVICE_NAME" 2>/dev/null || echo "unknown")"
+    if /bin/systemctl is-active --quiet "$SERVICE_NAME" && [ "$substate" = "running" ]; then
       if check_port_listening; then
         local health_resp
         health_resp="$(curl -fsS --max-time 5 "${LOCAL_BASE_URL}/health" 2>/dev/null || true)"
@@ -107,7 +106,6 @@ verify_health() {
   fi
   log "OK: ${SERVICE_NAME} active (running), порт ${HTTP_PORT} слушает, локальный /health отвечает."
 
-  # Проверка Mini App локально
   local local_app_code
   local_app_code="$(curl -fsS --max-time 8 -o /tmp/fp_local_app.html -w '%{http_code}' "${LOCAL_BASE_URL}/app" 2>/dev/null || echo "000")"
   if [ "$local_app_code" != "200" ] || ! grep -qi 'FrankPhoto' /tmp/fp_local_app.html; then
@@ -118,16 +116,14 @@ verify_health() {
   rm -f /tmp/fp_local_app.html
   log "OK: Локальный Mini App (/app) отвечает HTTP 200."
 
-  # Проверка единственного экземпляра бота
   if ! check_single_bot_instance; then
     return 1
   fi
   log "OK: Запущен единственный экземпляр бота."
 
-  # Проверка логов Telegram polling/runtime на критические ошибки и конфликты
   sleep 2
   local recent_logs
-  recent_logs="$(sudo -n /bin/journalctl -u "$SERVICE_NAME" --since "$since_iso" --no-pager 2>/dev/null || true)"
+  recent_logs="$(sudo -n /bin/journalctl -u "$SERVICE_NAME" --since "$since_iso" --no-pager 2>/dev/null || /bin/journalctl -u "$SERVICE_NAME" --since "$since_iso" --no-pager 2>/dev/null || true)"
   if printf '%s' "$recent_logs" | grep -Eqi 'TelegramConflictError|Conflict: terminated by other getUpdates|ConfigError|Traceback \(most recent call last\)'; then
     log "ERROR: В логах ${SERVICE_NAME} обнаружены критические ошибки запуска или конфликт Telegram polling!"
     printf '%s\n' "$recent_logs" | tail -n 25
@@ -135,7 +131,6 @@ verify_health() {
   fi
   log "OK: Критических ошибок и конфликтов Telegram polling в journalctl не обнаружено."
 
-  # Проверка HTTPS и внешнего Mini App (Caddy + sslip.io)
   if [ -n "$PUBLIC_HTTPS_URL" ]; then
     local https_health https_app_code
     https_health="$(curl -fsS --max-time 10 "${PUBLIC_HTTPS_URL}/health" 2>/dev/null || true)"
@@ -182,7 +177,6 @@ backup_state() {
     ls -1t "${BACKUP_DIR}"/env_*.bak 2>/dev/null | tail -n +11 | xargs -r rm -f --
   fi
 
-  # Если в проекте есть локальные SQLite-файлы, создаём их резервную копию (без удаления оригиналов)
   local db_file
   shopt -s nullglob
   for db_file in "${APP_DIR}"/*.db "${APP_DIR}"/*.sqlite "${APP_DIR}"/*.sqlite3; do
@@ -233,7 +227,6 @@ main() {
   backup_state
   printf '%s\n' "$prev_commit" > "${BACKUP_DIR}/prev_commit"
 
-  # Не позволяем перезаписать .env даже если кто-то случайно добавил его
   if [ ! -f "${APP_DIR}/.env" ]; then
     log "WARNING: Файл ${APP_DIR}/.env отсутствует (продолжаю без изменения переменных окружения)."
   fi
@@ -256,7 +249,6 @@ main() {
     git reset --hard "$target_commit"
   fi
 
-  # Делаем скрипты деплоя исполняемыми
   chmod +x "${APP_DIR}"/deploy/*.sh 2>/dev/null || true
 
   if ! install_deps_if_needed; then
