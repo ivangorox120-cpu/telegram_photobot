@@ -6699,6 +6699,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       let _albumTopPinActive = false;
       let _albumTopPinUntil = 0;
       let _albumTopPinTimers = [];
+      let _albumOpenSeq = 0;
+      let _albumPinSeq = 0;
 
       function getPageScrollY() {{
         const se = document.scrollingElement;
@@ -6725,6 +6727,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       function cancelAlbumScrollPin() {{
+        _albumPinSeq += 1;
         _albumTopPinActive = false;
         _albumTopPinUntil = 0;
         if (_albumTopPinTimers.length) {{
@@ -6745,25 +6748,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }}
         }} catch (_) {{}}
         cancelAlbumScrollPin();
+        const pinSeq = _albumPinSeq;
         _albumTopPinActive = true;
         _albumTopPinUntil = Date.now() + durationMs;
         resetAllScrollContainersToTop();
         requestAnimationFrame(() => {{
-          if (!_albumTopPinActive || state.currentView !== "album") return;
+          if (pinSeq !== _albumPinSeq || !_albumTopPinActive || state.currentView !== "album") return;
           resetAllScrollContainersToTop();
           requestAnimationFrame(() => {{
-            if (!_albumTopPinActive || state.currentView !== "album") return;
+            if (pinSeq !== _albumPinSeq || !_albumTopPinActive || state.currentView !== "album") return;
             resetAllScrollContainersToTop();
           }});
         }});
         [60, 180, 380].forEach((ms) => {{
           const tid = setTimeout(() => {{
-            if (!_albumTopPinActive || state.currentView !== "album") return;
+            if (pinSeq !== _albumPinSeq || !_albumTopPinActive || state.currentView !== "album") return;
             if (getPageScrollY() > 2) resetAllScrollContainersToTop();
           }}, ms);
           _albumTopPinTimers.push(tid);
         }});
         const endTid = setTimeout(() => {{
+          if (pinSeq !== _albumPinSeq) return;
           _albumTopPinActive = false;
         }}, durationMs);
         _albumTopPinTimers.push(endTid);
@@ -6797,6 +6802,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           cancelAnimationFrame(_feedScrollRestoreRaf);
           _feedScrollRestoreRaf = null;
         }}
+        const previousView = state.currentView;
         if (state.currentView === "feed" && name !== "feed") {{
           state.feedScrollY = getPageScrollY();
         }}
@@ -6821,6 +6827,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           pinAlbumScrollTop(950);
         }}
         if (name !== "album") {{
+          _albumOpenSeq += 1;
           cancelAlbumScrollPin();
           cancelPendingView();
           releaseAlbumVideos();
@@ -6835,7 +6842,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (name === "feed" || name === "upload" || name === "profile" || name === "settings") {{
           syncUrlForAlbum("", 0);
         }}
-        if (name === "feed" && state.feedScrollY > 0) {{
+        if (name === "feed" && previousView !== "feed") {{
           const targetFeedY = state.feedScrollY;
           _feedScrollRestoreRaf = requestAnimationFrame(() => {{
             _feedScrollRestoreRaf = null;
@@ -7144,11 +7151,20 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }} catch (_) {{
                 resolve(url);
               }} finally {{
-                inflight.delete(url);
+                // A stale task must never erase a newer request for the same URL.
+                if (inflight.get(url) === taskPromise) inflight.delete(url);
               }}
             }};
             const lane = Math.max(0, Math.min(2, Number(priority) || 0));
-            if (imgQueues[lane].length > 24 && lane > 0) imgQueues[lane].shift();
+            // A discarded prefetch must settle its Promise and release only its own key.
+            run.cancel = () => {{
+              if (inflight.get(url) === taskPromise) inflight.delete(url);
+              resolve(url);
+            }};
+            if (imgQueues[lane].length >= 24 && lane > 0) {{
+              const dropped = imgQueues[lane].shift();
+              if (dropped) dropped.cancel();
+            }}
             imgQueues[lane].push(run);
             _pumpImgQueue();
           }});
@@ -10403,6 +10419,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       async function loadSimilarPosts(code) {{
+        const openSeq = _albumOpenSeq;
         const sec = $("similarSection");
         const grid = $("similarGrid");
         sec.style.display = "none";
@@ -10410,6 +10427,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         try {{
           const res = await apiFetch(`/api/albums/${{encodeURIComponent(code)}}/similar`);
           if (state.currentView !== "album" || state.currentAlbumCode !== code) return;
+          if (openSeq !== _albumOpenSeq) return;
           const items = res.items || [];
           if (items.length) {{
             sec.style.display = "block";
@@ -10497,10 +10515,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }}
 
       async function openAlbum(code, photoIdx = 0) {{
+        const openSeq = ++_albumOpenSeq;
         if (state.currentView !== "album") state.previousTab = state.currentView || "feed";
         pauseAllVideos();
         releaseAlbumVideos();
         $("albumErrorBox").style.display = "none";
+        $("similarSection").style.display = "none";
+        $("similarGrid").innerHTML = "";
         let data = state.albumCache.get(code);
         if (!data) {{
           $("albumContentWrap").style.display = "none";
@@ -10510,6 +10531,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             data = await apiFetch(`/api/album/${{encodeURIComponent(code)}}`);
             state.albumCache.set(code, data);
           }} catch (err) {{
+            if (openSeq !== _albumOpenSeq || state.currentView !== "album") return;
             $("albumLoading").style.display = "none";
             $("albumContentWrap").style.display = "none";
             $("albumErrorText").textContent = (err && err.message) || "Публикация не найдена или была удалена.";
@@ -10518,6 +10540,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             return;
           }}
         }}
+        if (openSeq !== _albumOpenSeq) return;
         $("albumLoading").style.display = "none";
         $("albumContentWrap").style.display = "block";
         state.currentAlbum = data;
@@ -10541,6 +10564,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         state.autoLandscapeFs = false;
         state.manualLightbox = false;
         requestAnimationFrame(() => {{
+          if (openSeq !== _albumOpenSeq || state.currentView !== "album") return;
           syncStageSlidesInstant(state.currentPhotoIdx);
           fitAlbumStageToActiveSlide(true);
           handleOrientationChange();
@@ -11712,7 +11736,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           try {{ screen.orientation.unlock(); }} catch (_) {{}}
         }}
         const savedScrollY = Number(state._preLightboxScrollY || 0);
-        requestAnimationFrame(() => window.scrollTo(0, savedScrollY));
+        const openSeq = _albumOpenSeq;
+        requestAnimationFrame(() => {{
+          if (openSeq === _albumOpenSeq && state.currentView === "album" && !_albumTopPinActive) {{
+            window.scrollTo(0, savedScrollY);
+          }}
+        }});
       }}
 
       function toggleFullscreenMode() {{

@@ -413,7 +413,38 @@ class _AsyncRuntime:
                 break
             self._media_bytes_cache.popitem(last=False)
 
-    async def _download_telegram_file_bytes(self, bot: Bot, file_id: str, *, attempts: int = 3) -> bytes | None:
+    @classmethod
+    def _valid_photo_payload(cls, data: bytes, expected_mime: str) -> bool:
+        """Accept only decodable raster images; reject truncated files and HTTP error bodies."""
+        if not data:
+            return False
+        detected = cls._sniff_media_mime(data, "")
+        if not detected.startswith("image/"):
+            return False
+
+        # AVIF/HEIC decoding is not available in every Pillow build.
+        if detected in {"image/avif", "image/heic"}:
+            if len(data) < 32 or data[4:8] != b"ftyp":
+                return False
+            return data[8:12] in {b"avif", b"avis", b"heic", b"heix", b"hevc", b"mif1"}
+
+        try:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as probe:
+                if (probe.format or "").upper() not in {"JPEG", "PNG", "GIF", "WEBP", "BMP"}:
+                    return False
+                if probe.width <= 0 or probe.height <= 0:
+                    return False
+                probe.verify()
+            # verify() checks the container; load() forces actual pixel decoding.
+            with Image.open(io.BytesIO(data)) as decoded:
+                decoded.load()
+            return True
+        except (ImportError, OSError, ValueError, SyntaxError):
+            return False
+
+    async def _download_telegram_file_bytes(self, bot: Bot, file_id: str, *, attempts: int = 3, photo_mime: str = "") -> bytes | None:
         last_exc: Exception | None = None
         for attempt in range(max(1, attempts)):
             now = time.monotonic()
@@ -429,11 +460,11 @@ class _AsyncRuntime:
                 buf = io.BytesIO()
                 await bot.download_file(file_path, destination=buf)
                 raw = buf.getvalue()
-                if raw:
+                if raw and (not photo_mime or self._valid_photo_payload(raw, photo_mime)):
                     return raw
-                # Пустой ответ — сбрасываем кэш file_path и повторяем
+                # Пустой или невалидный ответ — сбрасываем file_path и повторяем.
                 self._file_path_cache.pop(file_id, None)
-                last_exc = RuntimeError("Empty media payload from Telegram")
+                last_exc = RuntimeError("Invalid media payload from Telegram")
             except Exception as exc:
                 # При сбое сбрасываем возможный протухший file_path перед следующей попыткой
                 self._file_path_cache.pop(file_id, None)
@@ -949,12 +980,27 @@ class _AsyncRuntime:
                             target_mime = str(qv.get("mime_type", target_mime) or target_mime)
                             break
 
+            # Validate only publication photos and image thumbnails, not video/audio data.
+            photo_mime = target_mime if thumb or item.media_type == "photo" else ""
+
+            def valid_cached(cached: tuple[bytes, str] | None) -> tuple[bytes, str] | None:
+                if cached is None or not cached[0]:
+                    return None
+                if not photo_mime:
+                    return cached
+                if not self._valid_photo_payload(cached[0], photo_mime):
+                    return None
+                return cached[0], self._sniff_media_mime(cached[0], photo_mime)
+
             # 1. Сначала проверяем RAM и локальный дисковый кэш — без обращения к Telegram API.
             if target_fid in self._media_bytes_cache:
-                self._media_bytes_cache.move_to_end(target_fid)
-                return self._media_bytes_cache[target_fid]
+                cached = valid_cached(self._media_bytes_cache[target_fid])
+                if cached is not None:
+                    self._media_bytes_cache.move_to_end(target_fid)
+                    return cached
+                self._media_bytes_cache.pop(target_fid, None)
 
-            disk_cached = await asyncio.to_thread(self._read_media_disk_cache, target_fid)
+            disk_cached = valid_cached(await asyncio.to_thread(self._read_media_disk_cache, target_fid))
             if disk_cached is not None:
                 self._store_media_bytes_cache(target_fid, disk_cached[0], disk_cached[1])
                 return disk_cached
@@ -967,15 +1013,18 @@ class _AsyncRuntime:
             try:
                 async with fid_lock:
                     if target_fid in self._media_bytes_cache:
-                        self._media_bytes_cache.move_to_end(target_fid)
-                        return self._media_bytes_cache[target_fid]
+                        cached = valid_cached(self._media_bytes_cache[target_fid])
+                        if cached is not None:
+                            self._media_bytes_cache.move_to_end(target_fid)
+                            return cached
+                        self._media_bytes_cache.pop(target_fid, None)
 
-                    disk_cached = await asyncio.to_thread(self._read_media_disk_cache, target_fid)
+                    disk_cached = valid_cached(await asyncio.to_thread(self._read_media_disk_cache, target_fid))
                     if disk_cached is not None:
                         self._store_media_bytes_cache(target_fid, disk_cached[0], disk_cached[1])
                         return disk_cached
 
-                    raw = await self._download_telegram_file_bytes(bot, target_fid, attempts=3)
+                    raw = await self._download_telegram_file_bytes(bot, target_fid, attempts=3, photo_mime=photo_mime)
                     if not raw:
                         return None
                     resolved_mime = self._sniff_media_mime(raw, target_mime)
