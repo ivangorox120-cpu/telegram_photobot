@@ -400,7 +400,7 @@ class _AsyncRuntime:
         try:
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with tmp.open("wb") as stream:
-                stream.write(mime.encode("ascii", errors="ignore") + b"\\n")
+                stream.write(mime.encode("ascii", errors="ignore") + b"\n")
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
