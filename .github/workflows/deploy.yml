@@ -66,7 +66,7 @@ jobs:
               subprocess.run(["node", "--check", fh.name], check=True)
           PYEOF
       - name: Run unit tests
-        run: pip install --quiet python-dotenv && python3 -W ignore -m unittest discover -s tests -v
+        run: pip install --quiet python-dotenv numpy pillow && python3 -W ignore -m unittest discover -s tests -v
 
   deploy:
     name: Deploy to FirstVDS
@@ -146,3 +146,4 @@ jobs:
             echo "- **Коммит:** \`${{ github.sha }}\`"
             echo "- **URL:** ${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
           } >> "$GITHUB_STEP_SUMMARY"
+          
