@@ -9,7 +9,7 @@ REPO_URL="${REPO_URL:-https://github.com/ivangorox120-cpu/telegram_photobot.git}
 BRANCH="${BRANCH:-main}"
 DEPLOY_USER="${DEPLOY_USER:-fpdeploy}"
 SERVICE_NAME="${SERVICE_NAME:-frankphoto.service}"
-PUBLIC_HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+PUBLIC_HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45-130-171-216.sslip.io}"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "ERROR: Запустите этот скрипт от имени root (sudo bash $0)."
