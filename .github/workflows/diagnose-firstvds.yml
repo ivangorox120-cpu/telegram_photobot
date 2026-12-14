@@ -21,8 +21,8 @@ jobs:
           test -n "$VPS_KNOWN_HOSTS"
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
-          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/diag_key"
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\\n' "$VPS_SSH_KEY" > "$HOME/.ssh/diag_key"
+          printf '%s\\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/diag_key" "$HOME/.ssh/known_hosts"
       - name: Collect read-only diagnostics
         env:
@@ -38,29 +38,65 @@ jobs:
           URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
           ssh -i "$HOME/.ssh/diag_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "URL='${URL}' bash -s" <<'REMOTE'
           set +e
+          redact() {
+            sed -E \
+              -e 's/[0-9]{8,12}:[A-Za-z0-9_-]{25,}/[REDACTED_BOT_TOKEN]/g' \
+              -e 's/((BOT_TOKEN|API_HASH|SECRET_KEY|TELEGRAM_TOKEN|WEBHOOK_SECRET)=)[^[:space:]]+/\\1[REDACTED]/g' \
+              -e 's/(--token[= ]+)[^[:space:]]+/\\1[REDACTED]/g'
+          }
           echo '=== HOST ==='
           date -u
           hostname
           uptime
           df -h /
-          echo '=== SERVICES ==='
-          systemctl show frankphoto.service -p ActiveState -p SubState -p MainPID -p ExecMainStatus -p Result
-          systemctl show caddy.service -p ActiveState -p SubState -p MainPID -p ExecMainStatus -p Result
+          echo '=== SYSTEMD UNIT (REDACTED) ==='
+          systemctl cat frankphoto.service 2>&1 | redact
+          echo '=== SYSTEMD PROPERTIES ==='
+          systemctl show frankphoto.service -p ActiveState -p SubState -p MainPID -p ExecMainCode -p ExecMainStatus -p Result -p ExecStart -p WorkingDirectory -p User -p Restart
+          echo '=== PROCESS ==='
+          PID="$(systemctl show frankphoto.service -p MainPID --value 2>/dev/null)"
+          if [ -n "$PID" ] && [ "$PID" != 0 ] && [ -r "/proc/$PID/cmdline" ]; then
+            printf 'PID=%s CMD=' "$PID"
+            tr '\\0' ' ' < "/proc/$PID/cmdline" | redact
+            echo
+            ps -o pid,ppid,stat,etime,%cpu,%mem,args -p "$PID" 2>&1 | redact
+            echo '--- process tree ---'
+            pstree -ap "$PID" 2>&1 | head -n 40 | redact
+          else
+            echo 'No live MainPID'
+          fi
           echo '=== LISTENERS ==='
-          ss -ltnp 2>/dev/null | grep -E ':(80|443|8000)\\b' || true
+          ss -ltnp 2>&1 | grep -E ':(80|443|8000)([[:space:]]|$)' || true
           echo '=== LOCAL HEALTH ==='
-          curl -sS --connect-timeout 3 --max-time 8 -o /tmp/fp_diag_health -w 'HTTP %{http_code}; remote=%{remote_ip}; tls=%{ssl_verify_result}\n' http://127.0.0.1:8000/health
+          curl -sS --connect-timeout 3 --max-time 8 -o /tmp/fp_diag_health -w 'HTTP %{http_code}; remote=%{remote_ip}\\n' http://127.0.0.1:8000/health 2>&1
           head -c 500 /tmp/fp_diag_health 2>/dev/null; echo
+          echo '=== APP ENTRYPOINT ==='
+          if [ -f /opt/frankphoto/run_vps.py ]; then
+            sha256sum /opt/frankphoto/run_vps.py
+            sed -n '1,260p' /opt/frankphoto/run_vps.py | redact
+          else
+            echo '/opt/frankphoto/run_vps.py NOT FOUND'
+          fi
+          echo '=== RECENT FRANKPHOTO JOURNAL ==='
+          journalctl -u frankphoto.service -n 120 --no-pager -o short-iso 2>&1 | redact | tail -n 140
+          echo '=== RECENT CADDY JOURNAL ==='
+          journalctl -u caddy.service -n 60 --no-pager -o short-iso 2>&1 | redact | tail -n 70
+          echo '=== PUBLIC URL SHAPE ==='
+          python3 - "$URL" <<'PY'
+          import sys
+          from urllib.parse import urlsplit
+          u = urlsplit(sys.argv[1])
+          print("scheme=", u.scheme, "hostname_present=", bool(u.hostname), "bracketed_host=", "[" in u.netloc, "port_present=", u.port is not None if u.netloc else False)
+          print("hostname=", (u.hostname or "").replace(".", "[dot]").replace("-", "[dash]"))
+          PY
           echo '=== PUBLIC DNS ==='
-          HOST="$(printf '%s' "$URL" | sed -E 's#^https?://([^/]+).*#\\1#')"
-          getent ahosts "$HOST" | head -n 5
-          echo '=== PUBLIC HTTPS HEALTH ==='
-          curl -sS -v --connect-timeout 5 --max-time 12 -o /tmp/fp_diag_public_health -w 'HTTP %{http_code}; remote=%{remote_ip}; tls_verify=%{ssl_verify_result}\n' "$URL/health" 2>&1 | tail -n 35
+          HOST="$(python3 -c 'import sys; from urllib.parse import urlsplit; print(urlsplit(sys.argv[1]).hostname or "")' "$URL")"
+          [ -z "$HOST" ] || getent ahosts "$HOST" | head -n 5
+          echo '=== PUBLIC HTTPS HEALTH (GLOB DISABLED) ==='
+          curl --globoff -sS -v --connect-timeout 5 --max-time 12 -o /tmp/fp_diag_public_health -w 'HTTP %{http_code}; remote=%{remote_ip}; tls_verify=%{ssl_verify_result}\\n' "${URL%/}/health" 2>&1 | tail -n 35
           head -c 500 /tmp/fp_diag_public_health 2>/dev/null; echo
           echo '=== CADDY CONFIG VALIDATION ==='
           caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -n 15
-          echo '=== RECENT ERROR SUMMARY (SECRETS REDACTED) ==='
-          journalctl -u frankphoto.service -u caddy.service --since '-30 minutes' --no-pager 2>/dev/null | grep -Ei 'error|failed|traceback|exception|timeout|certificate|tls|bind|address already' | tail -n 35 | sed -E 's/[0-9]{8,12}:[A-Za-z0-9_-]{25,}/[REDACTED_BOT_TOKEN]/g; s/(BOT_TOKEN|API_HASH|SECRET_KEY)=([^[:space:]]+)/\\1=[REDACTED]/g'
           echo '=== END ==='
           rm -f /tmp/fp_diag_health /tmp/fp_diag_public_health
           REMOTE
