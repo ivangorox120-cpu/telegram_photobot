@@ -144,12 +144,26 @@ jobs:
           SSH_PORT="${VPS_PORT:-22}"
           HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45-130-171-216.sslip.io}"
           BOOTSTRAP="git -C /opt/frankphoto fetch --prune origin main && git -C /opt/frankphoto checkout origin/main -- deploy && chmod +x /opt/frankphoto/deploy/*.sh"
+          ssh_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" \
+                -o StrictHostKeyChecking=yes -o BatchMode=yes \
+                -o ConnectTimeout=25 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 \
+                "$@"; then
+                return 0
+              fi
+              echo "::warning::SSH connection failed (attempt ${attempt}/3); retrying in 8 seconds."
+              sleep 8
+            done
+            return 1
+          }
           if [ -n "${ROLLBACK_REF:-}" ]; then
             echo "MODE=rollback" >> "$GITHUB_OUTPUT"
-            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "${BOOTSTRAP} && PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/rollback.sh '${ROLLBACK_REF}'"
+            ssh_retry "${VPS_USER}@${VPS_HOST}" "${BOOTSTRAP} && PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/rollback.sh '${ROLLBACK_REF}'"
           else
             echo "MODE=deploy" >> "$GITHUB_OUTPUT"
-            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "${BOOTSTRAP} && DEPLOY_COMMIT='${DEPLOY_COMMIT}' DEPLOY_BRANCH='${DEPLOY_BRANCH}' DEPLOY_ACTOR='${DEPLOY_ACTOR}' DEPLOY_RUN_ID='${DEPLOY_RUN_ID}' PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/deploy.sh"
+            ssh_retry "${VPS_USER}@${VPS_HOST}" "${BOOTSTRAP} && DEPLOY_COMMIT='${DEPLOY_COMMIT}' DEPLOY_BRANCH='${DEPLOY_BRANCH}' DEPLOY_ACTOR='${DEPLOY_ACTOR}' DEPLOY_RUN_ID='${DEPLOY_RUN_ID}' PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/deploy.sh"
           fi
       - name: Verify public HTTPS
         env:
