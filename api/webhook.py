@@ -415,19 +415,34 @@ class _AsyncRuntime:
 
     @classmethod
     def _valid_photo_payload(cls, data: bytes, expected_mime: str) -> bool:
-        """Reject error bodies and non-image signatures for supported photo formats."""
+        """Accept only decodable raster images; reject truncated files and HTTP error bodies."""
         if not data:
             return False
-        expected = (expected_mime or "").split(";", 1)[0].strip().lower()
         detected = cls._sniff_media_mime(data, "")
-        if detected.startswith("image/"):
+        if not detected.startswith("image/"):
+            return False
+
+        # AVIF/HEIC decoding is not available in every Pillow build.
+        if detected in {"image/avif", "image/heic"}:
+            if len(data) < 32 or data[4:8] != b"ftyp":
+                return False
+            return data[8:12] in {b"avif", b"avis", b"heic", b"heix", b"hevc", b"mif1"}
+
+        try:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as probe:
+                if (probe.format or "").upper() not in {"JPEG", "PNG", "GIF", "WEBP", "BMP"}:
+                    return False
+                if probe.width <= 0 or probe.height <= 0:
+                    return False
+                probe.verify()
+            # verify() checks the container; load() forces actual pixel decoding.
+            with Image.open(io.BytesIO(data)) as decoded:
+                decoded.load()
             return True
-        if detected.startswith(("video/", "audio/")):
+        except (ImportError, OSError, ValueError, SyntaxError):
             return False
-        if expected in {"image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp", "image/bmp", "image/avif", "image/heic"}:
-            return False
-        prefix = data[:256].lstrip().lower()
-        return not prefix.startswith((b"{", b"[", b"<!doctype html", b"<html"))
 
     async def _download_telegram_file_bytes(self, bot: Bot, file_id: str, *, attempts: int = 3, photo_mime: str = "") -> bytes | None:
         last_exc: Exception | None = None
