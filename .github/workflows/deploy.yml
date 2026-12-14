@@ -1,0 +1,149 @@
+name: Deploy FrankPhoto to FirstVDS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      rollback_ref:
+        description: "Git SHA или 'previous' для отката"
+        required: false
+        default: ""
+        type: string
+      skip_tests:
+        description: "Пропустить тесты (только для экстренного отката)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frankphoto-firstvds-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Source Code & Tests
+    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_tests == true) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Security check
+        run: |
+          set -euo pipefail
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "::error::Файл .env отслеживается в Git!"
+            exit 1
+          fi
+          if git grep -nE 'BOT_TOKEN=[0-9]{8,12}:[A-Za-z0-9_-]{30,}' -- ':!.env.example' >/dev/null 2>&1; then
+            echo "::error::Обнаружен возможный BOT_TOKEN в репозитории!"
+            exit 1
+          fi
+      - name: Check bash scripts
+        run: bash -n deploy/deploy.sh deploy/rollback.sh deploy/setup_vds_cicd.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Compile Python
+        run: python3 -m compileall -q api bot run_polling.py scripts tests
+      - name: Validate Mini App JS
+        run: |
+          python3 - << 'PYEOF'
+          import re, subprocess, tempfile
+          from bot.web.miniapp import render_miniapp_html
+          html = render_miniapp_html()
+          scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S | re.I)
+          assert scripts
+          with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=True) as fh:
+              fh.write("\n;\n".join(scripts))
+              fh.flush()
+              subprocess.run(["node", "--check", fh.name], check=True)
+          PYEOF
+      - name: Run unit tests
+        run: python3 -W ignore -m unittest discover -s tests -v
+
+  deploy:
+    name: Deploy to FirstVDS
+    runs-on: ubuntu-latest
+    needs: [verify]
+    if: ${{ always() && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && github.event_name == 'workflow_dispatch')) }}
+    steps:
+      - name: Validate secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for var in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Отсутствует секрет: ${var}"
+              exit 1
+            fi
+          done
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/frankphoto_deploy_key"
+          chmod 600 "$HOME/.ssh/frankphoto_deploy_key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+      - name: Remote deploy or rollback
+        id: remote_deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+          DEPLOY_COMMIT: ${{ github.sha }}
+          DEPLOY_BRANCH: ${{ github.ref_name }}
+          DEPLOY_ACTOR: ${{ github.actor }}
+          DEPLOY_RUN_ID: ${{ github.run_id }}
+          ROLLBACK_REF: ${{ inputs.rollback_ref }}
+        run: |
+          set -euo pipefail
+          SSH_PORT="${VPS_PORT:-22}"
+          HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          if [ -n "${ROLLBACK_REF:-}" ]; then
+            echo "MODE=rollback" >> "$GITHUB_OUTPUT"
+            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/rollback.sh '${ROLLBACK_REF}'"
+          else
+            echo "MODE=deploy" >> "$GITHUB_OUTPUT"
+            ssh -i "$HOME/.ssh/frankphoto_deploy_key" -p "$SSH_PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" "DEPLOY_COMMIT='${DEPLOY_COMMIT}' DEPLOY_BRANCH='${DEPLOY_BRANCH}' DEPLOY_ACTOR='${DEPLOY_ACTOR}' DEPLOY_RUN_ID='${DEPLOY_RUN_ID}' PUBLIC_HTTPS_URL='${HTTPS_URL}' /opt/frankphoto/deploy/deploy.sh"
+          fi
+      - name: Verify public HTTPS
+        env:
+          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+        run: |
+          set -euo pipefail
+          HTTPS_URL="${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          HTTPS_URL="${HTTPS_URL%/}"
+          curl -fsSL --max-time 15 "${HTTPS_URL}/health" | grep -q '"ok"'
+          curl -fsSL --max-time 15 "${HTTPS_URL}/app" | grep -qi 'FrankPhoto'
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/frankphoto_deploy_key"
+      - name: Write summary
+        if: always()
+        env:
+          PUBLIC_HTTPS_URL: ${{ secrets.PUBLIC_HTTPS_URL }}
+        run: |
+          {
+            echo "## FrankPhoto Deployment Summary"
+            echo "- **Статус:** \`${{ job.status }}\`"
+            echo "- **Режим:** \`${{ steps.remote_deploy.outputs.MODE || 'deploy' }}\`"
+            echo "- **Коммит:** \`${{ github.sha }}\`"
+            echo "- **URL:** ${PUBLIC_HTTPS_URL:-https://45.130.171.216.sslip.io}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          
