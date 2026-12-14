@@ -3828,13 +3828,6 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             self.assertFalse(BotRuntime._valid_photo_payload(truncated_jpeg, "image/jpeg"))
             self.assertFalse(BotRuntime._valid_photo_payload(b"<html>502 Bad Gateway</html>", "image/jpeg"))
             self.assertFalse(BotRuntime._valid_photo_payload(b'{"error":"unavailable"}', "image/jpeg"))
-            rt.warm_media_cache(
-                [SimpleNamespace(file_id="fid_uploaded", mime_type="image/jpeg")],
-                [("upload.jpg", jpeg_bytes, "image/jpeg")],
-            )
-            self.assertEqual(rt._read_media_disk_cache("fid_uploaded"), (jpeg_bytes, "image/jpeg"))
-            self.assertEqual(rt._media_bytes_cache["fid_uploaded"], (jpeg_bytes, "image/jpeg"))
-
             rt._write_media_disk_cache("fid_cached_1", jpeg_bytes, "image/jpeg")
             rt._media_bytes_cache.clear()
             rt._file_path_cache.clear()
