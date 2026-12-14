@@ -8,6 +8,11 @@ import sys
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Enable a durable production cache; unit-test instances stay isolated unless configured.
+os.environ.setdefault(
+    "FRANKPHOTO_INDEX_CACHE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "photobot_index.json"),
+)
 
 from aiogram.client.session.base import BaseSession
 from aiogram.client.telegram import TelegramAPIServer
