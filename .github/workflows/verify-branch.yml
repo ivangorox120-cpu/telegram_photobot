@@ -51,3 +51,11 @@ jobs:
           PY
       - name: Run unit tests
         run: python -W ignore -m unittest discover -s tests -v
+      - name: Package verified source
+        run: git archive --format=zip --output frankphoto-verified-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frankphoto-verified-source
+          path: frankphoto-verified-source.zip
+          if-no-files-found: error
+          retention-days: 14
