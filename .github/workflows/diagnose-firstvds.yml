@@ -94,6 +94,11 @@ jobs:
           echo '=== LOCAL FEED API (NO AUTH) ==='
           curl -sS --connect-timeout 3 --max-time 25 -o /tmp/fp_diag_feed -w 'HTTP %{http_code}; total=%{time_total}s\\n' 'http://127.0.0.1:8000/api/feed?tab=for_you&limit=5' 2>&1
           head -c 1500 /tmp/fp_diag_feed 2>/dev/null; echo
+          echo '=== CLOUDFLARE WORKER HOST REACHABILITY (NO TOKEN) ==='
+          getent ahosts tg-proxy.ivangorox120.workers.dev 2>&1 | head -n 5
+          curl -sS --connect-timeout 5 --max-time 12 -D - -o /tmp/fp_worker_root -w 'worker_root_http=%{http_code}; connect=%{time_connect}s; total=%{time_total}s\\n' https://tg-proxy.ivangorox120.workers.dev/ 2>&1 | tail -n 20
+          head -c 500 /tmp/fp_worker_root 2>/dev/null; echo
+          rm -f /tmp/fp_worker_root
           echo '=== TELEGRAM NETWORK PATH CHECK (TOKEN REDACTED) ==='
           python3 - <<'PY'
           import os, glob, urllib.request, urllib.error
