@@ -9,6 +9,8 @@ import html
 import io
 import json
 import logging
+import hashlib
+import os
 from pathlib import Path
 import threading
 import shutil
@@ -349,6 +351,10 @@ class _AsyncRuntime:
         self.dp: Dispatcher | None = None
         self._file_path_cache: dict[str, tuple[str, float]] = {}
         self._media_bytes_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._media_disk_cache_dir = Path(
+            os.environ.get("FRANKPHOTO_MEDIA_CACHE_DIR", "/opt/frankphoto/data/media-cache")
+        ).expanduser()
+        self._media_disk_cache_limit = 512 * 1024 * 1024
         self._inflight_chunk_locks: dict[str, threading.Lock] = {}
         self._inflight_chunk_guard = threading.Lock()
         self._auto_thumb_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
@@ -362,6 +368,66 @@ class _AsyncRuntime:
         self.subtitle_service: SubtitleService | None = None
         self.media_pipeline = MediaProcessingPipeline(max_workers=1)
         self.content_moderator = LocalContentModerationService()
+
+    def _media_disk_cache_path(self, file_id: str) -> Path:
+        key = hashlib.sha256(str(file_id).encode("utf-8")).hexdigest()
+        return self._media_disk_cache_dir / (key + ".cache")
+
+    def _read_media_disk_cache(self, file_id: str) -> tuple[bytes, str] | None:
+        try:
+            path = self._media_disk_cache_path(file_id)
+            with path.open("rb") as stream:
+                header = stream.readline(128).decode("ascii", errors="ignore").strip()
+                raw = stream.read()
+            if not raw or not header.startswith(("image/", "video/", "audio/")):
+                return None
+            try:
+                os.utime(path, None)
+            except OSError:
+                pass
+            return raw, header
+        except (OSError, ValueError):
+            return None
+
+    def _write_media_disk_cache(self, file_id: str, data: bytes, mime_type: str) -> None:
+        if not file_id or not data or len(data) > 20 * 1024 * 1024:
+            return
+        mime = (mime_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+        if not mime.startswith(("image/", "video/", "audio/")):
+            return
+        path = self._media_disk_cache_path(file_id)
+        tmp = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with tmp.open("wb") as stream:
+                stream.write(mime.encode("ascii", errors="ignore") + b"\\n")
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp, path)
+            entries = sorted(
+                (p for p in path.parent.glob("*.cache") if p.is_file()),
+                key=lambda p: p.stat().st_mtime,
+            )
+            total = sum(p.stat().st_size for p in entries)
+            for old_path in entries:
+                if total <= self._media_disk_cache_limit:
+                    break
+                if old_path == path:
+                    continue
+                size = old_path.stat().st_size
+                old_path.unlink(missing_ok=True)
+                total -= size
+        except OSError:
+            logger.debug("Не удалось записать локальный кэш медиа", exc_info=True)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def ensure_started(self) -> tuple[asyncio.AbstractEventLoop, Settings, Bot, Dispatcher]:
         if not self._started:
@@ -822,6 +888,12 @@ class _AsyncRuntime:
                 self._media_bytes_cache.move_to_end(target_fid)
                 return self._media_bytes_cache[target_fid]
 
+            disk_cached = self._read_media_disk_cache(target_fid)
+            if disk_cached is not None:
+                self._media_bytes_cache[target_fid] = disk_cached
+                self._media_bytes_cache.move_to_end(target_fid)
+                return disk_cached
+
             buf = io.BytesIO()
             await bot.download_file(file_path, destination=buf)
             result = (buf.getvalue(), target_mime)
@@ -830,6 +902,7 @@ class _AsyncRuntime:
                 self._media_bytes_cache.move_to_end(target_fid)
                 while len(self._media_bytes_cache) > 12:
                     self._media_bytes_cache.popitem(last=False)
+                await asyncio.to_thread(self._write_media_disk_cache, target_fid, result[0], result[1])
             return result
 
         return self.run(_download(), timeout=30.0)
