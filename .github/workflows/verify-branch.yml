@@ -1,0 +1,53 @@
+name: Verify FrankPhoto branch (no deployment)
+
+on:
+  push:
+    branches:
+      - "fix/photo-loading-album-scroll-*"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "api/**"
+      - "bot/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/verify-branch.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip && pip install python-dotenv numpy pillow
+      - name: Compile Python
+        run: python -m compileall -q api bot run_polling.py scripts tests
+      - name: Validate Mini App JavaScript
+        run: |
+          python - <<'PY'
+          import re, subprocess, tempfile
+          from bot.web.miniapp import render_miniapp_html
+          html = render_miniapp_html()
+          scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, flags=re.S | re.I)
+          assert scripts, "No inline scripts found"
+          with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8") as fh:
+              fh.write("\n;\n".join(scripts))
+              fh.flush()
+              subprocess.run(["node", "--check", fh.name], check=True)
+          PY
+      - name: Run unit tests
+        run: python -W ignore -m unittest discover -s tests -v
