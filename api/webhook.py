@@ -370,13 +370,25 @@ class _AsyncRuntime:
                     loop = asyncio.new_event_loop()
                     ready = threading.Event()
 
-                    def _runner() -> None:
-                        asyncio.set_event_loop(loop)
-                        ready.set()
-                        loop.run_forever()
+                    runner_errors: list[BaseException] = []
 
-                    threading.Thread(target=_runner, name="photobot-loop", daemon=True).start()
-                    ready.wait()
+                    def _runner() -> None:
+                        try:
+                            asyncio.set_event_loop(loop)
+                            # Signal readiness from inside the running loop, not before run_forever().
+                            loop.call_soon(ready.set)
+                            loop.run_forever()
+                        except BaseException as exc:
+                            runner_errors.append(exc)
+                            logger.exception("Поток event loop FrankPhoto аварийно завершился")
+                            ready.set()
+
+                    loop_thread = threading.Thread(target=_runner, name="photobot-loop", daemon=True)
+                    loop_thread.start()
+                    if not ready.wait(timeout=10):
+                        raise RuntimeError("Event loop FrankPhoto не запустился за 10 секунд")
+                    if runner_errors:
+                        raise RuntimeError("Поток event loop FrankPhoto завершился с ошибкой") from runner_errors[0]
 
                     settings = Settings.from_env()
 
@@ -407,7 +419,16 @@ class _AsyncRuntime:
                         asyncio.create_task(_post_init_bot())
                         return bot, dp
 
-                    bot, dp = asyncio.run_coroutine_threadsafe(_init_bot(), loop).result(timeout=15)
+                    init_future = asyncio.run_coroutine_threadsafe(_init_bot(), loop)
+                    try:
+                        # Dispatcher construction is synchronous and may take longer on a cold VDS.
+                        bot, dp = init_future.result(timeout=60)
+                    except TimeoutError as exc:
+                        init_future.cancel()
+                        raise RuntimeError(
+                            "Инициализация Bot/Dispatcher не завершилась за 60 секунд; "
+                            "проверьте импорты и блокирующий код при создании Dispatcher."
+                        ) from exc
                     self.loop = loop
                     self.settings = settings
                     self.bot = bot
