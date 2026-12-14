@@ -1,45 +1,18 @@
-# Secrets & environment
 .env
 .env.*
 !.env.example
-*.pem
-*.key
-id_rsa*
-id_ed25519*
-*secret*
-*token*
-
-# Databases & SQLite runtime files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
+.deploy_backups/
 *.db
 *.sqlite
 *.sqlite3
-*.sqlite-wal
-*.sqlite-shm
-*.db-wal
-*.db-shm
-*.db-journal
-
-# User media, uploads & backups
-uploads/
-media/
-storage/
-backups/
-*.bak
-*.zip
-*.tar.gz
-
-# Python & virtual environments
-.venv/
-venv/
-env/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-
-# Logs & OS artifacts
-logs/
 *.log
-.DS_Store
-Thumbs.db
+run_vps.py
+data/
+media/
+uploads/

@@ -349,6 +349,8 @@ class _AsyncRuntime:
         self.dp: Dispatcher | None = None
         self._file_path_cache: dict[str, tuple[str, float]] = {}
         self._media_bytes_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._inflight_chunk_locks: dict[str, threading.Lock] = {}
+        self._inflight_chunk_guard = threading.Lock()
         self._auto_thumb_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self._chunk_bytes_cache: OrderedDict[str, bytes] = OrderedDict()
         self._upload_sessions: dict[str, dict[str, Any]] = {}
@@ -863,11 +865,24 @@ class _AsyncRuntime:
         return raw, mime_type
 
     def fetch_telegram_chunk_bytes(self, file_id: str) -> bytes | None:
-        """Скачивает один 16 МБ чанк из Telegram с LRU-кешем (макс. 4 чанка в RAM)."""
+        """Скачивает один 16 МБ чанк из Telegram с LRU-кешем (макс. 4 чанка в RAM) и дедупликацией параллельных запросов."""
         if file_id in self._chunk_bytes_cache:
             self._chunk_bytes_cache.move_to_end(file_id)
             return self._chunk_bytes_cache[file_id]
 
+        with self._inflight_chunk_guard:
+            fid_lock = self._inflight_chunk_locks.get(file_id)
+            if fid_lock is None:
+                fid_lock = threading.Lock()
+                self._inflight_chunk_locks[file_id] = fid_lock
+
+        with fid_lock:
+            if file_id in self._chunk_bytes_cache:
+                self._chunk_bytes_cache.move_to_end(file_id)
+                return self._chunk_bytes_cache[file_id]
+            return self._fetch_telegram_chunk_bytes_locked(file_id)
+
+    def _fetch_telegram_chunk_bytes_locked(self, file_id: str) -> bytes | None:
         _, _, bot, _ = self.ensure_started()
 
         async def _dl() -> bytes | None:
@@ -891,6 +906,70 @@ class _AsyncRuntime:
             while len(self._chunk_bytes_cache) > 4:
                 self._chunk_bytes_cache.popitem(last=False)
         return raw
+
+    def warm_prefetch_batch(self, album_codes: list[str], author_ids: list[int]) -> dict[str, int]:
+        """Фоновый прогрев Telegram file_path кэша для следующих 3-5 постов и профилей без дублирования файлов на диск."""
+        clean_codes = [str(c).strip() for c in (album_codes or []) if str(c).strip()][:5]
+        clean_authors = [int(a) for a in (author_ids or []) if isinstance(a, int) or str(a).isdigit()][:4]
+        if not clean_codes and not clean_authors:
+            return {"queued_file_ids": 0}
+        _, _, bot, dp = self.ensure_started()
+        storage: TelegramChannelStorage = dp["storage"]
+
+        async def _warm() -> int:
+            await storage.ensure_loaded(bot)
+            fids: list[str] = []
+            for code in clean_codes:
+                rec = await storage.get_publication_by_code(bot, code)
+                if not rec or not rec.items:
+                    continue
+                if rec.cover_item and rec.cover_item.file_id:
+                    fids.append(rec.cover_item.file_id)
+                c_idx = rec.cover_index if 0 <= rec.cover_index < len(rec.items) else 0
+                first_item = rec.items[c_idx]
+                if first_item.thumb_file_id:
+                    fids.append(first_item.thumb_file_id)
+                if first_item.chunk_file_ids:
+                    fids.append(first_item.chunk_file_ids[0])
+                elif first_item.file_id:
+                    fids.append(first_item.file_id)
+            for aid in clean_authors:
+                prof = storage.get_cached_profile(aid)
+                if prof is None:
+                    continue
+                if prof.avatar_file_id:
+                    fids.append(prof.avatar_file_id)
+                if prof.banner_file_id:
+                    fids.append(prof.banner_file_id)
+            # Дедупликация и ограничение за один проход (макс. 12 file_id)
+            now = time.monotonic()
+            unique_fids: list[str] = []
+            seen: set[str] = set()
+            for fid in fids:
+                if not fid or fid in seen:
+                    continue
+                seen.add(fid)
+                cached = self._file_path_cache.get(fid)
+                if cached and cached[1] > now + 60:
+                    continue
+                unique_fids.append(fid)
+                if len(unique_fids) >= 12:
+                    break
+            warmed = 0
+            for fid in unique_fids:
+                try:
+                    tg_f = await bot.get_file(fid)
+                    if tg_f and tg_f.file_path:
+                        self._file_path_cache[fid] = (tg_f.file_path, time.monotonic() + FILE_PATH_CACHE_TTL)
+                        warmed += 1
+                except Exception:
+                    pass
+            return warmed
+
+        if self._loop and self._loop.is_running():
+            asyncio.run_coroutine_threadsafe(_warm(), self._loop)
+            return {"queued_albums": len(clean_codes), "queued_authors": len(clean_authors)}
+        return {"queued_albums": 0, "queued_authors": 0}
 
     def read_chunked_media_range(self, item: MediaItem, start: int, end: int) -> bytes:
         """Возвращает точный диапазон байт [start..end] из чанкованного видео, скачивая только нужные чанки."""
@@ -2200,6 +2279,14 @@ class handler(BaseHTTPRequestHandler):
                     )
                 )
                 self._send_json(200, {"ok": True, "user": updated_prof.to_public_dict()})
+                return
+
+            if path == "/api/prefetch":
+                body_pf = self._read_json_body()
+                pf_codes = body_pf.get("album_codes") if isinstance(body_pf.get("album_codes"), list) else []
+                pf_authors = body_pf.get("author_ids") if isinstance(body_pf.get("author_ids"), list) else []
+                pf_res = _RUNTIME.warm_prefetch_batch(pf_codes, pf_authors)
+                self._send_json(200, {"ok": True, **pf_res})
                 return
 
             if path == "/api/profile/tracks":

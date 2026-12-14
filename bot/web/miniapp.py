@@ -5120,42 +5120,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       gap: 4px;
       flex-shrink: 0;
     }}
-
-    /* FP_GALLERY_V3_ACTIVE: smooth horizontal drag (stage) & vertical TikTok swipe (fullscreen) */
-    body.fp-safe-gallery #stageCounter,
-    body.fp-safe-gallery #lightboxCounter,
-    body.fp-safe-gallery #lightbox.open #lightboxCounter {{ display:none !important; }}
-    body.fp-safe-gallery #stagePrev, body.fp-safe-gallery #stageNext,
-    body.fp-safe-gallery #lightboxPrev, body.fp-safe-gallery #lightboxNext {{
-      display:inline-flex !important; width:32px; height:32px; border:1px solid rgba(255,255,255,0.18);
-      background:rgba(12,12,16,0.34); color:rgba(255,255,255,0.84); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
-      z-index:215; opacity:0.78; padding:0; transition:opacity 180ms ease, transform 180ms ease;
-    }}
-    body.fp-safe-gallery #stagePrev[hidden],
-    body.fp-safe-gallery #stageNext[hidden],
-    body.fp-safe-gallery #lightboxPrev[hidden],
-    body.fp-safe-gallery #lightboxNext[hidden] {{ display:none !important; }}
-    body.fp-safe-gallery #lightboxPrev {{ top: max(64px, calc(var(--fp-safe-top, env(safe-area-inset-top)) + 52px)); left:50%; right:auto; transform:translateX(-50%) rotate(90deg); }}
-    body.fp-safe-gallery #lightboxNext {{ top:auto; bottom:max(48px, calc(var(--fp-safe-bottom, env(safe-area-inset-bottom)) + 34px)); left:50%; right:auto; transform:translateX(-50%) rotate(90deg); }}
-    .fp-gallery-hint, #fpLightboxDots {{ display:none; }}
-    body.fp-safe-gallery .fp-gallery-hint:not([hidden]) {{
-      display:block; position:absolute; bottom:12px; left:50%; transform:translateX(-50%);
-      color:rgba(255,255,255,0.88); background:rgba(10,10,14,0.48); border:1px solid rgba(255,255,255,0.16);
-      backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
-      padding:4px 12px; border-radius:999px; font-size:11.5px; pointer-events:none; z-index:216; white-space:nowrap;
-    }}
-    body.fp-safe-gallery #lightbox #fpLightboxHint:not([hidden]) {{
-      bottom: max(14px, calc(var(--fp-safe-bottom, env(safe-area-inset-bottom)) + 8px));
-    }}
-    body.fp-safe-gallery #fpLightboxDots:not([hidden]) {{
-      display:flex; position:absolute; right:12px; top:50%; transform:translateY(-50%);
-      flex-direction:column; gap:5px; align-items:center; max-height:60%; z-index:215; pointer-events:none;
-    }}
-    #fpLightboxDots span {{ width:5px; height:5px; flex:0 1 5px; border-radius:8px; background:rgba(255,255,255,0.34); transition:height 220ms cubic-bezier(.22,1,.36,1), background 220ms ease; }}
-    #fpLightboxDots span.active {{ background:rgba(255,255,255,0.92); height:18px; flex-basis:18px; }}
-    body.fp-safe-gallery #stageTrack .carousel-slide.fp-drag-visible {{ visibility:visible; opacity:1; pointer-events:none; z-index:3; will-change:transform, opacity; }}
-    body.fp-safe-gallery #stageTrack .carousel-slide.fp-drag-animate {{ transition:transform 320ms cubic-bezier(.22,1,.36,1), opacity 320ms cubic-bezier(.22,1,.36,1); }}
-    @media(prefers-reduced-motion:reduce) {{ body.fp-safe-gallery #stageTrack .carousel-slide.fp-drag-animate {{ transition-duration:1ms; }} }}
   </style>
 </head>
 <body>
@@ -5351,7 +5315,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
-        <span id="fpStageHint" class="fp-gallery-hint" hidden>‹ Смахни в сторону ›</span>
         <button id="stageNext" class="stage-nav stage-next" style="z-index:10;display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
       </div>
       <div id="stageDots" class="dots-bar"></div>
@@ -5543,7 +5506,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div id="analyticsSourcesBox" style="font-size:12px;color:var(--muted);margin-top:8px;line-height:1.5;"></div>
           <div id="analyticsTopTags" class="tags-bar" style="margin-top:8px;margin-bottom:0;"></div>
         </div>
-        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v108</div>
+        <div style="font-size:12px;color:var(--muted);text-align:right;margin-top:4px;">Версия: v110</div>
       </div>
     </section>
   </main>
@@ -5632,11 +5595,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
   <div id="lightbox" class="lightbox">
     <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
     <button id="lightboxClose" class="fs-toggle-btn" type="button" aria-label="Выйти из полноэкранного режима">{ic_fullscreen}</button>
-    <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none;" aria-label="Назад">{ic_arrow_left}</button>
+    <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
     <div id="lightboxTrack" class="carousel-track"></div>
-    <div id="fpLightboxDots" aria-hidden="true" hidden></div>
-    <span id="fpLightboxHint" class="fp-gallery-hint" hidden>↑ Смахни вверх или вниз ↓</span>
-    <button id="lightboxNext" class="stage-nav stage-next" style="display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
+    <button id="lightboxNext" class="stage-nav stage-next" style="display:none !important;" aria-label="Вперёд">{ic_arrow_right}</button>
   </div>
 
   <!-- Меню настроек видеоплеера уровня YouTube (качество, скорость, субтитры, ИИ-перевод текста) -->
@@ -6471,11 +6432,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function setRichText(el, rawText) {{
         const escaped = escapeHtml(rawText);
         const withUrls = escaped.replace(
-          /(https?:\\/\\/[^\\s<]+)/gi,
+          /(https?:\/\/[^\s<]+)/gi,
           (url) => `<a class="rich-link" href="${{url}}" target="_blank" rel="noopener noreferrer">${{url}}</a>`
         );
         const withMentions = withUrls.replace(
-          /(^|[\\s(])@([A-Za-z0-9_]{{5,32}})\\b/g,
+          /(^|[\s(])@([A-Za-z0-9_]{{5,32}})\\b/g,
           (m, prefix, uname) => `${{prefix}}<a class="rich-link" href="https://t.me/${{uname}}" target="_blank" rel="noopener noreferrer">@${{uname}}</a>`
         );
         el.innerHTML = withMentions;
@@ -6795,6 +6756,424 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return 2;
       }}
 
+      // ===== Умная система предзагрузки и 3-уровневого кэширования медиа (v109) =====
+      // Уровень 1 (L1): ограниченный RAM LRU-кэш ObjectURL (до 24 МБ / 12 МБ на слабых Android)
+      // Уровень 2 (L2): локальный Cache API браузера (frankphoto-media-v109, до 120 записей, TTL 24ч/6ч)
+      // Уровень 3 (L3): Telegram как постоянное хранилище оригиналов (file_id / file_unique_id + HTTP Range)
+      const FrankPhotoPrefetch = (() => {{
+        const CACHE_NAME = "frankphoto-media-v109";
+        const PREFETCH_AHEAD = 4; // Подготавливаем 4 следующих публикации вперёд (окно 3-5 постов)
+        const VIDEO_RANGE_BYTES = 1048575; // Первые 1 МБ видео (Range: bytes=0-1048575) для мгновенного старта
+        const PROFILE_VIDEO_RANGE_BYTES = 524287; // Первые 512 КБ для видеоаватарки / видеообложки
+        const TTL_IMAGE_MS = 24 * 60 * 60 * 1000;
+        const TTL_VIDEO_MS = 6 * 60 * 60 * 1000;
+        const MAX_L2_ITEMS = 120;
+
+        const devMem = Number(navigator.deviceMemory || 4);
+        const isLowMem = devMem <= 3;
+        const MAX_L1_ITEMS = isLowMem ? 28 : 48;
+        const MAX_L1_BYTES = (isLowMem ? 12 : 24) * 1024 * 1024;
+        const MAX_IMG_CONC = isLowMem ? 2 : 3;
+        const MAX_VID_CONC = 1;
+
+        // L1 RAM LRU: url -> {{ objectUrl, bytes, ts }}
+        const l1Map = new Map();
+        let l1Bytes = 0;
+        // Дедупликация активных загрузок: key -> Promise
+        const inflight = new Map();
+        // Приоритетные очереди: 0 = HIGH, 1 = NORMAL, 2 = LOW
+        const imgQueues = [[], [], []];
+        const vidQueue = [];
+        let activeImg = 0;
+        let activeVid = 0;
+        let cacheObjPromise = null;
+        let lastServerWarmKey = "";
+        let lastServerWarmTs = 0;
+
+        function isConstrainedNetwork() {{
+          if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+          const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+          if (!conn) return false;
+          if (conn.saveData) return true;
+          const et = String(conn.effectiveType || "").toLowerCase();
+          return et === "slow-2g" || et === "2g";
+        }}
+
+        function openL2Cache() {{
+          if (typeof window === "undefined" || !("caches" in window)) return Promise.resolve(null);
+          if (!cacheObjPromise) {{
+            cacheObjPromise = window.caches.open(CACHE_NAME).catch(() => null);
+          }}
+          return cacheObjPromise;
+        }}
+
+        function l1Get(url) {{
+          const hit = l1Map.get(url);
+          if (!hit) return null;
+          l1Map.delete(url);
+          l1Map.set(url, hit);
+          return hit.objectUrl;
+        }}
+
+        function l1Put(url, blob) {{
+          if (!blob || blob.size <= 0 || blob.size > MAX_L1_BYTES * 0.45) return null;
+          const existing = l1Map.get(url);
+          if (existing) {{
+            l1Map.delete(url);
+            l1Map.set(url, existing);
+            return existing.objectUrl;
+          }}
+          const objectUrl = URL.createObjectURL(blob);
+          l1Map.set(url, {{ objectUrl, bytes: blob.size, ts: Date.now() }});
+          l1Bytes += blob.size;
+          while ((l1Map.size > MAX_L1_ITEMS || l1Bytes > MAX_L1_BYTES) && l1Map.size > 1) {{
+            const firstKey = l1Map.keys().next().value;
+            const evicted = l1Map.get(firstKey);
+            l1Map.delete(firstKey);
+            if (evicted) {{
+              l1Bytes = Math.max(0, l1Bytes - evicted.bytes);
+              try {{ URL.revokeObjectURL(evicted.objectUrl); }} catch (_) {{}}
+            }}
+          }}
+          return objectUrl;
+        }}
+
+        function clearL1() {{
+          l1Map.forEach((entry) => {{
+            try {{ URL.revokeObjectURL(entry.objectUrl); }} catch (_) {{}}
+          }});
+          l1Map.clear();
+          l1Bytes = 0;
+        }}
+
+        async function pruneL2Cache() {{
+          const cache = await openL2Cache();
+          if (!cache) return;
+          try {{
+            const keys = await cache.keys();
+            const now = Date.now();
+            const valid = [];
+            for (const req of keys) {{
+              const resp = await cache.match(req);
+              if (!resp) continue;
+              const cachedAt = Number(resp.headers.get("X-FP-Cached-At") || 0);
+              const ttl = Number(resp.headers.get("X-FP-TTL") || TTL_IMAGE_MS);
+              if (cachedAt > 0 && now - cachedAt > ttl) {{
+                await cache.delete(req);
+              }} else {{
+                valid.push({{ req, cachedAt }});
+              }}
+            }}
+            if (valid.length > MAX_L2_ITEMS) {{
+              valid.sort((a, b) => a.cachedAt - b.cachedAt);
+              const dropCount = valid.length - MAX_L2_ITEMS;
+              for (let i = 0; i < dropCount; i++) {{
+                await cache.delete(valid[i].req);
+              }}
+            }}
+          }} catch (_) {{}}
+        }}
+
+        async function l2GetBlob(cacheKey) {{
+          const cache = await openL2Cache();
+          if (!cache) return null;
+          try {{
+            const resp = await cache.match(cacheKey);
+            if (!resp) return null;
+            const cachedAt = Number(resp.headers.get("X-FP-Cached-At") || 0);
+            const ttl = Number(resp.headers.get("X-FP-TTL") || TTL_IMAGE_MS);
+            if (cachedAt > 0 && Date.now() - cachedAt > ttl) {{
+              cache.delete(cacheKey).catch(() => {{}});
+              return null;
+            }}
+            return await resp.blob();
+          }} catch (_) {{
+            return null;
+          }}
+        }}
+
+        async function l2PutBlob(cacheKey, blob, contentType, ttlMs) {{
+          if (!blob || blob.size <= 0 || blob.size > 6 * 1024 * 1024) return;
+          const cache = await openL2Cache();
+          if (!cache) return;
+          try {{
+            const headers = new Headers({{
+              "Content-Type": contentType || blob.type || "application/octet-stream",
+              "X-FP-Cached-At": String(Date.now()),
+              "X-FP-TTL": String(ttlMs || TTL_IMAGE_MS),
+            }});
+            await cache.put(cacheKey, new Response(blob, {{ status: 200, headers }}));
+          }} catch (err) {{
+            // При переполнении квоты браузера (QuotaExceededError) чистим старый кэш
+            try {{
+              const keys = await cache.keys();
+              for (let i = 0; i < Math.min(30, keys.length); i++) {{
+                await cache.delete(keys[i]);
+              }}
+            }} catch (_) {{}}
+          }}
+        }}
+
+        function _pumpImgQueue() {{
+          while (activeImg < MAX_IMG_CONC) {{
+            let job = null;
+            for (let p = 0; p < imgQueues.length; p++) {{
+              if (imgQueues[p].length) {{ job = imgQueues[p].shift(); break; }}
+            }}
+            if (!job) break;
+            activeImg++;
+            job().finally(() => {{
+              activeImg = Math.max(0, activeImg - 1);
+              _pumpImgQueue();
+            }});
+          }}
+        }}
+
+        function _pumpVidQueue() {{
+          while (activeVid < MAX_VID_CONC && vidQueue.length) {{
+            const job = vidQueue.shift();
+            activeVid++;
+            job().finally(() => {{
+              activeVid = Math.max(0, activeVid - 1);
+              _pumpVidQueue();
+            }});
+          }}
+        }}
+
+        function fetchImageCached(url, priority = 1) {{
+          if (!url || typeof url !== "string" || url.startsWith("blob:") || url.startsWith("data:")) {{
+            return Promise.resolve(url || "");
+          }}
+          const l1Hit = l1Get(url);
+          if (l1Hit) return Promise.resolve(l1Hit);
+          if (inflight.has(url)) return inflight.get(url);
+
+          const taskPromise = new Promise((resolve) => {{
+            const run = async () => {{
+              try {{
+                const l2Blob = await l2GetBlob(url);
+                if (l2Blob && l2Blob.size > 0) {{
+                  resolve(l1Put(url, l2Blob) || url);
+                  return;
+                }}
+                if (priority > 0 && isConstrainedNetwork()) {{
+                  resolve(url);
+                  return;
+                }}
+                const res = await fetch(url, {{ credentials: "same-origin" }});
+                if (!res.ok) {{ resolve(url); return; }}
+                const ct = (res.headers.get("Content-Type") || "").toLowerCase();
+                if (ct.includes("text/html") || ct.includes("application/json")) {{
+                  resolve(url);
+                  return;
+                }}
+                const blob = await res.blob();
+                l2PutBlob(url, blob, ct, TTL_IMAGE_MS).catch(() => {{}});
+                resolve(l1Put(url, blob) || url);
+              }} catch (_) {{
+                resolve(url);
+              }} finally {{
+                inflight.delete(url);
+              }}
+            }};
+            const lane = Math.max(0, Math.min(2, Number(priority) || 0));
+            if (imgQueues[lane].length > 24 && lane > 0) imgQueues[lane].shift();
+            imgQueues[lane].push(run);
+            _pumpImgQueue();
+          }});
+          inflight.set(url, taskPromise);
+          return taskPromise;
+        }}
+
+        function prefetchVideoHead(url, rangeEnd = VIDEO_RANGE_BYTES) {{
+          if (!url || typeof url !== "string" || isConstrainedNetwork()) return;
+          const cleanUrl = url.split("#")[0];
+          const cacheKey = `${{cleanUrl}}#fp_range_0_${{rangeEnd}}`;
+          if (inflight.has(cacheKey)) return;
+          const p = new Promise((resolve) => {{
+            const run = async () => {{
+              try {{
+                const existing = await l2GetBlob(cacheKey);
+                if (existing) {{ resolve(true); return; }}
+                const res = await fetch(cleanUrl, {{
+                  headers: {{ "Range": `bytes=0-${{rangeEnd}}` }},
+                  credentials: "same-origin",
+                }});
+                if (res.ok || res.status === 206) {{
+                  const ct = (res.headers.get("Content-Type") || "").toLowerCase();
+                  if (!ct.includes("text/html") && !ct.includes("application/json")) {{
+                    const blob = await res.blob();
+                    await l2PutBlob(cacheKey, blob, ct || "video/mp4", TTL_VIDEO_MS);
+                  }}
+                }}
+                resolve(true);
+              }} catch (_) {{
+                resolve(false);
+              }} finally {{
+                inflight.delete(cacheKey);
+              }}
+            }};
+            if (vidQueue.length >= 4) vidQueue.shift();
+            vidQueue.push(run);
+            _pumpVidQueue();
+          }});
+          inflight.set(cacheKey, p);
+        }}
+
+        function attachImage(imgEl, url, priority = 0) {{
+          if (!imgEl || !url) return;
+          const fast = l1Get(url);
+          if (fast) {{
+            imgEl.src = fast;
+            return;
+          }}
+          fetchImageCached(url, priority).then((resolved) => {{
+            if (imgEl.isConnected && resolved) {{
+              imgEl.src = resolved;
+            }}
+          }});
+        }}
+
+        function warmServerMetadata(albumCodes, authorIds) {{
+          if (isConstrainedNetwork()) return;
+          const codes = (albumCodes || []).filter(Boolean).slice(0, 5);
+          const authors = (authorIds || []).filter((x) => Number(x) > 0).slice(0, 4);
+          if (!codes.length && !authors.length) return;
+          const sig = `${{codes.join(",")}}|${{authors.join(",")}}`;
+          const now = Date.now();
+          if (sig === lastServerWarmKey && now - lastServerWarmTs < 15000) return;
+          lastServerWarmKey = sig;
+          lastServerWarmTs = now;
+          const headers = new Headers({{ "Content-Type": "application/json" }});
+          if (state.initData) headers.set("X-Telegram-Init-Data", state.initData);
+          if (state.authToken) headers.set("X-Telegram-Auth-Token", state.authToken);
+          fetch("/api/prefetch", {{
+            method: "POST",
+            headers,
+            body: JSON.stringify({{ album_codes: codes, author_ids: authors }}),
+          }}).catch(() => {{}});
+        }}
+
+        function prefetchAlbumMeta(code) {{
+          if (!code || state.albumCache.has(code) || isConstrainedNetwork()) return;
+          const key = `meta:${{code}}`;
+          if (inflight.has(key)) return;
+          const p = apiFetch(`/api/album/${{encodeURIComponent(code)}}`)
+            .then((data) => {{
+              if (data && data.code) {{
+                state.albumCache.set(code, data);
+                const first = (data.photos || []).find((x) => x.media_type !== "audio");
+                if (first) {{
+                  if (first.media_type === "video") {{
+                    if (first.thumb_url) fetchImageCached(first.thumb_url, 2);
+                    if (first.url) prefetchVideoHead(first.url, VIDEO_RANGE_BYTES);
+                  }} else if (first.url) {{
+                    fetchImageCached(first.url, 2);
+                  }}
+                }}
+              }}
+            }})
+            .catch(() => {{}})
+            .finally(() => inflight.delete(key));
+          inflight.set(key, p);
+        }}
+
+        function prefetchFeedWindow(items, startIdx) {{
+          if (!Array.isArray(items) || !items.length || isConstrainedNetwork()) return;
+          const slice = items.slice(Math.max(0, startIdx), Math.max(0, startIdx) + PREFETCH_AHEAD);
+          if (!slice.length) return;
+          const codes = [];
+          const authorIds = [];
+          slice.forEach((it, offset) => {{
+            if (!it) return;
+            if (it.code) codes.push(it.code);
+            if (it.author_id) authorIds.push(it.author_id);
+            if (it.cover_url && it.cover_type !== "audio") {{
+              if (it.cover_type === "video" && !it.cover_has_thumb) {{
+                if (offset === 0) prefetchVideoHead(it.cover_url, PROFILE_VIDEO_RANGE_BYTES);
+              }} else {{
+                fetchImageCached(it.cover_url, 1);
+              }}
+            }}
+            if (it.author_photo_url && !String(it.author_photo_url).endsWith(".mp4")) {{
+              fetchImageCached(it.author_photo_url, 2);
+            }}
+            if (offset < 2 && it.code) {{
+              prefetchAlbumMeta(it.code);
+            }}
+          }});
+          warmServerMetadata(codes, authorIds);
+        }}
+
+        function prefetchAlbumAround(albumData, activeIdx) {{
+          if (!albumData || !Array.isArray(albumData.photos) || isConstrainedNetwork()) return;
+          const vis = albumData.photos.filter((p) => p.media_type !== "audio");
+          [activeIdx + 1, activeIdx + 2].forEach((ni, step) => {{
+            const item = vis[ni];
+            if (!item) return;
+            if (item.media_type === "video") {{
+              if (item.thumb_url) fetchImageCached(item.thumb_url, 1);
+              if (step === 0 && item.url) prefetchVideoHead(item.url, VIDEO_RANGE_BYTES);
+            }} else if (item.url) {{
+              fetchImageCached(item.url, 1);
+            }}
+          }});
+        }}
+
+        function prefetchProfileAssets(prof) {{
+          if (!prof || isConstrainedNetwork()) return;
+          if (prof.photo_url) {{
+            if (prof.avatar_media_type === "video") prefetchVideoHead(prof.photo_url, PROFILE_VIDEO_RANGE_BYTES);
+            else fetchImageCached(prof.photo_url, 0);
+          }}
+          if (prof.banner_url) {{
+            if (prof.banner_media_type === "video") prefetchVideoHead(prof.banner_url, PROFILE_VIDEO_RANGE_BYTES);
+            else fetchImageCached(prof.banner_url, 1);
+          }}
+          const posts = Array.isArray(prof.posts) ? prof.posts.slice(0, 6) : [];
+          posts.forEach((p) => {{
+            if (p && p.cover_url && p.cover_type !== "audio" && !(p.cover_type === "video" && !p.cover_has_thumb)) {{
+              fetchImageCached(p.cover_url, 2);
+            }}
+          }});
+          if (prof.id) warmServerMetadata(posts.slice(0, 3).map((p) => p.code), [prof.id]);
+        }}
+
+        function getStats() {{
+          return {{
+            l1Items: l1Map.size,
+            l1Bytes,
+            maxL1Bytes: MAX_L1_BYTES,
+            inflight: inflight.size,
+            prefetchAhead: PREFETCH_AHEAD,
+            lowMemMode: isLowMem,
+          }};
+        }}
+
+        // Периодическая очистка просроченного кэша + авто-восстановление при возврате сети + освобождение RAM
+        setTimeout(() => pruneL2Cache(), 2500);
+        window.addEventListener("pagehide", clearL1);
+        window.addEventListener("online", () => {{
+          _pumpImgQueue();
+          _pumpVidQueue();
+        }});
+
+        return {{
+          PREFETCH_AHEAD,
+          attachImage,
+          fetchImageCached,
+          prefetchVideoHead,
+          prefetchFeedWindow,
+          prefetchAlbumAround,
+          prefetchProfileAssets,
+          warmServerMetadata,
+          pruneL2Cache,
+          clearL1,
+          getStats,
+        }};
+      }})();
+      window.FrankPhotoPrefetch = FrankPhotoPrefetch;
+
       const _lazyMediaObserver = (typeof IntersectionObserver !== "undefined")
         ? new IntersectionObserver((entries) => {{
             entries.forEach((entry) => {{
@@ -6802,12 +7181,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               const el = entry.target;
               const ds = el.dataset.src;
               if (ds) {{
-                el.src = ds;
+                if (el.tagName === "IMG") {{
+                  FrankPhotoPrefetch.attachImage(el, ds, 0);
+                }} else {{
+                  el.src = ds;
+                }}
                 delete el.dataset.src;
+              }}
+              const cardEl = el.closest && el.closest(".card");
+              if (cardEl && cardEl.dataset.feedIdx !== undefined) {{
+                const idx = Number(cardEl.dataset.feedIdx);
+                const grid = cardEl.closest && cardEl.closest(".masonry-grid");
+                if (grid && Array.isArray(grid._masonryItems) && Number.isFinite(idx)) {{
+                  FrankPhotoPrefetch.prefetchFeedWindow(grid._masonryItems, idx + 1);
+                }}
               }}
               _lazyMediaObserver.unobserve(el);
             }});
-          }}, {{ rootMargin: "320px 0px" }})
+          }}, {{ rootMargin: "360px 0px" }})
         : null;
 
       function createMasonryCard(item, allowDelete) {{
@@ -6966,8 +7357,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
         const cols = container._masonryCols;
         const heights = container._masonryHeights;
-        (items || []).forEach((item) => {{
+        const baseIdx = append ? Math.max(0, (container._masonryItems || []).length - (items || []).length) : 0;
+        (items || []).forEach((item, localIdx) => {{
           const card = createMasonryCard(item, allowDelete);
+          card.dataset.feedIdx = String(baseIdx + localIdx);
           const aspect = Number(card.dataset.aspect) || 0.82;
           // Оценочная относительная высота карточки = (1 / aspect) + компактный подвал
           const estHeight = (1 / Math.max(0.45, aspect)) + 0.34;
@@ -6978,6 +7371,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           cols[bestCol].appendChild(card);
           heights[bestCol] += estHeight;
         }});
+        if (!append && Array.isArray(items) && items.length) {{
+          FrankPhotoPrefetch.prefetchFeedWindow(items, 0);
+        }}
       }}
 
       let _lastMasonryCols = getMasonryColCount();
@@ -8300,7 +8696,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             if (!f) return;
             try {{
               const rawText = await f.text();
-              await ctrl.uploadSubtitleFile(rawText, ctrl.aiPrefs.sourceLang === "auto" ? "en" : ctrl.aiPrefs.sourceLang, f.name.replace(/\\.(vtt|srt)$/i, ""));
+              await ctrl.uploadSubtitleFile(rawText, ctrl.aiPrefs.sourceLang === "auto" ? "en" : ctrl.aiPrefs.sourceLang, f.name.replace(/\.(vtt|srt)$/i, ""));
               renderVideoSettingsSheet();
             }} catch (err) {{
               showToast((err && err.message) || "Ошибка загрузки субтитров");
@@ -9877,6 +10273,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           syncStageSlidesInstant(state.currentPhotoIdx);
           fitAlbumStageToActiveSlide(true);
           handleOrientationChange();
+          FrankPhotoPrefetch.prefetchAlbumAround(data, state.currentPhotoIdx);
         }});
       }}
 
@@ -10062,7 +10459,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           const relX = rect.width > 0 ? ((cx - rect.left) / rect.width) : 0.65;
           singleTapTimer = setTimeout(() => {{
             singleTapTimer = null;
-            if (scale <= 1.02 && !state.isSwipingPost) onSingleTap(relX);
+            if (scale <= 1.02) onSingleTap(relX);
           }}, 210);
         }});
       }}
@@ -10085,7 +10482,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const stageTrack = $("stageTrack");
         const lbTrack = $("lightboxTrack");
         const dotsBar = $("stageDots");
-        document.body.classList.toggle("fp-safe-gallery", fpGalleryEnabled());
 
         function updateActiveSlideUI(idx) {{
           if (!visuals.length) return;
@@ -10195,7 +10591,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("lightboxNext").style.display = "none";
 
           updateActiveSlideUI(state.currentPhotoIdx);
-          fpGalleryIndicators(state.currentPhotoIdx, visuals.length);
           virtualizeAlbumVideos(state.currentPhotoIdx);
           requestAnimationFrame(() => {{
             if (lbTrack.clientHeight) lbTrack.scrollTop = state.currentPhotoIdx * lbTrack.clientHeight;
@@ -10564,22 +10959,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (!st) return;
         const slides = Array.from(st.querySelectorAll(".carousel-slide"));
         slides.forEach((sl, i) => {{
-          sl.classList.remove("is-animating", "is-leaving", "fp-drag-visible", "fp-drag-animate");
+          sl.classList.remove("is-animating", "is-leaving");
           sl.style.transform = "";
-          sl.style.opacity = "";
           if (i === idx) {{
             sl.classList.add("is-active");
           }} else {{
             sl.classList.remove("is-active");
           }}
         }});
+        if (state.currentAlbum) FrankPhotoPrefetch.prefetchAlbumAround(state.currentAlbum, idx);
       }}
 
       function animateStageSlide(prevIdx, nextIdx, direction, axis = "x") {{
-        if (fpGalleryEnabled() && axis === "x") {{
-          fpAnimateStage(prevIdx, nextIdx, 0);
-          return;
-        }}
         const t0 = performance.now();
         const st = $("stageTrack");
         if (!st) return;
@@ -10705,7 +11096,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("lightboxCounter").textContent = counterText;
         $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
-        fpGalleryIndicators(idx, visLen);
 
         const inLb = $("lightbox").classList.contains("open");
         const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
@@ -10776,10 +11166,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (idx < vis.length - 1) scrollToSlide(idx + 1, false, opts);
       }}
 
-      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkStageHintSeen(); prevPhoto({{ axis: "x" }}); }});
-      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkStageHintSeen(); nextPhoto({{ axis: "x" }}); }});
-      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkLightboxHintSeen(); prevPhoto({{ axis: "y", autoPlay: true }}); }});
-      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); fpMarkLightboxHintSeen(); nextPhoto({{ axis: "y", autoPlay: true }}); }});
+      $("stagePrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "x" }}); }});
+      $("stageNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "x" }}); }});
+      $("lightboxPrev").addEventListener("click", (e) => {{ e.stopPropagation(); prevPhoto({{ axis: "y", autoPlay: true }}); }});
+      $("lightboxNext").addEventListener("click", (e) => {{ e.stopPropagation(); nextPhoto({{ axis: "y", autoPlay: true }}); }});
 
       // Синхронизация нативного GPU-скролла #lightboxTrack без рывков: во время листания обновляем только счётчик, тяжёлую синхронизацию — после остановки
       function bindVerticalTrackScroll(trackEl) {{
@@ -10814,7 +11204,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (!vis.length) return;
               const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
               $("lightboxCounter").textContent = `${{idx + 1}} / ${{vis.length}}`;
-              fpGalleryIndicators(idx, vis.length);
             }});
           }}
           if (settleTimer) clearTimeout(settleTimer);
@@ -10903,184 +11292,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         containerEl.addEventListener("touchcancel", () => {{ tracking = false; }}, {{ passive: true }});
       }}
 
-
-      function fpGalleryEnabled() {{
-        // Ограничения доступа к 18+ обеспечиваются бэкендом и настройками контента.
-        // Если публикация уже открыта пользователю — включаем плавную галерею без привязки к allow_nsfw или неполному gallery_safe.
-        return Boolean(state.currentAlbum && getCurrentAlbumVisuals().length > 0);
-      }}
-      let fpHintStageSeen = false, fpHintFullSeen = false;
-      function fpMarkStageHintSeen() {{
-        fpHintStageSeen = true;
-        const h = $("fpStageHint");
-        if (h) h.hidden = true;
-      }}
-      function fpMarkLightboxHintSeen() {{
-        fpHintFullSeen = true;
-        const h = $("fpLightboxHint");
-        if (h) h.hidden = true;
-      }}
-      function fpGalleryIndicators(idx, length) {{
-        const allowed = fpGalleryEnabled();
-        document.body.classList.toggle("fp-safe-gallery", allowed);
-        for (const id of ["stagePrev", "lightboxPrev"]) {{
-          const btn = $(id);
-          if (btn) btn.hidden = !allowed || length < 2 || idx <= 0;
-        }}
-        for (const id of ["stageNext", "lightboxNext"]) {{
-          const btn = $(id);
-          if (btn) btn.hidden = !allowed || length < 2 || idx >= length - 1;
-        }}
-        const dots = $("fpLightboxDots");
-        if (dots) {{
-          dots.hidden = !allowed || length < 2;
-          if (allowed && dots.children.length !== length) {{
-            dots.replaceChildren(...Array.from({{ length }}, () => document.createElement("span")));
-          }}
-          if (allowed) Array.from(dots.children).forEach((dot, i) => dot.classList.toggle("active", i === idx));
-        }}
-        const sh = $("fpStageHint");
-        if (sh) sh.hidden = !allowed || length < 2 || fpHintStageSeen;
-        const lh = $("fpLightboxHint");
-        if (lh) lh.hidden = !allowed || length < 2 || fpHintFullSeen;
-      }}
-      function fpStageSlides() {{ return Array.from($("stageTrack").querySelectorAll(".carousel-slide")); }}
-      function fpShowStageDrag(idx, offset, neighbor, animate = false) {{
-        const slides = fpStageSlides();
-        const st = $("stageTrack");
-        const w = Math.max(1, (st && st.clientWidth) || 1);
-        const progress = Math.min(1, Math.abs(offset) / w);
-        slides.forEach((sl, i) => {{
-          const visible = i === idx || i === neighbor;
-          sl.classList.toggle("fp-drag-visible", visible);
-          sl.classList.toggle("fp-drag-animate", visible && animate);
-          if (visible) {{
-            const base = i === idx ? 0 : (i > idx ? w : -w);
-            sl.style.transform = `translate3d(${{(offset + base).toFixed(2)}}px,0,0)`;
-            if (i === neighbor && neighbor !== idx) {{
-              sl.style.opacity = String((0.55 + 0.45 * progress).toFixed(3));
-            }} else {{
-              sl.style.opacity = "1";
-            }}
-          }} else {{
-            sl.style.transform = "";
-            sl.style.opacity = "";
-          }}
-        }});
-      }}
-      function fpAnimateStage(from, to, offset, neighbor = to) {{
-        const slides = fpStageSlides();
-        if (!slides[from] || !slides[to]) return;
-        const st = $("stageTrack");
-        const w = Math.max(1, (st && st.clientWidth) || 1);
-        const seq = ++stageAnimSeq;
-        if (stageAnimTimer) clearTimeout(stageAnimTimer);
-        slides.forEach((sl, i) => {{
-          sl.classList.toggle("is-active", i === from);
-          sl.classList.remove("is-leaving", "is-animating");
-        }});
-        // Фиксируем текущую позицию без скачка, сбрасываем layout и запускаем плавный 320ms переход
-        fpShowStageDrag(from, offset, neighbor, false);
-        void st.offsetWidth;
-        const targetOffset = to === from ? 0 : (to > from ? -w : w);
-        fpShowStageDrag(from, targetOffset, neighbor, true);
-        stageAnimTimer = setTimeout(() => {{
-          if (seq !== stageAnimSeq) return;
-          stageAnimTimer = null;
-          syncStageSlidesInstant(to);
-          fitAlbumStageToActiveSlide(false);
-        }}, 340);
-      }}
-      function fpBindDrag(el) {{
-        if (!el || el.dataset.fpDragBound === "1") return;
-        el.dataset.fpDragBound = "1";
-        let drag = null, releaseTimer = null, dragRaf = 0;
-        const excluded = (t) => Boolean(t && t.closest && t.closest(".fp-video-bar,.fp-scrub,.yt-sheet-card,button,input,select,textarea,a"));
-        const clearDrag = () => {{
-          if (dragRaf) {{ cancelAnimationFrame(dragRaf); dragRaf = 0; }}
-          if (drag && drag.locked) syncStageSlidesInstant(resolveActiveSlideIndex());
-          drag = null;
-          state.isSwipingPost = false;
-        }};
-        el.addEventListener("touchstart", (e) => {{
-          if (!fpGalleryEnabled()) return;
-          if (!e.touches || e.touches.length !== 1 || state.isPhotoZoomed || $("lightbox").classList.contains("open") || excluded(e.target) || getCurrentAlbumVisuals().length < 2) {{
-            clearDrag(); return;
-          }}
-          if (releaseTimer) {{ clearTimeout(releaseTimer); releaseTimer = null; }}
-          const idx = resolveActiveSlideIndex();
-          syncStageSlidesInstant(idx);
-          state.isSwipingPost = false;
-          drag = {{
-            idx,
-            code: state.currentAlbum ? state.currentAlbum.code : "",
-            x: e.touches[0].clientX,
-            y: e.touches[0].clientY,
-            t: performance.now(),
-            offset: 0,
-            neighbor: idx,
-            locked: false,
-          }};
-        }}, {{ passive: true, capture: true }});
-        el.addEventListener("touchmove", (e) => {{
-          if (!drag) return;
-          if (!fpGalleryEnabled() || state.isPhotoZoomed || !e.touches || e.touches.length !== 1 || !state.currentAlbum || drag.code !== state.currentAlbum.code) {{
-            clearDrag(); return;
-          }}
-          const dx = e.touches[0].clientX - drag.x;
-          const dy = e.touches[0].clientY - drag.y;
-          if (!drag.locked) {{
-            if (Math.abs(dy) > 9 && Math.abs(dy) > Math.abs(dx)) {{ drag = null; return; }}
-            if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
-            drag.locked = true;
-            state.isSwipingPost = true;
-            fpMarkStageHintSeen();
-          }}
-          if (e.cancelable) e.preventDefault();
-          const n = getCurrentAlbumVisuals().length;
-          const w = Math.max(1, el.clientWidth || 1);
-          const candidate = drag.idx + (dx < 0 ? 1 : -1);
-          drag.neighbor = (candidate >= 0 && candidate < n) ? candidate : drag.idx;
-          drag.offset = Math.max(-w, Math.min(w, dx)) * (drag.neighbor === drag.idx ? 0.22 : 1);
-          if (!dragRaf) {{
-            dragRaf = requestAnimationFrame(() => {{
-              dragRaf = 0;
-              if (drag && drag.locked) fpShowStageDrag(drag.idx, drag.offset, drag.neighbor, false);
-            }});
-          }}
-        }}, {{ passive: false, capture: true }});
-        function finish(e, cancel = false) {{
-          if (!drag) return;
-          if (dragRaf) {{ cancelAnimationFrame(dragRaf); dragRaf = 0; }}
-          const d = drag;
-          drag = null;
-          if (!d.locked) return;
-          if (!fpGalleryEnabled() || !state.currentAlbum || d.code !== state.currentAlbum.code) {{
-            syncStageSlidesInstant(resolveActiveSlideIndex());
-            state.isSwipingPost = false;
-            return;
-          }}
-          const raw = (e.changedTouches && e.changedTouches[0]) ? (e.changedTouches[0].clientX - d.x) : d.offset;
-          const speed = Math.abs(raw) / Math.max(1, performance.now() - d.t);
-          const w = Math.max(1, el.clientWidth || 1);
-          const commit = !cancel && d.neighbor !== d.idx && (Math.abs(raw) > w * 0.22 || (Math.abs(raw) > 24 && speed > 0.42));
-          const to = commit ? d.neighbor : d.idx;
-          if (commit) syncSlideState(to, false);
-          fpAnimateStage(d.idx, to, d.offset, d.neighbor);
-          releaseTimer = setTimeout(() => {{ state.isSwipingPost = false; releaseTimer = null; }}, 350);
-        }}
-        el.addEventListener("touchend", (e) => finish(e, false), {{ passive: true, capture: true }});
-        el.addEventListener("touchcancel", (e) => finish(e, true), {{ passive: true, capture: true }});
-      }}
-      fpBindDrag($("stageTrack"));
-      const _lbTrackEl = $("lightboxTrack");
-      if (_lbTrackEl && _lbTrackEl.dataset.fpHintBound !== "1") {{
-        _lbTrackEl.dataset.fpHintBound = "1";
-        _lbTrackEl.addEventListener("touchmove", () => {{
-          if (fpGalleryEnabled() && !state.isPhotoZoomed) fpMarkLightboxHintSeen();
-        }}, {{ passive: true }});
-      }}
-
       bindVerticalTrackScroll($("lightboxTrack"));
       // В обычном режиме альбома вертикальная прокрутка страницы ВСЕГДА принадлежит странице (никогда не переключает видео).
       // Для переключения слайдов внутри альбома поддерживается только явный горизонтальный свайп (|dx| > 56 и |dx| > |dy| * 1.6).
@@ -11089,7 +11300,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         let tracking = false, startX = 0, startY = 0, startT = 0;
         const isInteractive = (target) => Boolean(target && typeof target.closest === "function" && target.closest(".fp-video-bar, .fp-scrub, .yt-sheet-card, button, input, select, textarea, a"));
         containerEl.addEventListener("touchstart", (e) => {{
-          if (fpGalleryEnabled() || state.isPhotoZoomed || $("lightbox").classList.contains("open") || !e.touches || e.touches.length !== 1 || isInteractive(e.target)) {{
+          if (state.isPhotoZoomed || $("lightbox").classList.contains("open") || !e.touches || e.touches.length !== 1 || isInteractive(e.target)) {{
             tracking = false; return;
           }}
           if (getCurrentAlbumVisuals().length <= 1) {{ tracking = false; return; }}
@@ -11156,7 +11367,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           document.body.classList.add("landscape-video-fs");
         }}
         alignLightboxScrollInstant(targetIdx);
-        fpGalleryIndicators(targetIdx, visuals.length);
         syncTelegramBackButton();
         PlatformBridge.setImmersiveFullscreen(true);
       }}
@@ -11797,12 +12007,12 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       function isVideoFile(file) {{
         const ftype = (file && file.type || "").toLowerCase();
         const fname = (file && file.name || "").toLowerCase();
-        return ftype.startsWith("video/") || /\\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(fname);
+        return ftype.startsWith("video/") || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(fname);
       }}
       function isAudioFile(file) {{
         const ftype = (file && file.type || "").toLowerCase();
         const fname = (file && file.name || "").toLowerCase();
-        return ftype.startsWith("audio/") || /\\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(fname);
+        return ftype.startsWith("audio/") || /\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(fname);
       }}
 
       function scoreVideoFrameBrightness(videoEl) {{
@@ -12677,7 +12887,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         let deb = null;
         const refresh = async () => {{
           const raw = inputEl.value || "";
-          const parts = raw.split(/[\\s,;]+/);
+          const parts = raw.split(/[\s,;]+/);
           const cur = (parts[parts.length - 1] || "").replace(/^#/, "").trim();
           try {{
             const info = await apiFetch(`/api/hashtags?prefix=${{encodeURIComponent(cur)}}`);
@@ -12771,7 +12981,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           }}
         }} catch (_) {{}}
         if ((INITIAL_CODE || "").trim()) return String(INITIAL_CODE).trim();
-        const pathMatch = /^\\/(?:a|album)\\/([^\\/?#]+)/i.exec(window.location.pathname || "");
+        const pathMatch = /^\/(?:a|album)\/([^\/?#]+)/i.exec(window.location.pathname || "");
         if (pathMatch && pathMatch[1]) {{
           try {{ return decodeURIComponent(pathMatch[1]).trim(); }} catch (_) {{ return pathMatch[1].trim(); }}
         }}
@@ -13806,6 +14016,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         renderTikTokGrid($("myProfileGrid"), $("myProfilePostsEmpty"), data.posts || [], append);
         $("myProfLoadMoreBtn").style.display = state.myHasMore ? "inline-flex" : "none";
         if (!append) {{
+          FrankPhotoPrefetch.prefetchProfileAssets(data);
           renderProfileMusicPlayer($("myProfileMusicBox"), data);
           renderProfileSavedGrid();
           renderProfileLikedGrid();
@@ -13997,6 +14208,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         renderTikTokGrid($("authorPostsGrid"), $("authorPostsEmpty"), a.posts || [], append);
         $("authorLoadMoreBtn").style.display = state.authorHasMore ? "inline-flex" : "none";
         if (!append) {{
+          FrankPhotoPrefetch.prefetchProfileAssets(a);
           renderProfileMusicPlayer($("authorProfileMusicBox"), a);
           const canComment = a.profile_comments_enabled !== false || isSelf;
           $("authorCommentForm").style.display = canComment ? "flex" : "none";
@@ -14411,7 +14623,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           if (!f) return;
           pePendingAudioFile = f;
           if (!$("peTrackTitle").value.trim()) {{
-            $("peTrackTitle").value = (f.name || "").replace(/\\.[^.]+$/, "").slice(0, 80);
+            $("peTrackTitle").value = (f.name || "").replace(/\.[^.]+$/, "").slice(0, 80);
           }}
           _updatePeTrackFileInfo();
         }});
@@ -14614,7 +14826,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       $("avCropCancelBtn").addEventListener("click", closeAvatarCropEditor);
 
       async function renderOrientedAvatarBlob(file) {{
-        const mime = /^image\\/(png|webp)$/i.test(file.type || "") ? file.type : "image/jpeg";
+        const mime = /^image\/(png|webp)$/i.test(file.type || "") ? file.type : "image/jpeg";
         try {{
           const bmp = typeof createImageBitmap === "function"
             ? await createImageBitmap(file, {{ imageOrientation: "from-image" }})
@@ -14739,7 +14951,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           headers: {{ "Content-Type": "application/json" }},
           body: JSON.stringify({{
             filename: file.name || "profile_media.mp4",
-            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : (/\\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm|amr|wma)$/i.test(file.name || "") ? "audio/mpeg" : "application/octet-stream")),
+            mime_type: file.type || (isVideoFile(file) ? "video/mp4" : (/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|webm|amr|wma)$/i.test(file.name || "") ? "audio/mpeg" : "application/octet-stream")),
             total_size: file.size,
           }}),
         }});
@@ -14946,7 +15158,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const rawUrl = ($("peNewLinkUrl").value || "").trim();
         if (!rawUrl) {{ showToast("Введите адрес ссылки"); return; }}
         if (/^(javascript|data|vbscript):/i.test(rawUrl)) {{ showToast("Небезопасная ссылка отклонена"); return; }}
-        const safeUrl = /^https?:\\/\\//i.test(rawUrl) ? rawUrl.replace(/^http:\\/\\//i, "https://") : `https://${{rawUrl}}`;
+        const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl.replace(/^http:\/\//i, "https://") : `https://${{rawUrl}}`;
         const icon = $("peNewLinkIcon").value || "globe";
         const title = ($("peNewLinkTitle").value || "").trim() || LINK_LABELS[icon] || "Ссылка";
         peDraft.links.push({{ id: "lk_" + Date.now().toString(36), title, url: safeUrl, icon }});
@@ -14966,7 +15178,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         const btn = $("peSaveBtn");
         const rawUserCheck = String(peDraft.custom_username || "").replace(/^@+/, "");
         if (rawUserCheck) {{
-          if (/\\s/.test(rawUserCheck)) {{
+          if (/\s/.test(rawUserCheck)) {{
             showToast("Юзернейм не должен содержать пробелы");
             return;
           }}
@@ -15046,7 +15258,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         if (rawStart) {{
           let targetCode = rawStart;
           let targetPhoto = urlPhoto !== null ? parseInt(urlPhoto, 10) : 0;
-          const pMatch = /^(.+)_p(\\d+)$/.exec(rawStart);
+          const pMatch = /^(.+)_p(\d+)$/.exec(rawStart);
           if (pMatch) {{
             targetCode = pMatch[1];
             targetPhoto = parseInt(pMatch[2], 10);
