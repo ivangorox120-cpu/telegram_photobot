@@ -7151,13 +7151,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               }} catch (_) {{
                 resolve(url);
               }} finally {{
-                inflight.delete(url);
+                // A stale task must never erase a newer request for the same URL.
+                if (inflight.get(url) === taskPromise) inflight.delete(url);
               }}
             }};
             const lane = Math.max(0, Math.min(2, Number(priority) || 0));
-            // A discarded prefetch must settle its Promise and release the deduplication key.
+            // A discarded prefetch must settle its Promise and release only its own key.
             run.cancel = () => {{
-              inflight.delete(url);
+              if (inflight.get(url) === taskPromise) inflight.delete(url);
               resolve(url);
             }};
             if (imgQueues[lane].length >= 24 && lane > 0) {{
