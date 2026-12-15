@@ -1,0 +1,70 @@
+name: Telegram egress probe (read-only)
+
+on:
+  push:
+    branches: [diag/telegram-egress-20261215]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/key" "$HOME/.ssh/known_hosts"
+      - name: Probe outbound routes without exposing credentials
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/key" -p "${VPS_PORT:-22}" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" 'bash -s' <<'REMOTE'
+          set +e
+          echo "=== ROUTES ==="
+          ip route get 104.16.123.96 2>&1 | head -n 2
+          echo "=== CLOUDFLARE WORKER TLS TESTS ==="
+          for ip in 104.16.123.96 104.16.133.99 104.16.124.96 104.17.175.85 104.21.76.102 172.67.193.11; do
+            printf '%s ' "$ip"
+            curl -4 -sS --resolve "tg-proxy.ivangorox120.workers.dev:443:$ip" -o /dev/null --connect-timeout 3 --max-time 7 -w 'http=%{http_code} connect=%{time_connect} tls=%{time_appconnect} total=%{time_total}\n' https://tg-proxy.ivangorox120.workers.dev/ 2>&1
+          done
+          echo "=== BOT API PROBES (only status, no token output) ==="
+          /opt/frankphoto/.venv/bin/python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          from dotenv import load_dotenv
+          load_dotenv("/opt/frankphoto/.env", override=False)
+          token=os.environ.get("BOT_TOKEN","").strip()
+          worker=os.environ.get("TG_WORKER_URL","https://tg-proxy.ivangorox120.workers.dev").rstrip("/")
+          print("token_present=",bool(token),"worker_host=",worker.split("/")[2] if "://" in worker else "invalid")
+          def probe(label, url):
+              try:
+                  req=urllib.request.Request(url,headers={"User-Agent":"FrankPhoto-health-probe/1.0"})
+                  with urllib.request.urlopen(req,timeout=8) as r:
+                      data=json.loads(r.read(2048))
+                      print(label,"http=",r.status,"ok=",data.get("ok"),"description=",str(data.get("description",""))[:100])
+              except urllib.error.HTTPError as e:
+                  try: data=json.loads(e.read(2048))
+                  except Exception: data={}
+                  print(label,"http=",e.code,"ok=",data.get("ok"),"description=",str(data.get("description",""))[:100])
+              except Exception as e:
+                  print(label,"error=",type(e).__name__,str(e)[:140])
+          if token:
+              probe("worker_getMe",worker+"/bot"+token+"/getMe")
+              probe("direct_getMe","https://api.telegram.org/bot"+token+"/getMe")
+          PY
+          echo "=== SERVICE JOURNAL ACCESS ==="
+          journalctl -u frankphoto.service -n 80 --no-pager -o short-iso 2>&1 | tail -n 80
+          REMOTE
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/key"
