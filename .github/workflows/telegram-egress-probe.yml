@@ -33,6 +33,18 @@ jobs:
           set +e
           echo "=== ROUTES ==="
           ip route get 104.16.123.96 2>&1 | head -n 2
+          echo "=== CONTROL HTTPS EGRESS TESTS ==="
+          for host in github.com google.com api.telegram.org; do
+            for family in -4 -6; do
+              for mode in default tls12; do
+                if [ "$mode" = tls12 ]; then
+                  curl "$family" -sS --tlsv1.2 --tls-max 1.2 --http1.1 -o /dev/null --connect-timeout 3 --max-time 7 -w "host=$host family=$family mode=tls12 http=%{http_code} connect=%{time_connect} tls=%{time_appconnect} total=%{time_total}\\n" "https://$host/" 2>&1
+                else
+                  curl "$family" -sS -o /dev/null --connect-timeout 3 --max-time 7 -w "host=$host family=$family mode=default http=%{http_code} connect=%{time_connect} tls=%{time_appconnect} total=%{time_total}\\n" "https://$host/" 2>&1
+                fi
+              done
+            done
+          done
           echo "=== CLOUDFLARE WORKER TLS TESTS ==="
           for ip in 104.16.123.96 104.16.133.99 104.16.124.96 104.17.175.85 104.21.76.102 172.67.193.11; do
             printf '%s ' "$ip"
