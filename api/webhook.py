@@ -2436,6 +2436,7 @@ class handler(BaseHTTPRequestHandler):
                 profile = stored_profile
             else:
                 profile = _RUNTIME.run(storage.upsert_profile(bot, profile))
+            actor_display_name = profile.effective_display_name()
 
             if path == "/api/signals":
                 body = self._read_json_body()
@@ -2474,7 +2475,7 @@ class handler(BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 rep = _RUNTIME.run(
                     storage.report_publication(
-                        bot, user.id, code, str(body.get("reason", "")), reporter_name=profile.display_name
+                        bot, user.id, code, str(body.get("reason", "")), reporter_name=actor_display_name
                     )
                 )
                 # Отправляем уведомление о жалобе каждому админу в Telegram
@@ -2688,7 +2689,7 @@ class handler(BaseHTTPRequestHandler):
                 if int(tid_s) != user.id:
                     _RUNTIME.notify_telegram_async(
                         int(tid_s),
-                        f"{profile.display_name} оставил(а) комментарий в вашем профиле: {str(body.get('text', ''))[:70]}",
+                        f"{actor_display_name} оставил(а) комментарий в вашем профиле: {str(body.get('text', ''))[:70]}",
                         "",
                     )
                 self._send_json(201, {"ok": True, "comment": created_c})
@@ -3057,12 +3058,12 @@ class handler(BaseHTTPRequestHandler):
             if path.startswith("/api/albums/") and path.endswith("/save"):
                 code = path.removeprefix("/api/albums/").removesuffix("/save").strip("/")
                 saves_count, is_saved, notify_owner, album_title = _RUNTIME.run(
-                    storage.toggle_save(bot, user.id, code, actor_name=profile.display_name)
+                    storage.toggle_save(bot, user.id, code, actor_name=actor_display_name)
                 )
                 if notify_owner:
                     _RUNTIME.notify_telegram_async(
                         notify_owner,
-                        f"{profile.display_name} сохранил(а) ваш альбом «{album_title}»",
+                        f"{actor_display_name} сохранил(а) ваш альбом «{album_title}»",
                         code,
                     )
                 self._send_json(200, {"ok": True, "saves_count": saves_count, "is_saved": is_saved})
@@ -3075,14 +3076,14 @@ class handler(BaseHTTPRequestHandler):
                 emoji = str(body.get("emoji", ""))
                 counts, my_react, notify_target, album_title = _RUNTIME.run(
                     storage.toggle_comment_reaction(
-                        bot, user.id, code.strip("/"), cid.strip("/"), emoji, actor_name=profile.display_name
+                        bot, user.id, code.strip("/"), cid.strip("/"), emoji, actor_name=actor_display_name
                     )
                 )
                 if notify_target:
                     act = "лайкнул(а)" if emoji == "👍" else "дизлайкнул(а)"
                     _RUNTIME.notify_telegram_async(
                         notify_target,
-                        f"{profile.display_name} {act} ваш комментарий в «{album_title}»",
+                        f"{actor_display_name} {act} ваш комментарий в «{album_title}»",
                         code.strip("/"),
                     )
                 self._send_json(200, {"ok": True, "reaction_counts": counts, "my_reaction": my_react})
@@ -3093,13 +3094,13 @@ class handler(BaseHTTPRequestHandler):
                 body = self._read_json_body()
                 emoji = str(body.get("emoji", ""))
                 counts, my_react, notify_owner, album_title = _RUNTIME.run(
-                    storage.toggle_reaction(bot, user.id, code, emoji, actor_name=profile.display_name)
+                    storage.toggle_reaction(bot, user.id, code, emoji, actor_name=actor_display_name)
                 )
                 if notify_owner:
                     act = "поставил(а) лайк" if emoji == "👍" else "поставил(а) дизлайк"
                     _RUNTIME.notify_telegram_async(
                         notify_owner,
-                        f"{profile.display_name} {act} вашему альбому «{album_title}»",
+                        f"{actor_display_name} {act} вашему альбому «{album_title}»",
                         code,
                     )
                 self._send_json(200, {"ok": True, "reaction_counts": counts, "my_reaction": my_react})
@@ -3121,7 +3122,7 @@ class handler(BaseHTTPRequestHandler):
                     prefix = "ответил(а) на ваш комментарий" if comment.reply_to_id else "оставил(а) комментарий"
                     _RUNTIME.notify_telegram_async(
                         notify_target,
-                        f"{profile.display_name} {prefix} в «{album_title}»: {comment.text[:80]}",
+                        f"{actor_display_name} {prefix} в «{album_title}»: {comment.text[:80]}",
                         code,
                     )
                 self._send_json(201, {"ok": True, "comment": comment.to_public_dict(user.id)})
