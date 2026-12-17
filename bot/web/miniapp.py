@@ -4045,7 +4045,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .swipe-hint-arrows {{ display: inline-flex; align-items: center; gap: 7px; font-size: 23px; line-height: .8; font-weight: 400; color: rgba(255,255,255,.62); }}
     .swipe-hint-arrows i {{ font-style: normal; opacity: .7; }}
     .swipe-hint-arrows.vertical {{ flex-direction: column; gap: 2px; font-size: 18px; }}
-    #stageTrack .carousel-slide, #lightboxTrack .carousel-slide {{ transition: filter 180ms ease, opacity 180ms ease; }}
+    #stageTrack .carousel-slide, #lightboxTrack .carousel-slide {{ transition: filter 90ms cubic-bezier(.2,.8,.2,1), opacity 90ms cubic-bezier(.2,.8,.2,1); }}
     #stageTrack.is-swiping .carousel-slide,
     #lightboxTrack.is-swiping .carousel-slide {{ filter: blur(1.6px); opacity: .84; }}
     #stageTrack.is-swiping .carousel-slide img,
@@ -4054,14 +4054,14 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     #lightboxTrack.is-swiping .carousel-slide video,
     #lightboxTrack.is-swiping .carousel-slide .fp-video-wrap {{
       filter: blur(1.6px); opacity: .86;
-      transition: filter 180ms ease, opacity 180ms ease;
+      transition: filter 90ms cubic-bezier(.2,.8,.2,1), opacity 90ms cubic-bezier(.2,.8,.2,1);
     }}
     #stageTrack .carousel-slide img,
     #stageTrack .carousel-slide video,
     #lightboxTrack .carousel-slide img,
     #lightboxTrack .carousel-slide video,
     #lightboxTrack .carousel-slide .fp-video-wrap {{
-      transition: filter 180ms ease, opacity 180ms ease;
+      transition: filter 90ms cubic-bezier(.2,.8,.2,1), opacity 90ms cubic-bezier(.2,.8,.2,1);
     }}
     /* Кастомная цветовая палитра профиля */
     .prof-shell {{
@@ -11535,7 +11535,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (swipeTrack && !instant) {{
           swipeTrack.classList.add("is-swiping");
           clearTimeout(swipeTrack._fpSwipeFxTimer);
-          swipeTrack._fpSwipeFxTimer = setTimeout(() => swipeTrack.classList.remove("is-swiping"), 260);
+          swipeTrack._fpSwipeFxTimer = setTimeout(() => swipeTrack.classList.remove("is-swiping"), 120);
         }}
         if (inLb) {{
           suppressTrackScroll(instant ? 400 : 520);
@@ -11607,7 +11607,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           // on the first scroll event (not after scroll settles), then fade it out.
           trackEl.classList.add("is-swiping");
           clearTimeout(trackEl._fpSwipeFxTimer);
-          trackEl._fpSwipeFxTimer = setTimeout(() => trackEl.classList.remove("is-swiping"), 190);
+          trackEl._fpSwipeFxTimer = setTimeout(() => trackEl.classList.remove("is-swiping"), 140);
           if (!rafId) {{
             rafId = requestAnimationFrame(() => {{
               rafId = 0;
@@ -11636,10 +11636,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             trackEl.classList.remove("is-swiping");
           }}, 130);
         }}, {{ passive: true }});
+        const clearSwipeVisuals = () => {{
+          if (settleTimer) {{ clearTimeout(settleTimer); settleTimer = null; }}
+          if (trackEl._fpSwipeFxTimer) {{ clearTimeout(trackEl._fpSwipeFxTimer); trackEl._fpSwipeFxTimer = null; }}
+          trackEl.querySelectorAll(".carousel-slide").forEach((slide) => {{
+            slide.style.removeProperty("filter");
+            slide.style.removeProperty("opacity");
+          }});
+          trackEl.classList.remove("is-swiping");
+        }};
         if ("onscrollend" in window) {{
           trackEl.addEventListener("scrollend", () => {{
-            if (settleTimer) {{ clearTimeout(settleTimer); settleTimer = null; }}
             commitSettledSlide();
+            clearSwipeVisuals();
           }}, {{ passive: true }});
         }}
       }}
