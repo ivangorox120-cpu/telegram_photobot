@@ -1134,7 +1134,7 @@ class _AsyncRuntime:
         return raw
 
     def warm_prefetch_batch(self, album_codes: list[str], author_ids: list[int]) -> dict[str, int]:
-        """Фоновый прогрев Telegram file_path кэша для следующих 3-5 постов и профилей без дублирования файлов на диск."""
+        """Фоново прогревает file_path и байтовый кэш первых изображений ленты."""
         clean_codes = [str(c).strip() for c in (album_codes or []) if str(c).strip()][:5]
         clean_authors = [int(a) for a in (author_ids or []) if isinstance(a, int) or str(a).isdigit()][:4]
         if not clean_codes and not clean_authors:
@@ -1145,20 +1145,26 @@ class _AsyncRuntime:
         async def _warm() -> int:
             await storage.ensure_loaded(bot)
             fids: list[str] = []
+            image_targets: list[tuple[str, str]] = []
             for code in clean_codes:
                 rec = await storage.get_publication_by_code(bot, code)
                 if not rec or not rec.items:
                     continue
                 if rec.cover_item and rec.cover_item.file_id:
                     fids.append(rec.cover_item.file_id)
+                    if rec.cover_item.media_type == "photo":
+                        image_targets.append((rec.cover_item.file_id, rec.cover_item.mime_type or "image/jpeg"))
                 c_idx = rec.cover_index if 0 <= rec.cover_index < len(rec.items) else 0
                 first_item = rec.items[c_idx]
                 if first_item.thumb_file_id:
                     fids.append(first_item.thumb_file_id)
+                    image_targets.append((first_item.thumb_file_id, first_item.thumb_mime_type or "image/jpeg"))
                 if first_item.chunk_file_ids:
                     fids.append(first_item.chunk_file_ids[0])
                 elif first_item.file_id:
                     fids.append(first_item.file_id)
+                    if first_item.media_type == "photo" and not first_item.thumb_file_id:
+                        image_targets.append((first_item.file_id, first_item.mime_type or "image/jpeg"))
             for aid in clean_authors:
                 prof = storage.get_cached_profile(aid)
                 if prof is None:
@@ -1167,7 +1173,8 @@ class _AsyncRuntime:
                     fids.append(prof.avatar_file_id)
                 if prof.banner_file_id:
                     fids.append(prof.banner_file_id)
-            # Дедупликация и ограничение за один проход (макс. 12 file_id)
+
+            # Дедупликация и ограничение за один проход (макс. 12 file_id).
             now = time.monotonic()
             unique_fids: list[str] = []
             seen: set[str] = set()
@@ -1187,6 +1194,25 @@ class _AsyncRuntime:
                     tg_f = await bot.get_file(fid)
                     if tg_f and tg_f.file_path:
                         self._file_path_cache[fid] = (tg_f.file_path, time.monotonic() + FILE_PATH_CACHE_TTL)
+                        warmed += 1
+                except Exception:
+                    pass
+
+            # Прогреваем именно байты миниатюр/первых фото, а не только Telegram file_path.
+            # Тогда открытие карточки не ждёт отдельного скачивания из Telegram.
+            seen_images: set[str] = set()
+            for fid, mime in image_targets:
+                if not fid or fid in seen_images or fid in self._media_bytes_cache:
+                    continue
+                seen_images.add(fid)
+                if not str(mime).lower().startswith("image/"):
+                    continue
+                try:
+                    raw = await self._download_telegram_file_bytes(bot, fid, attempts=1, photo_mime=mime)
+                    if raw and len(raw) <= 20 * 1024 * 1024:
+                        resolved_mime = self._sniff_media_mime(raw, mime)
+                        self._store_media_bytes_cache(fid, raw, resolved_mime)
+                        await asyncio.to_thread(self._write_media_disk_cache, fid, raw, resolved_mime)
                         warmed += 1
                 except Exception:
                     pass
@@ -3267,4 +3293,9 @@ class handler(BaseHTTPRequestHandler):
         self._send_json(404, {"ok": False, "error": "not_found"})
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-        logger.info("%s - %s", self.address_string(), format % args)
+        req_t0 = getattr(self, "_req_started_mono", None)
+        if req_t0:
+            duration_ms = (time.monotonic() - req_t0) * 1000.0
+            logger.info("%s - %s (%.1f ms)", self.address_string(), format % args, duration_ms)
+        else:
+            logger.info("%s - %s", self.address_string(), format % args)
