@@ -10932,7 +10932,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                   if (Number(idx) === state.currentPhotoIdx) fitAlbumStageToActiveSlide(true);
                 }});
                 im.alt = `Фото ${{idx + 1}}`;
-                FrankPhotoPrefetch.attachImage(im, item.url, idx === state.currentPhotoIdx ? 0 : 1, {{
+                // В основном слайде сначала показываем лёгкую миниатюру; оригинал нужен только в lightbox.
+                FrankPhotoPrefetch.attachImage(im, item.thumb_url || item.url, idx === state.currentPhotoIdx ? 0 : 1, {{
                   maxRetries: 2,
                   onPermanentError: (_el, retryFn) => {{
                     if (slide.querySelector(".fp-img-retry-box")) return;
