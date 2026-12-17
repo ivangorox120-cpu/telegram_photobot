@@ -3995,3 +3995,8 @@ class TestV64TrendingWindowBoundaries(unittest.TestCase):
         self.assertAlmostEqual(old_event_score, baseline)
         self.assertAlmostEqual(future_event_score, baseline)
         self.assertGreater(recent_event_score, baseline)
+
+        from bot.services.storage import PublicationRecord
+        stale_popularity = PublicationRecord.popularity_score(record([now - 8 * 86400]))
+        active_popularity = PublicationRecord.popularity_score(record([now - 120]))
+        self.assertGreater(active_popularity, stale_popularity)
