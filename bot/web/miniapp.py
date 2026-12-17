@@ -4041,8 +4041,24 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .swipe-hint-arrows {{ display: inline-flex; align-items: center; gap: 7px; font-size: 23px; line-height: .8; font-weight: 400; color: rgba(255,255,255,.62); }}
     .swipe-hint-arrows i {{ font-style: normal; opacity: .7; }}
     .swipe-hint-arrows.vertical {{ flex-direction: column; gap: 2px; font-size: 18px; }}
-    #stageTrack.is-swiping .carousel-slide, #lightboxTrack.is-swiping .carousel-slide {{ filter: blur(2px); opacity: .76; }}
     #stageTrack .carousel-slide, #lightboxTrack .carousel-slide {{ transition: filter 180ms ease, opacity 180ms ease; }}
+    #stageTrack.is-swiping .carousel-slide,
+    #lightboxTrack.is-swiping .carousel-slide {{ filter: blur(1.6px); opacity: .84; }}
+    #stageTrack.is-swiping .carousel-slide img,
+    #stageTrack.is-swiping .carousel-slide video,
+    #lightboxTrack.is-swiping .carousel-slide img,
+    #lightboxTrack.is-swiping .carousel-slide video,
+    #lightboxTrack.is-swiping .carousel-slide .fp-video-wrap {{
+      filter: blur(1.6px); opacity: .86;
+      transition: filter 180ms ease, opacity 180ms ease;
+    }}
+    #stageTrack .carousel-slide img,
+    #stageTrack .carousel-slide video,
+    #lightboxTrack .carousel-slide img,
+    #lightboxTrack .carousel-slide video,
+    #lightboxTrack .carousel-slide .fp-video-wrap {{
+      transition: filter 180ms ease, opacity 180ms ease;
+    }}
     /* Кастомная цветовая палитра профиля */
     .prof-shell {{
       background: var(--prof-bg, var(--surface));
@@ -11573,9 +11589,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (!vis.length) return;
           const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
           if (idx !== state.currentPhotoIdx) {{
-            trackEl.classList.add("is-swiping");
-            clearTimeout(trackEl._fpSwipeFxTimer);
-            trackEl._fpSwipeFxTimer = setTimeout(() => trackEl.classList.remove("is-swiping"), 260);
             syncSlideState(idx, false);
           }}
           const activeVid = trackEl.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
@@ -11586,6 +11599,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         trackEl.addEventListener("scroll", () => {{
           if (!$("lightbox").classList.contains("open")) return;
           if (state.isProgrammaticScroll || performance.now() < (state.suppressTrackScrollUntil || 0)) return;
+          // Native vertical scrolling is the primary fullscreen gesture. Start the effect
+          // on the first scroll event (not after scroll settles), then fade it out.
+          trackEl.classList.add("is-swiping");
+          clearTimeout(trackEl._fpSwipeFxTimer);
+          trackEl._fpSwipeFxTimer = setTimeout(() => trackEl.classList.remove("is-swiping"), 190);
           if (!rafId) {{
             rafId = requestAnimationFrame(() => {{
               rafId = 0;
