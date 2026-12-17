@@ -1935,9 +1935,15 @@ class TelegramChannelStorage:
                         rx.pop(key, None)
                     else:
                         rx[key] = emoji
-                    await self._persist_index_unlocked(bot)
-                    return self._hydrate_profile_comment(c, viewer_id=user_id)
-            raise ValidationError("Комментарий не найден.")
+                    result = self._hydrate_profile_comment(c, viewer_id=user_id)
+                    data, seq = self._prepare_persist_snapshot_unlocked()
+                    self._write_local_index_cache(data)
+                    break
+            else:
+                raise ValidationError("Комментарий не найден.")
+
+        self._schedule_background_flush(bot)
+        return result
 
     async def set_notifications_enabled(self, bot: Bot, user_id: int, enabled: bool) -> bool:
         await self.ensure_loaded(bot)
@@ -3485,8 +3491,12 @@ class TelegramChannelStorage:
                 if notif:
                     notify_target = target.user_id
 
-            await self._persist_index_unlocked(bot)
-            return target.reaction_counts(), my_reaction, notify_target, rec.effective_title()
+            result = (target.reaction_counts(), my_reaction, notify_target, rec.effective_title())
+            data, seq = self._prepare_persist_snapshot_unlocked()
+            self._write_local_index_cache(data)
+
+        self._schedule_background_flush(bot)
+        return result
 
     async def copy_publication_to_chat(
         self, bot: Bot, target_chat_id: int, message_ids: tuple[int, ...] | list[int], reply_markup: Any = None
