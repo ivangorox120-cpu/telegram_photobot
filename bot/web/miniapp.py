@@ -11615,11 +11615,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (!h || !state.currentAlbum) return;
               const vis = getCurrentAlbumVisuals();
               if (!vis.length) return;
-              const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
+              const position = trackEl.scrollTop / h;
+              const idx = Math.max(0, Math.min(Math.round(position), vis.length - 1));
+              // Чем дальше соседний слайд от центра экрана, тем сильнее blur и ниже opacity.
+              const slides = trackEl.querySelectorAll(".carousel-slide");
+              slides.forEach((slide, i) => {{
+                const distance = Math.min(1, Math.abs(i - position));
+                slide.style.filter = distance < 0.015 ? "none" : "blur(" + (distance * 5).toFixed(2) + "px)";
+                slide.style.opacity = String(1 - distance * .62);
+              }});
             }});
           }}
           if (settleTimer) clearTimeout(settleTimer);
-          settleTimer = setTimeout(commitSettledSlide, 130);
+          settleTimer = setTimeout(() => {{
+            commitSettledSlide();
+            trackEl.querySelectorAll(".carousel-slide").forEach((slide) => {{
+              slide.style.removeProperty("filter");
+              slide.style.removeProperty("opacity");
+            }});
+            trackEl.classList.remove("is-swiping");
+          }}, 130);
         }}, {{ passive: true }});
         if ("onscrollend" in window) {{
           trackEl.addEventListener("scrollend", () => {{
