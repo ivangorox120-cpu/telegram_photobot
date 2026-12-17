@@ -3399,11 +3399,12 @@ class TelegramChannelStorage:
                         reply_user_id = existing.user_id
                         break
 
+            author_display_name = profile.effective_display_name()
             comment = CommentRecord(
                 id=secrets.token_hex(6),
                 user_id=profile.id,
-                author_name=profile.display_name,
-                author_photo_url=profile.photo_url,
+                author_name=author_display_name,
+                author_photo_url=profile.effective_avatar_url(),
                 text=cleaned,
                 created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 reply_to_id=valid_reply_id,
@@ -3420,10 +3421,10 @@ class TelegramChannelStorage:
                     recipient_id=reply_user_id,
                     actor_id=profile.id,
                     kind="reply",
-                    actor_name=profile.display_name,
+                    actor_name=author_display_name,
                     album_code=rec.code,
                     album_title=rec.effective_title(),
-                    text=f"{profile.display_name} ответил(а) вам в «{rec.effective_title()}»: {snippet}",
+                    text=f"{author_display_name} ответил(а) вам в «{rec.effective_title()}»: {snippet}",
                 )
                 if notif:
                     notify_target = reply_user_id
@@ -3432,10 +3433,10 @@ class TelegramChannelStorage:
                     recipient_id=rec.owner_id,
                     actor_id=profile.id,
                     kind="comment",
-                    actor_name=profile.display_name,
+                    actor_name=author_display_name,
                     album_code=rec.code,
                     album_title=rec.effective_title(),
-                    text=f"{profile.display_name} прокомментировал(а) «{rec.effective_title()}»: {snippet}",
+                    text=f"{author_display_name} прокомментировал(а) «{rec.effective_title()}»: {snippet}",
                 )
                 if notif:
                     notify_target = rec.owner_id
