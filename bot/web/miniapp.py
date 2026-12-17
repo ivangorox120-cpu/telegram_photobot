@@ -2770,6 +2770,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       transform: translate3d(0, 0, 0) scale(1);
       z-index: 2;
     }}
+    #stageTrack .carousel-slide.is-drag-preview {{
+      visibility: visible !important;
+      pointer-events: none;
+    }}
     #stageTrack .carousel-slide.is-leaving {{
       opacity: 0;
       visibility: visible;
@@ -11611,11 +11615,26 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               if (!h || !state.currentAlbum) return;
               const vis = getCurrentAlbumVisuals();
               if (!vis.length) return;
-              const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
+              const position = trackEl.scrollTop / h;
+              const idx = Math.max(0, Math.min(Math.round(position), vis.length - 1));
+              // Чем дальше соседний слайд от центра экрана, тем сильнее blur и ниже opacity.
+              const slides = trackEl.querySelectorAll(".carousel-slide");
+              slides.forEach((slide, i) => {{
+                const distance = Math.min(1, Math.abs(i - position));
+                slide.style.filter = distance < 0.015 ? "none" : "blur(" + (distance * 5).toFixed(2) + "px)";
+                slide.style.opacity = String(1 - distance * .62);
+              }});
             }});
           }}
           if (settleTimer) clearTimeout(settleTimer);
-          settleTimer = setTimeout(commitSettledSlide, 130);
+          settleTimer = setTimeout(() => {{
+            commitSettledSlide();
+            trackEl.querySelectorAll(".carousel-slide").forEach((slide) => {{
+              slide.style.removeProperty("filter");
+              slide.style.removeProperty("opacity");
+            }});
+            trackEl.classList.remove("is-swiping");
+          }}, 130);
         }}, {{ passive: true }});
         if ("onscrollend" in window) {{
           trackEl.addEventListener("scrollend", () => {{
@@ -11705,8 +11724,20 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       // Для переключения слайдов внутри альбома поддерживается только явный горизонтальный свайп (|dx| > 56 и |dx| > |dy| * 1.6).
       (function bindHorizontalStageSwipe(containerEl) {{
         if (!containerEl) return;
-        let tracking = false, startX = 0, startY = 0, startT = 0;
+        let tracking = false, startX = 0, startY = 0, startT = 0, dragIdx = -1;
         const isInteractive = (target) => Boolean(target && typeof target.closest === "function" && target.closest(".fp-video-bar, .fp-scrub, .yt-sheet-card, button, input, select, textarea, a"));
+        const clearDrag = () => {{
+          containerEl.querySelectorAll(".carousel-slide").forEach((slide) => {{
+            slide.classList.remove("is-drag-preview");
+            slide.style.removeProperty("transform");
+            slide.style.removeProperty("opacity");
+            slide.style.removeProperty("filter");
+            slide.style.removeProperty("visibility");
+            slide.style.removeProperty("z-index");
+            slide.style.removeProperty("transition");
+          }});
+          dragIdx = -1;
+        }};
         containerEl.addEventListener("touchstart", (e) => {{
           if (state.isPhotoZoomed || $("lightbox").classList.contains("open") || !e.touches || e.touches.length !== 1 || isInteractive(e.target)) {{
             tracking = false; return;
@@ -11716,20 +11747,55 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           startT = performance.now();
+          dragIdx = resolveActiveSlideIndex();
         }}, {{ passive: true }});
+        containerEl.addEventListener("touchmove", (e) => {{
+          if (!tracking || !e.touches || e.touches.length !== 1) return;
+          const dx = e.touches[0].clientX - startX;
+          const dy = e.touches[0].clientY - startY;
+          if (Math.abs(dx) < 5 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
+          if (e.cancelable) e.preventDefault();
+          const slides = Array.from(containerEl.querySelectorAll(".carousel-slide"));
+          const current = slides[dragIdx];
+          if (!current) return;
+          const width = Math.max(1, containerEl.clientWidth);
+          const visuals = getCurrentAlbumVisuals();
+          const dir = dx < 0 ? 1 : -1;
+          const nextIdx = dragIdx + dir;
+          const progress = Math.min(1, Math.abs(dx) / width);
+          current.style.transition = "none";
+          current.style.transform = "translate3d(" + dx.toFixed(1) + "px,0,0)";
+          current.style.opacity = String(1 - progress * .48);
+          current.style.filter = "blur(" + (progress * 5).toFixed(2) + "px)";
+          const neighbor = slides[nextIdx];
+          if (neighbor && visuals[nextIdx]) {{
+            neighbor.classList.add("is-drag-preview");
+            neighbor.style.visibility = "visible";
+            neighbor.style.zIndex = "3";
+            neighbor.style.transition = "none";
+            neighbor.style.transform = "translate3d(" + (dx + dir * width).toFixed(1) + "px,0,0)";
+            neighbor.style.opacity = String(.35 + progress * .65);
+            neighbor.style.filter = "blur(" + ((1 - progress) * 5).toFixed(2) + "px)";
+          }}
+        }}, {{ passive: false }});
         containerEl.addEventListener("touchend", (e) => {{
           if (!tracking) return;
           tracking = false;
           const t = (e.changedTouches && e.changedTouches[0]) || null;
-          if (!t) return;
+          if (!t) {{ clearDrag(); return; }}
           const dx = t.clientX - startX;
           const dy = t.clientY - startY;
           const dt = Math.max(1, performance.now() - startT);
-          if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8 || Math.abs(dy) > 42 || dt > 1000) return;
-          if (dx < 0) nextPhoto({{ axis: "x" }});
-          else prevPhoto({{ axis: "x" }});
+          const valid = Math.abs(dx) >= 60 && Math.abs(dx) >= Math.abs(dy) * 1.8 && Math.abs(dy) <= 42 && dt <= 1000;
+          const nextIdx = dragIdx + (dx < 0 ? 1 : -1);
+          const canMove = valid && nextIdx >= 0 && nextIdx < getCurrentAlbumVisuals().length;
+          clearDrag();
+          if (canMove) {{
+            if (dx < 0) nextPhoto({{ axis: "x" }});
+            else prevPhoto({{ axis: "x" }});
+          }}
         }}, {{ passive: true }});
-        containerEl.addEventListener("touchcancel", () => {{ tracking = false; }}, {{ passive: true }});
+        containerEl.addEventListener("touchcancel", () => {{ tracking = false; clearDrag(); }}, {{ passive: true }});
       }})($("stageTrack"));
 
       function isLandscapeViewport() {{
@@ -15667,21 +15733,14 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       async function boot() {{
         PlatformBridge.initApp();
         PlatformBridge.syncThemeColors(document.documentElement.getAttribute("data-theme") || "dark");
-        const urlParams = new URLSearchParams(window.location.search);
         const rawStart = extractStartParam();
-        const urlPhoto = urlParams.get("photo");
         if (rawStart) {{
-          let targetCode = rawStart;
-          let targetPhoto = urlPhoto !== null ? parseInt(urlPhoto, 10) : 0;
-          const pMatch = /^(.+)_p(\d+)$/.exec(rawStart);
-          if (pMatch) {{
-            targetCode = pMatch[1];
-            targetPhoto = parseInt(pMatch[2], 10);
-          }}
-          // Сразу открываем нужный пост без показа главной страницы; авторизация и фоновая лента грузятся параллельно
+          // Ссылка открывает публикацию всегда с первого фото/видео. Позиция просмотра
+          // никогда не переносится из чужого URL или предыдущего состояния клиента.
+          const targetCode = rawStart.replace(/_p\d+$/, "");
           state.lastViewSource = "direct";
           await authenticateTelegram(false);
-          await openAlbum(targetCode, Math.max(0, Number.isFinite(targetPhoto) ? targetPhoto : 0));
+          await openAlbum(targetCode, 0);
           refreshLists().catch(() => {{}});
           return;
         }}
