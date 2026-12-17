@@ -94,7 +94,12 @@ async def cmd_start_deep_link(
 ) -> None:
     await state.clear()
     payload = (command.args or "").strip()
-    start_code = "" if payload in {"", "login"} else payload
+    # A guest may open a shared post first and authenticate afterwards.
+    # Preserve that post in the signed Mini App URL: /start login_<album_code>.
+    if payload.startswith("login_"):
+        start_code = payload.removeprefix("login_").strip()
+    else:
+        start_code = "" if payload in {"", "login"} else payload
     await _send_open_miniapp_only(message, settings, start_code=start_code)
 
 
