@@ -2220,6 +2220,9 @@ class handler(BaseHTTPRequestHandler):
                             self.end_headers()
                             self.wfile.write(chunk)
                             return
+                        except (BrokenPipeError, ConnectionResetError):
+                            logger.debug("Клиент закрыл Range-запрос медиа %s/%s", parts[0], parts[1])
+                            return
                         except Exception:
                             pass
 
@@ -2242,6 +2245,9 @@ class handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     self.wfile.write(data)
                     return
+            except (BrokenPipeError, ConnectionResetError):
+                logger.debug("Клиент закрыл поток медиа %s/%s", parts[0], parts[1])
+                return
             except Exception as exc:
                 self._handle_api_error(exc)
                 return
