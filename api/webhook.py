@@ -2245,6 +2245,8 @@ class handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     self.wfile.write(data)
                     return
+            # Telegram WebView отменяет устаревшие Range-запросы при перелистывании;
+            # закрытие соединения клиентом не должно превращаться в серверную ошибку.
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 logger.debug("Клиент закрыл поток медиа %s/%s", parts[0], parts[1])
                 return
