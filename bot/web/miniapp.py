@@ -6445,6 +6445,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       }};
 
 
+
+      const $ = (id) => document.getElementById(id);
+
       // Snow: one RAF loop shared by two synchronized canvas layers.
       const SNOW_DEFAULT_MODE="bg-only";
       const snow={{enabled:true,mode:SNOW_DEFAULT_MODE,raf:0,last:0,w:0,h:0,dpr:1,back:[],front:[],bc:null,fc:null,bs:null,fs:null}};
@@ -6467,7 +6470,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       window.addEventListener("resize",()=>{{snowResize();if(snow.enabled&&!document.hidden)snowApply();}},{{passive:true}});
       document.addEventListener("visibilitychange",()=>{{if(document.hidden)snowStop();else if(snow.enabled)snowApply();}});
       if(snow.enabled)snowApply();
-      const $ = (id) => document.getElementById(id);
 
       // Тема (тёмная / светлая)
       function applyTheme(theme) {{
