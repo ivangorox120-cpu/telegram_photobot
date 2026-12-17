@@ -1146,6 +1146,7 @@ class _AsyncRuntime:
             await storage.ensure_loaded(bot)
             fids: list[str] = []
             image_targets: list[tuple[str, str]] = []
+            chunk_targets: list[str] = []
             for code in clean_codes:
                 rec = await storage.get_publication_by_code(bot, code)
                 if not rec or not rec.items:
@@ -1154,13 +1155,16 @@ class _AsyncRuntime:
                     fids.append(rec.cover_item.file_id)
                     if rec.cover_item.media_type == "photo":
                         image_targets.append((rec.cover_item.file_id, rec.cover_item.mime_type or "image/jpeg"))
-                c_idx = rec.cover_index if 0 <= rec.cover_index < len(rec.items) else 0
-                first_item = rec.items[c_idx]
+                # Альбом открывается с первого визуального элемента, а не обязательно с cover_index.
+                first_item = next((it for it in rec.items if it.media_type != "audio"), rec.items[0])
                 if first_item.thumb_file_id:
                     fids.append(first_item.thumb_file_id)
                     image_targets.append((first_item.thumb_file_id, first_item.thumb_mime_type or "image/jpeg"))
                 if first_item.chunk_file_ids:
-                    fids.append(first_item.chunk_file_ids[0])
+                    first_chunk_id = first_item.chunk_file_ids[0]
+                    fids.append(first_chunk_id)
+                    if len(chunk_targets) < 2:
+                        chunk_targets.append(first_chunk_id)
                 elif first_item.file_id:
                     fids.append(first_item.file_id)
                     if first_item.media_type == "photo" and not first_item.thumb_file_id:
@@ -1213,6 +1217,22 @@ class _AsyncRuntime:
                         resolved_mime = self._sniff_media_mime(raw, mime)
                         self._store_media_bytes_cache(fid, raw, resolved_mime)
                         await asyncio.to_thread(self._write_media_disk_cache, fid, raw, resolved_mime)
+                        warmed += 1
+                except Exception:
+                    pass
+            # Для чанкованных видео Telegram отдаёт отдельный файл-чанк (обычно до 16 МБ).
+            # Range-запрос браузера иначе вынуждает скачивать этот чанк в момент открытия поста.
+            for fid in chunk_targets:
+                if fid in self._chunk_bytes_cache:
+                    self._chunk_bytes_cache.move_to_end(fid)
+                    continue
+                try:
+                    raw_chunk = await self._download_telegram_file_bytes(bot, fid, attempts=1)
+                    if raw_chunk:
+                        self._chunk_bytes_cache[fid] = raw_chunk
+                        self._chunk_bytes_cache.move_to_end(fid)
+                        while len(self._chunk_bytes_cache) > 4:
+                            self._chunk_bytes_cache.popitem(last=False)
                         warmed += 1
                 except Exception:
                     pass
