@@ -3960,3 +3960,38 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('localStorage.removeItem("photobot_auth_token")', html)
         self.assertIn('const loginPayload = albumCode ? `login_${albumCode}` : "login";', html)
         self.assertIn('https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(loginPayload)}', html)
+
+
+class TestV64TrendingWindowBoundaries(unittest.TestCase):
+    def test_trending_counts_only_views_inside_requested_window(self) -> None:
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from bot.services.recommender import score_trending
+
+        now = 1_800_000_000.0
+        created_at = datetime.fromtimestamp(now - 3600, timezone.utc).isoformat()
+
+        def record(events):
+            item = SimpleNamespace(
+                created_at=created_at,
+                view_events=list(events),
+                views=200,
+                saves=set(),
+                comments=[],
+                shares=0,
+                downloads=0,
+                clicks=0,
+                reaction_counts=lambda: {"👍": 4, "👎": 0},
+            )
+            item.owner_id = 1
+            item.code = "test"
+            return item
+
+        baseline = score_trending(record([]), window="1h", now=now)
+        old_event_score = score_trending(record([now - 2 * 86400]), window="1h", now=now)
+        future_event_score = score_trending(record([now + 60]), window="1h", now=now)
+        recent_event_score = score_trending(record([now - 120]), window="1h", now=now)
+
+        self.assertAlmostEqual(old_event_score, baseline)
+        self.assertAlmostEqual(future_event_score, baseline)
+        self.assertGreater(recent_event_score, baseline)
