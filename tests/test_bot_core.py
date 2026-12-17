@@ -3947,3 +3947,16 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
             "state.feedScrollY = getPageScrollY();",
         ]:
             self.assertIn(marker, html)
+
+    def test_guest_login_recovers_expired_token_and_returns_to_shared_post(self) -> None:
+        from bot.handlers.start import _start_payload_to_code
+        from bot.web.miniapp import render_miniapp_html
+
+        self.assertEqual(_start_payload_to_code("login"), "")
+        self.assertEqual(_start_payload_to_code("login_a_hu_2_33fe1871"), "a_hu_2_33fe1871")
+        self.assertEqual(_start_payload_to_code("a_hu_2_33fe1871"), "a_hu_2_33fe1871")
+
+        html = render_miniapp_html(bot_username="FrankPhoto_bot")
+        self.assertIn('localStorage.removeItem("photobot_auth_token")', html)
+        self.assertIn('const loginPayload = albumCode ? `login_${albumCode}` : "login";', html)
+        self.assertIn('https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(loginPayload)}', html)
