@@ -22,6 +22,14 @@ from bot.web.auth import TelegramWebAppUser, create_signed_user_token
 router = Router(name="start")
 
 
+def _start_payload_to_code(payload: str) -> str:
+    """Extract a post code from /start payload, including post-login return links."""
+    clean = (payload or "").strip()
+    if clean.startswith("login_"):
+        return clean.removeprefix("login_").strip()
+    return "" if clean in {"", "login"} else clean
+
+
 def _signed_miniapp_url(message: Message, settings: Settings, start_code: str = "") -> str:
     """Формирует URL Mini App с криптографически подписанным токеном текущего пользователя."""
     if not settings.public_base_url.startswith("https://"):
@@ -94,12 +102,7 @@ async def cmd_start_deep_link(
 ) -> None:
     await state.clear()
     payload = (command.args or "").strip()
-    # A guest may open a shared post first and authenticate afterwards.
-    # Preserve that post in the signed Mini App URL: /start login_<album_code>.
-    if payload.startswith("login_"):
-        start_code = payload.removeprefix("login_").strip()
-    else:
-        start_code = "" if payload in {"", "login"} else payload
+    start_code = _start_payload_to_code(payload)
     await _send_open_miniapp_only(message, settings, start_code=start_code)
 
 
