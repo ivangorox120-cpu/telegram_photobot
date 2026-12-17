@@ -5181,7 +5181,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .snow-canvas {{ position:fixed; inset:0; width:100%; height:100%; pointer-events:none; display:none; }}
     #snowBackgroundCanvas {{ z-index:0; }} #snowOverlayCanvas {{ z-index:2; }}
     .snow-canvas.is-active {{ display:block; }}
-    .header, .container, .tabbar {{ position:relative; z-index:1; }}
+    .header, .tabbar {{ z-index:3; }} .container {{ position:relative; z-index:1; }}
     .snow-settings-card {{ margin-top:12px; padding:14px; border:1px solid var(--border); border-radius:14px; background:var(--surface); }}
     .snow-settings-title {{ font-size:14px; font-weight:600; margin-bottom:12px; }}
     .snow-settings-row {{ display:flex; align-items:center; justify-content:space-between; gap:12px; }}
