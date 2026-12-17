@@ -11146,24 +11146,45 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           pill.setAttribute("aria-label", r.label);
           pill.innerHTML = `${{iconSvg(r.icon, "ic ic-sm")}}<span>${{counts[r.key] || 0}}</span>`;
           pill.addEventListener("click", async () => {{
+            if (pill.dataset.pending === "1") return;
+            pill.dataset.pending = "1";
+            pill.disabled = true;
+            const prevCounts = {{ ...(state.currentAlbum.reaction_counts || {{}}) }};
+            const prevReaction = state.currentAlbum.my_reaction || "";
+            const nextReaction = prevReaction === r.key ? "" : r.key;
+            const nextCounts = {{ "👍": Number(prevCounts["👍"] || 0), "👎": Number(prevCounts["👎"] || 0) }};
+            if (prevReaction) nextCounts[prevReaction] = Math.max(0, nextCounts[prevReaction] - 1);
+            if (nextReaction) nextCounts[nextReaction] += 1;
+            const paintReaction = (counts, mine) => {{
+              state.currentAlbum.reaction_counts = counts;
+              state.currentAlbum.my_reaction = mine;
+              rBar.querySelectorAll(".react-pill").forEach((el, idx) => {{
+                const item = REACTION_MAP[idx];
+                el.classList.toggle("active", mine === item.key);
+                const value = el.querySelector("span");
+                if (value) value.textContent = String(counts[item.key] || 0);
+              }});
+              const likes = Math.max(0, Number(counts["👍"]) || 0);
+              const mineEntry = state.mine.find((x) => x.code === album.code);
+              if (mineEntry) mineEntry.likes_count = likes;
+              const feedEntry = state.feed.find((x) => x.code === album.code);
+              if (feedEntry) feedEntry.likes_count = likes;
+              updateProfileLikesStats();
+            }};
+            paintReaction(nextCounts, nextReaction);
             try {{
               const updated = await apiFetch(`/api/albums/${{encodeURIComponent(album.code)}}/react`, {{
                 method: "POST",
                 headers: {{ "Content-Type": "application/json" }},
                 body: JSON.stringify({{ emoji: r.key }}),
               }});
-              state.currentAlbum.reaction_counts = updated.reaction_counts;
-              state.currentAlbum.my_reaction = updated.my_reaction;
-              const newLikes = Math.max(0, Number((updated.reaction_counts || {{}})["👍"]) || 0);
-              const mineEntry = state.mine.find((x) => x.code === album.code);
-              if (mineEntry) mineEntry.likes_count = newLikes;
-              const feedEntry = state.feed.find((x) => x.code === album.code);
-              if (feedEntry) feedEntry.likes_count = newLikes;
-              updateProfileLikesStats();
-              renderAlbumPage();
-              refreshMyCollections();
+              paintReaction(updated.reaction_counts || nextCounts, updated.my_reaction || "");
             }} catch (err) {{
+              paintReaction(prevCounts, prevReaction);
               showToast(err.message);
+            }} finally {{
+              pill.dataset.pending = "0";
+              pill.disabled = false;
             }}
           }});
           rBar.appendChild(pill);
