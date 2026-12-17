@@ -7709,7 +7709,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("profileId").textContent = "";
           $("tgLoginBtn").style.display = "inline-flex";
           if (showSuccessToast && BOT_USERNAME) {{
-            const loginLink = `https://t.me/${{BOT_USERNAME}}?start=login`;
+            const albumCode = String((state.currentAlbum && state.currentAlbum.code) || "").trim();
+            const loginPayload = albumCode ? `login_${{albumCode}}` : "login";
+            const loginLink = `https://t.me/${{BOT_USERNAME}}?start=${{encodeURIComponent(loginPayload)}}`;
             if (tgApp && typeof tgApp.openTelegramLink === "function") {{
               tgApp.openTelegramLink(loginLink);
             }} else {{
@@ -7751,9 +7753,23 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           return true;
         }} catch (err) {{
           state.user = null;
+          // Не оставляем просроченный/отозванный токен: иначе кнопка входа
+          // будет бесконечно повторять тот же неуспешный запрос.
+          state.authToken = "";
+          try {{ localStorage.removeItem("photobot_auth_token"); }} catch (_) {{}}
           $("userName").textContent = "Гость";
           $("tgLoginBtn").style.display = "inline-flex";
-          showToast(err.message);
+          showToast(err.message || "Не удалось подтвердить вход. Повторите авторизацию через бота.");
+          if (showSuccessToast && BOT_USERNAME) {{
+            const albumCode = String((state.currentAlbum && state.currentAlbum.code) || "").trim();
+            const loginPayload = albumCode ? `login_${{albumCode}}` : "login";
+            const loginLink = `https://t.me/${{BOT_USERNAME}}?start=${{encodeURIComponent(loginPayload)}}`;
+            if (tgApp && typeof tgApp.openTelegramLink === "function") {{
+              tgApp.openTelegramLink(loginLink);
+            }} else {{
+              window.location.href = loginLink;
+            }}
+          }}
           return false;
         }}
       }}
