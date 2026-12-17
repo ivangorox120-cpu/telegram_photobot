@@ -4027,6 +4027,22 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       backface-visibility: hidden;
     }}
 
+    /* Ненавязчивые подсказки направления и короткое размытие при перелистывании. */
+    .media-swipe-hint {{
+      position: absolute; z-index: 18; display: flex; align-items: center; justify-content: center;
+      gap: 9px; padding: 7px 11px; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 999px; background: rgba(12,13,17,.34); color: rgba(255,255,255,.58);
+      font-size: 11px; font-weight: 500; opacity: 0; pointer-events: none;
+      transition: opacity 260ms ease; backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+    }}
+    .media-swipe-hint.is-visible {{ opacity: 1; }}
+    .stage-swipe-hint {{ left: 50%; bottom: 13px; transform: translateX(-50%); }}
+    .lightbox-swipe-hint {{ left: 50%; top: 50%; transform: translate(-50%,-50%); }}
+    .swipe-hint-arrows {{ display: inline-flex; align-items: center; gap: 7px; font-size: 23px; line-height: .8; font-weight: 400; color: rgba(255,255,255,.62); }}
+    .swipe-hint-arrows i {{ font-style: normal; opacity: .7; }}
+    .swipe-hint-arrows.vertical {{ flex-direction: column; gap: 2px; font-size: 18px; }}
+    #stageTrack.is-swiping .carousel-slide, #lightboxTrack.is-swiping .carousel-slide {{ filter: blur(2px); opacity: .76; }}
+    #stageTrack .carousel-slide, #lightboxTrack .carousel-slide {{ transition: filter 180ms ease, opacity 180ms ease; }}
     /* Кастомная цветовая палитра профиля */
     .prof-shell {{
       background: var(--prof-bg, var(--surface));
@@ -5332,7 +5348,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       <div id="albumContentWrap">
       <div id="albumStage" class="album-stage">
         <button id="stageFsToggleBtn" class="fs-toggle-btn" type="button" aria-label="Во весь экран">{ic_fullscreen}</button>
-        <span id="stageCounter" class="stage-counter" style="z-index:10;">1 / 1</span>
+        <div id="stageSwipeHint" class="media-swipe-hint stage-swipe-hint" aria-hidden="true"><span class="swipe-hint-arrows">‹ <i>›</i></span><span>Листайте медиа</span></div>
         <button id="stagePrev" class="stage-nav stage-prev" style="z-index:10;display:none;" aria-label="Назад">{ic_arrow_left}</button>
         <div id="stageTrack" class="carousel-track"></div>
         <button id="stageNext" class="stage-nav stage-next" style="z-index:10;display:none;" aria-label="Вперёд">{ic_arrow_right}</button>
@@ -5613,7 +5629,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
 
   <!-- Полноэкранный просмотр в стиле TikTok (плавный свайп) -->
   <div id="lightbox" class="lightbox">
-    <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
+    <div id="lightboxSwipeHint" class="media-swipe-hint lightbox-swipe-hint" aria-hidden="true"><span class="swipe-hint-arrows vertical">⌃<i>⌄</i></span><span>Листайте медиа</span></div>
     <button id="lightboxClose" class="fs-toggle-btn" type="button" aria-label="Выйти из полноэкранного режима">{ic_fullscreen}</button>
     <button id="lightboxPrev" class="stage-nav stage-prev" style="display:none !important;" aria-label="Назад">{ic_arrow_left}</button>
     <div id="lightboxTrack" class="carousel-track"></div>
@@ -10579,6 +10595,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         // Если телефон уже повёрнут горизонтально на видео — автоматически включаем полноэкранный режим.
         state.autoLandscapeFs = false;
         state.manualLightbox = false;
+        state._stageSwipeHintSeen = false;
+        state._lightboxSwipeHintSeen = false;
+        const stageHint = $("stageSwipeHint");
+        if (stageHint) stageHint.classList.toggle("is-visible", (data.photos || []).filter((m) => m.media_type !== "audio").length > 1);
         requestAnimationFrame(() => {{
           if (openSeq !== _albumOpenSeq || state.currentView !== "album") return;
           syncStageSlidesInstant(state.currentPhotoIdx);
@@ -10799,9 +10819,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           state.currentPhotoIdx = Math.max(0, Math.min(idx, visuals.length - 1));
           const cur = visuals[state.currentPhotoIdx];
           state.currentMediaId = cur ? getMediaStableId(cur, state.currentPhotoIdx) : "";
-          const counterText = `${{state.currentPhotoIdx + 1}} / ${{visuals.length}}`;
-          $("stageCounter").textContent = counterText;
-          $("lightboxCounter").textContent = counterText;
           $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
           dotsBar.querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === state.currentPhotoIdx));
           $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === state.currentPhotoIdx));
@@ -11443,6 +11460,13 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (idx < 0 || idx >= visLen) return;
         const prevIdx = state.currentPhotoIdx;
         state.currentPhotoIdx = idx;
+        if (prevIdx !== idx) {{
+          const inLbForHint = $("lightbox").classList.contains("open");
+          const hint = $(inLbForHint ? "lightboxSwipeHint" : "stageSwipeHint");
+          if (inLbForHint) state._lightboxSwipeHintSeen = true;
+          else state._stageSwipeHintSeen = true;
+          if (hint) hint.classList.remove("is-visible");
+        }}
         const cur = vis[idx];
         state.currentMediaId = cur ? getMediaStableId(cur, idx) : "";
         if (state.currentAlbum) {{
@@ -11452,9 +11476,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         }}
         const canDownload = state.currentAlbum && state.currentAlbum.allow_download !== false;
         if (cur) $("openOriginalBtn").href = canDownload ? (cur.original_url || cur.url) : "#";
-        const counterText = `${{idx + 1}} / ${{visLen}}`;
-        $("stageCounter").textContent = counterText;
-        $("lightboxCounter").textContent = counterText;
         $("stageDots").querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("active", i === idx));
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
 
@@ -11490,6 +11511,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const inLb = $("lightbox").classList.contains("open");
         const axis = (opts && opts.axis) || "x";
         const autoPlay = (opts && typeof opts.autoPlay === "boolean") ? opts.autoPlay : inLb;
+        const swipeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
+        if (swipeTrack && !instant) {{
+          swipeTrack.classList.add("is-swiping");
+          clearTimeout(swipeTrack._fpSwipeFxTimer);
+          swipeTrack._fpSwipeFxTimer = setTimeout(() => swipeTrack.classList.remove("is-swiping"), 260);
+        }}
         if (inLb) {{
           suppressTrackScroll(instant ? 400 : 520);
           syncSlideState(idx, autoPlay);
@@ -11546,6 +11573,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           if (!vis.length) return;
           const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
           if (idx !== state.currentPhotoIdx) {{
+            trackEl.classList.add("is-swiping");
+            clearTimeout(trackEl._fpSwipeFxTimer);
+            trackEl._fpSwipeFxTimer = setTimeout(() => trackEl.classList.remove("is-swiping"), 260);
             syncSlideState(idx, false);
           }}
           const activeVid = trackEl.querySelector(`video[data-slide-idx="${{state.currentPhotoIdx}}"]`);
@@ -11564,7 +11594,6 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               const vis = getCurrentAlbumVisuals();
               if (!vis.length) return;
               const idx = Math.max(0, Math.min(Math.round(trackEl.scrollTop / h), vis.length - 1));
-              $("lightboxCounter").textContent = `${{idx + 1}} / ${{vis.length}}`;
             }});
           }}
           if (settleTimer) clearTimeout(settleTimer);
@@ -11724,6 +11753,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           $("lightboxPrev").style.display = "none";
           $("lightboxNext").style.display = "none";
         }}
+        const lbHint = $("lightboxSwipeHint");
+        if (lbHint) lbHint.classList.toggle("is-visible", visuals.length > 1 && !state._lightboxSwipeHintSeen);
         if (autoLandscape || (isLandscapeViewport() && isCurrentSlideVideo())) {{
           document.body.classList.add("landscape-video-fs");
         }}
