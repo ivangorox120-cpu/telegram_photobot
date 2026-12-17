@@ -668,12 +668,9 @@ class PublicationRecord:
                 counts[emoji] += 1
         return counts
 
-    def popularity_score(self) -> int:
-        """Рейтинг для сортировки главного меню: больше лайков, сохранений и комментариев -> выше."""
-        counts = self.reaction_counts()
-        likes = counts.get("👍", 0)
-        dislikes = counts.get("👎", 0)
-        return likes * 3 + len(self.saves) * 2 + len(self.comments) * 2 - dislikes * 2
+    def popularity_score(self) -> float:
+        """Сбалансированная популярность за 7 дней: свежая вовлечённость важнее старых накопленных реакций."""
+        return round(score_trending(self, window="7d"), 4)
 
     def to_dict(self) -> dict[str, Any]:
         return {
