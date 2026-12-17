@@ -1270,10 +1270,8 @@ class TelegramChannelStorage:
                     raise ValidationError("Имя профиля не может быть пустым.")
                 prof.custom_display_name = dn
                 eff_dn = prof.effective_display_name()
-                for _r in self._users.get(str(user_id), []):
-                    _r.author_name = eff_dn
                 for pub in self._users.get(str(user_id), []):
-                    pub.author_name = dn
+                    pub.author_name = eff_dn
 
             if "custom_username" in updates:
                 raw_in = str(updates.get("custom_username") or "")
@@ -1424,8 +1422,14 @@ class TelegramChannelStorage:
                 if not ptid or any(str(t.get("id", "")) == ptid for t in prof.profile_tracks):
                     prof.primary_track_id = ptid
 
-            await self._persist_index_unlocked(bot)
-            return prof
+            # Сохраняем изменения локально под блокировкой, а сетевую запись
+            # индекса в Telegram выполняем отдельно: медленный Telegram не должен
+            # блокировать остальные операции и приводить к потере сохранения профиля.
+            snap_data, snap_seq = self._prepare_persist_snapshot_unlocked()
+            self._write_local_index_cache(snap_data)
+
+        await self._flush_index_safe(bot, snap_data, snap_seq, timeout=12.0)
+        return prof
 
     async def upload_profile_media(
         self, bot: Bot, user_id: int, slot: str, filename: str, data: bytes | Path, mime_type: str
