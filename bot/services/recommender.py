@@ -351,7 +351,11 @@ def score_trending(rec: Any, *, window: str = "24h", now: float | None = None) -
 
     # Просмотры в выбранном окне (скорость набора)
     events = getattr(rec, "view_events", ()) or ()
-    recent_views = sum(1 for ev_ts in events if (ts - float(ev_ts)) <= window_sec)
+    recent_views = sum(
+        1
+        for ev_ts in events
+        if (ts - window_sec) <= float(ev_ts) <= ts
+    )
     velocity = recent_views / max(1.0, window_sec / 3600.0)
 
     quality = _engagement_quality(rec)
