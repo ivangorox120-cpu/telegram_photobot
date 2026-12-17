@@ -3200,8 +3200,15 @@ class TelegramChannelStorage:
                 ip.record_signal('like', tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
             elif my_reaction == '👎':
                 ip.record_signal('dislike', tags=rec.hashtags, game=rec.game, author_id=rec.owner_id, album_code=rec.code)
-            await self._persist_index_unlocked(bot)
-            return rec.reaction_counts(), my_reaction, notify_owner, rec.effective_title()
+            result = (rec.reaction_counts(), my_reaction, notify_owner, rec.effective_title())
+            # Реакции должны отвечать без ожидания сетевого редактирования Telegram-индекса.
+            # Снимок сразу попадает в локальный durable cache, а синхронизация с Telegram
+            # выполняется coalesced-фоновым flush после освобождения общей блокировки.
+            data, seq = self._prepare_persist_snapshot_unlocked()
+            self._write_local_index_cache(data)
+
+        self._schedule_background_flush(bot)
+        return result
 
     async def record_view(
         self, bot: Bot, code: str, viewer_key: str, *, source: str = "feed", viewer_id: int | None = None
