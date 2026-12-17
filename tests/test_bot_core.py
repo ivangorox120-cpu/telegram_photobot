@@ -3997,6 +3997,13 @@ class TestV64TrendingWindowBoundaries(unittest.TestCase):
         self.assertGreater(recent_event_score, baseline)
 
         from bot.services.storage import PublicationRecord
-        stale_popularity = PublicationRecord.popularity_score(record([now - 8 * 86400]))
-        active_popularity = PublicationRecord.popularity_score(record([now - 120]))
+        import time
+        rank_now = time.time()
+        rank_created = datetime.fromtimestamp(rank_now - 3600, timezone.utc).isoformat()
+        stale_record = record([rank_now - 8 * 86400])
+        active_record = record([rank_now - 120])
+        stale_record.created_at = rank_created
+        active_record.created_at = rank_created
+        stale_popularity = PublicationRecord.popularity_score(stale_record)
+        active_popularity = PublicationRecord.popularity_score(active_record)
         self.assertGreater(active_popularity, stale_popularity)
