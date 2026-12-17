@@ -10985,24 +10985,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
                   if (oldErr) oldErr.remove();
                 }});
                 lim.alt = `Фото ${{idx + 1}}`;
-                FrankPhotoPrefetch.attachImage(lim, item.original_url || item.url, idx === state.currentPhotoIdx ? 0 : 1, {{
-                  maxRetries: 2,
-                  onPermanentError: (_el, retryFn) => {{
-                    if (lbSlide.querySelector(".fp-img-retry-box")) return;
-                    const box = document.createElement("div");
-                    box.className = "fp-img-retry-box";
-                    box.innerHTML = `<span>Не удалось загрузить оригинал #${{idx + 1}}</span><button type="button" class="mini-btn">Повторить</button>`;
-                    const btnR = box.querySelector("button");
-                    if (btnR) {{
-                      btnR.addEventListener("click", (ev) => {{
-                        ev.stopPropagation();
-                        box.remove();
-                        retryFn();
-                      }});
-                    }}
-                    lbSlide.appendChild(box);
-                  }},
-                }});
+                // Оригинал для полноэкранного режима не загружаем заранее:
+                // скрытый lightbox иначе скачивает каждую фотографию второй раз.
+                lim.dataset.fpDeferredUrl = item.original_url || item.url;
                 lim.draggable = canDownload;
                 if (!canDownload) lim.classList.add("protected-img");
                 lbSlide.appendChild(lim);
@@ -11577,6 +11562,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         $("albumThumbs").querySelectorAll(".thumb-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
 
         const inLb = $("lightbox").classList.contains("open");
+        if (inLb) loadLightboxImage(idx);
         const activeTrack = inLb ? $("lightboxTrack") : $("stageTrack");
         virtualizeAlbumVideos(idx);
         // Предзагрузка соседних фото и сброс зума при переходе
@@ -11903,6 +11889,34 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         return Boolean(cur && cur.media_type === "video");
       }}
 
+      function loadLightboxImage(idx) {{
+        const track = $("lightboxTrack");
+        const slide = track && track.querySelector(`.carousel-slide[data-slide-idx="${{idx}}"]`);
+        const img = slide && slide.querySelector("img[data-fp-deferred-url]");
+        if (!img || img.dataset.fpDeferredLoaded === "1") return;
+        const url = img.dataset.fpDeferredUrl || "";
+        if (!url) return;
+        img.dataset.fpDeferredLoaded = "1";
+        FrankPhotoPrefetch.attachImage(img, url, 0, {{
+          maxRetries: 2,
+          onPermanentError: (_el, retryFn) => {{
+            if (slide.querySelector(".fp-img-retry-box")) return;
+            const box = document.createElement("div");
+            box.className = "fp-img-retry-box";
+            box.innerHTML = `<span>Не удалось загрузить оригинал #${{idx + 1}}</span><button type="button" class="mini-btn">Повторить</button>`;
+            const btnR = box.querySelector("button");
+            if (btnR) {{
+              btnR.addEventListener("click", (ev) => {{
+                ev.stopPropagation();
+                box.remove();
+                retryFn();
+              }});
+            }}
+            slide.appendChild(box);
+          }},
+        }});
+      }}
+
       function openLightbox(opts = {{}}) {{
         const visuals = getCurrentAlbumVisuals();
         if (!visuals.length) return;
@@ -11929,6 +11943,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           document.body.classList.add("landscape-video-fs");
         }}
         alignLightboxScrollInstant(targetIdx);
+        loadLightboxImage(targetIdx);
         syncTelegramBackButton();
         PlatformBridge.setImmersiveFullscreen(true);
       }}
