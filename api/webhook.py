@@ -2428,6 +2428,14 @@ class handler(BaseHTTPRequestHandler):
             )
             _, _, bot, dp = _RUNTIME.ensure_started()
             storage: TelegramChannelStorage = dp["storage"]
+            # Для всех действий используем сохранённый профиль FrankPhoto,
+            # а не имя Telegram из свежего initData на каждом запросе.
+            _RUNTIME.run(storage.ensure_loaded(bot))
+            stored_profile = storage.get_cached_profile(user.id)
+            if stored_profile is not None:
+                profile = stored_profile
+            else:
+                profile = _RUNTIME.run(storage.upsert_profile(bot, profile))
 
             if path == "/api/signals":
                 body = self._read_json_body()
