@@ -5176,7 +5176,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       gap: 4px;
       flex-shrink: 0;
     }}
-  </style>
+  
+    /* FrankPhoto snow layers */
+
+  <canvas id="snowBackgroundCanvas" class="snow-canvas" aria-hidden="true"></canvas>
+  <canvas id="snowOverlayCanvas" class="snow-canvas" aria-hidden="true"></canvas>    .snow-canvas {{ position:fixed; inset:0; width:100%; height:100%; pointer-events:none; display:none; }}
+    #snowBackgroundCanvas {{ z-index:0; }}
+    #snowOverlayCanvas {{ z-index:2; }}
+    .snow-canvas.is-active {{ display:block; }}
+    .header, .container, .tabbar {{ position:relative; z-index:1; }}
+    .snow-settings-card {{ margin-top:12px; padding:14px; border:1px solid var(--border); border-radius:14px; background:var(--surface); }}
+    .snow-settings-title {{ font-size:14px; font-weight:600; margin-bottom:12px; }}
+    .snow-settings-row {{ display:flex; align-items:center; justify-content:space-between; gap:12px; }}
+    .snow-switch {{ position:relative; width:46px; height:26px; flex:0 0 auto; border:0; border-radius:999px; padding:3px; background:var(--surface-2); cursor:pointer; }}
+    .snow-switch::after {{ content:""; display:block; width:20px; height:20px; border-radius:50%; background:#fff; transition:transform .18s ease; }}
+    .snow-switch[aria-checked="true"] {{ background:#38aee8; }}
+    .snow-switch[aria-checked="true"]::after {{ transform:translateX(20px); }}
+    .snow-mode-group {{ display:grid; gap:8px; margin-top:14px; }}
+    .snow-mode-option {{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; border:1px solid var(--border); border-radius:11px; padding:11px 12px; color:var(--text); background:var(--surface-2); font:inherit; font-size:13px; cursor:pointer; }}
+    .snow-mode-option[aria-pressed="true"] {{ border-color:var(--border-strong); background:rgba(120,180,220,.12); }}
+    .snow-mode-option:disabled {{ opacity:.42; cursor:default; }}
+    .snow-mode-dot {{ width:15px; height:15px; border:1.5px solid var(--muted); border-radius:50%; flex:0 0 auto; }}
+    .snow-mode-option[aria-pressed="true"] .snow-mode-dot {{ border:4px solid #65bde8; }}
+</style>
 </head>
 <body>
   {sprite}
@@ -5526,7 +5548,18 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         <div class="setting-row">
           <span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:500;">
             {ic_settings} Тема оформления
-          </span>
+          </span
+        <div class="snow-settings-card" aria-label="Эффекты фона">
+          <div class="snow-settings-title">Эффекты фона</div>
+          <div class="snow-settings-row">
+            <span style="font-size:13.5px;">Падающий снег</span>
+            <button id="snowEnabledToggle" class="snow-switch" type="button" role="switch" aria-checked="true" aria-label="Падающий снег"></button>
+          </div>
+          <div id="snowModeGroup" class="snow-mode-group">
+            <button id="snowModeBgOnly" class="snow-mode-option" type="button" aria-pressed="true"><span>Только на фоне</span><span class="snow-mode-dot"></span></button>
+            <button id="snowModeOverlay" class="snow-mode-option" type="button" aria-pressed="false"><span>Фон + поверх фото</span><span class="snow-mode-dot"></span></button>
+          </div>
+        </div>>
           <button id="themeToggleBtn" class="btn" type="button">{ic_sun} Светлая</button>
         </div>
         <div class="setting-row">
@@ -6413,6 +6446,81 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         confirmAction: null,
       }};
 
+
+      // Snow: one RAF loop shared by synchronized background/foreground canvases.
+      const SNOW_DEFAULT_MODE = "bg-only";
+      const snow = {{ enabled:true, mode:SNOW_DEFAULT_MODE, raf:0, last:0, w:0, h:0, dpr:1, back:[], front:[], backCtx:null, frontCtx:null, backSprite:null, frontSprite:null }};
+      const snowBg=$("snowBackgroundCanvas"), snowFg=$("snowOverlayCanvas");
+      function snowRead() {{
+        try {{ snow.enabled=localStorage.getItem("snow_enabled")!=="0"; }} catch (_) {{ snow.enabled=true; }}
+        try {{ snow.mode=localStorage.getItem("snow_mode")==="bg-and-overlay"?"bg-and-overlay":SNOW_DEFAULT_MODE; }} catch (_) {{ snow.mode=SNOW_DEFAULT_MODE; }}
+      }}
+      function snowPersist() {{ try {{ localStorage.setItem("snow_enabled",snow.enabled?"1":"0"); localStorage.setItem("snow_mode",snow.mode); }} catch (_) {{}} }}
+      function snowSprite(alpha) {{
+        const c=document.createElement("canvas"); c.width=c.height=32;
+        const x=c.getContext("2d"), g=x.createRadialGradient(16,16,0,16,16,15);
+        g.addColorStop(0,"rgba(245,250,255,"+alpha+")"); g.addColorStop(.38,"rgba(235,245,255,"+(alpha*.7)+")"); g.addColorStop(1,"rgba(235,245,255,0)");
+        x.fillStyle=g; x.beginPath(); x.arc(16,16,15,0,Math.PI*2); x.fill(); return c;
+      }}
+      function snowParticles(n,front) {{
+        const a=[]; for(let i=0;i<n;i++) {{ const r=front?2.8+Math.random()*1.7:.8+Math.random()*2.1;
+          a.push({{x:Math.random()*snow.w,y:Math.random()*snow.h,r,speed:(front?25:13)+Math.random()*(front?26:21),drift:9+Math.random()*20,phase:Math.random()*6.28,alpha:front?.62+Math.random()*.2:.43+Math.random()*.3}});
+        }} return a;
+      }}
+      function snowResize() {{
+        snow.w=Math.max(1,innerWidth); snow.h=Math.max(1,innerHeight); snow.dpr=Math.min(2,Math.max(1,devicePixelRatio||1));
+        [snowBg,snowFg].forEach(c=>{{c.width=Math.round(snow.w*snow.dpr);c.height=Math.round(snow.h*snow.dpr);c.style.width=snow.w+"px";c.style.height=snow.h+"px";}});
+        snow.backCtx=snowBg.getContext("2d"); snow.frontCtx=snowFg.getContext("2d");
+        snow.backCtx.setTransform(snow.dpr,0,0,snow.dpr,0,0); snow.frontCtx.setTransform(snow.dpr,0,0,snow.dpr,0,0);
+        const total=Math.max(55,Math.min(110,Math.round(snow.w/390*78))), nf=Math.round(total*.28);
+        snow.front=snowParticles(nf,true); snow.back=snowParticles(total-nf,false);
+      }}
+      function snowDraw(ctx,arr,sprite,dt,t) {{
+        ctx.clearRect(0,0,snow.w,snow.h);
+        for(const p of arr) {{
+          p.y+=p.speed*dt; p.x+=Math.sin(t*.00055+p.phase)*p.drift*dt;
+          if(p.y>snow.h+12){{p.y=-12;p.x=Math.random()*snow.w;}}
+          if(p.x<-12)p.x=snow.w+8; else if(p.x>snow.w+12)p.x=-8;
+          ctx.globalAlpha=p.alpha*(.9+Math.sin(t*.001+p.phase)*.1);
+          const z=p.r*2.7; ctx.drawImage(sprite,p.x-z/2,p.y-z/2,z,z);
+        }} ctx.globalAlpha=1;
+      }}
+      function snowTick(t) {{
+        if(!snow.enabled||document.hidden){{snow.raf=0;return;}}
+        const dt=Math.min(.04,Math.max(0,(t-snow.last)/1000||0)); snow.last=t;
+        snowDraw(snow.backCtx,snow.back,snow.backSprite,dt,t);
+        if(snow.mode==="bg-and-overlay")snowDraw(snow.frontCtx,snow.front,snow.frontSprite,dt,t); else snow.frontCtx.clearRect(0,0,snow.w,snow.h);
+        snow.raf=requestAnimationFrame(snowTick);
+      }}
+      function snowStop() {{
+        if(snow.raf)cancelAnimationFrame(snow.raf); snow.raf=0; snow.last=0;
+        [snowBg,snowFg].forEach(c=>{{const x=c.getContext("2d");x.clearRect(0,0,c.width,c.height);c.classList.remove("is-active");}});
+      }}
+      function snowStart() {{
+        if(!snow.enabled||document.hidden||snow.raf)return;
+        snowBg.classList.add("is-active");snowFg.classList.toggle("is-active",snow.mode==="bg-and-overlay");
+        snow.last=0;snow.raf=requestAnimationFrame(snowTick);
+      }}
+      function snowUI() {{
+        $("snowEnabledToggle").setAttribute("aria-checked",snow.enabled?"true":"false");
+        $("snowModeGroup").style.opacity=snow.enabled?"1":".45";
+        $("snowModeBgOnly").setAttribute("aria-pressed",snow.mode==="bg-only"?"true":"false");
+        $("snowModeOverlay").setAttribute("aria-pressed",snow.mode==="bg-and-overlay"?"true":"false");
+        $("snowModeBgOnly").disabled=!snow.enabled;$("snowModeOverlay").disabled=!snow.enabled;
+      }}
+      function snowApply() {{
+        snowPersist();snowUI();
+        if(!snow.enabled||document.hidden){{snowStop();return;}}
+        if(!snow.backCtx)snowResize();
+        snowBg.classList.add("is-active");snowFg.classList.toggle("is-active",snow.mode==="bg-and-overlay");snowStart();
+      }}
+      snowRead();snow.backSprite=snowSprite(.82);snow.frontSprite=snowSprite(.92);snowResize();snowUI();
+      $("snowEnabledToggle").addEventListener("click",()=>{{snow.enabled=!snow.enabled;snowApply();}});
+      $("snowModeBgOnly").addEventListener("click",()=>{{snow.mode="bg-only";snowApply();}});
+      $("snowModeOverlay").addEventListener("click",()=>{{snow.mode="bg-and-overlay";snowApply();}});
+      window.addEventListener("resize",()=>{{snowResize();if(snow.enabled&&!document.hidden)snowApply();}},{{passive:true}});
+      document.addEventListener("visibilitychange",()=>{{if(document.hidden)snowStop();else if(snow.enabled)snowApply();}});
+      if(snow.enabled)snowApply();
       const $ = (id) => document.getElementById(id);
 
       // Тема (тёмная / светлая)
