@@ -2672,6 +2672,18 @@ class TelegramChannelStorage:
             rec = self._resolve_record_unlocked(code)
         return rec
 
+    async def get_comment_media_item(
+        self, bot: Bot, code: str, comment_id: str, media_index: int
+    ) -> MediaItem | None:
+        await self.ensure_loaded(bot)
+        rec = self._resolve_record_unlocked(code)
+        if rec is None:
+            return None
+        comment = next((item for item in rec.comments if item.id == comment_id), None)
+        if comment is None or media_index < 0 or media_index >= len(comment.attachments):
+            return None
+        return comment.attachments[media_index]
+
     async def admin_reassign_publication_author(
         self,
         bot: Bot,
