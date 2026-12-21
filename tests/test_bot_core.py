@@ -3984,6 +3984,31 @@ class TestAnonymousAlbumComments(unittest.TestCase):
         self.assertTrue(restored.is_anonymous)
         self.assertEqual(restored.user_id, 123456)
 
+    def test_comment_media_attachments_survive_storage_roundtrip(self) -> None:
+        comment = CommentRecord(
+            id="media123",
+            user_id=42,
+            author_name="Tester",
+            author_photo_url="",
+            text="Посмотри",
+            created_at="2026-12-21T00:00:00+00:00",
+            attachments=[
+                MediaItem(
+                    file_id="telegram-file-id",
+                    mime_type="video/mp4",
+                    media_type="video",
+                    filename="clip.mp4",
+                    file_size=12345,
+                )
+            ],
+        )
+        restored = CommentRecord.from_dict(comment.to_dict())
+        self.assertEqual(len(restored.attachments), 1)
+        self.assertEqual(restored.attachments[0].file_id, "telegram-file-id")
+        public = restored.to_public_dict(viewer_id=42, album_code="album123")
+        self.assertEqual(public["attachments"][0]["url"], "/media/comment/album123/media123/0")
+        self.assertEqual(public["attachments"][0]["media_type"], "video")
+
 
 class TestV64TrendingWindowBoundaries(unittest.TestCase):
     def test_trending_counts_only_views_inside_requested_window(self) -> None:
