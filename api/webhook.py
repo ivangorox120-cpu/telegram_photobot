@@ -36,6 +36,7 @@ from bot.services.storage import (
     PermissionDeniedError,
     PublicationLimitError,
     PublicationRecord,
+    MediaItem,
     StorageError,
     TelegramChannelStorage,
     UserProfile,
@@ -291,7 +292,7 @@ def _album_to_detail(rec: PublicationRecord, viewer_id: int | None = None) -> di
         "downloads_count": int(rec.downloads),
         "shares_count": int(rec.shares),
         "is_saved": is_saved,
-        "comments": [c.to_public_dict(viewer_id) for c in rec.comments],
+        "comments": [c.to_public_dict(viewer_id, rec.code) for c in rec.comments],
         "photos": [
             {
                 "index": idx,
@@ -3162,15 +3163,46 @@ class handler(BaseHTTPRequestHandler):
 
             if path.startswith("/api/albums/") and path.endswith("/comments"):
                 code = path.removeprefix("/api/albums/").removesuffix("/comments").strip("/")
-                body = self._read_json_body()
+                content_type = self.headers.get("Content-Type") or ""
+                attachments: list[MediaItem] = []
+                if "multipart/form-data" in content_type.lower():
+                    length = int(self.headers.get("Content-Length", "0") or 0)
+                    if length <= 0 or length > 110 * 1024 * 1024:
+                        raise ValidationError("Размер вложений комментария слишком большой.")
+                    fields, uploaded_files = _parse_multipart(content_type, self.rfile.read(length))
+                    if len(uploaded_files) > 5:
+                        raise ValidationError("Можно прикрепить не более 5 файлов к одному комментарию.")
+                    text_value = fields.get("text", "")
+                    reply_value = fields.get("reply_to_id", "")
+                    anonymous_value = fields.get("is_anonymous", "false").lower() in {"1", "true", "yes"}
+                    total_upload = sum(len(item[2]) for item in uploaded_files)
+                    if total_upload > 100 * 1024 * 1024:
+                        raise ValidationError("Общий размер вложений не должен превышать 100 МБ.")
+                    for idx, (filename, raw_file, mime) in enumerate(
+                        ( (fn, data, mt) for _, fn, data, mt in uploaded_files )
+                    ):
+                        if not mime.lower().startswith(("image/", "video/", "audio/")):
+                            raise ValidationError("В комментариях поддерживаются фото, видео и аудио.")
+                        if len(raw_file) > 50 * 1024 * 1024:
+                            raise ValidationError("Размер одного вложения не должен превышать 50 МБ.")
+                        _, media_item = _RUNTIME.run(
+                            storage._store_single_or_chunked_file(bot, idx, filename, raw_file, mime)
+                        )
+                        attachments.append(media_item)
+                else:
+                    body = self._read_json_body()
+                    text_value = str(body.get("text", ""))
+                    reply_value = str(body.get("reply_to_id", ""))
+                    anonymous_value = bool(body.get("is_anonymous", False))
                 comment, notify_target, album_title = _RUNTIME.run(
                     storage.add_comment(
                         bot,
                         profile,
                         code,
-                        str(body.get("text", "")),
-                        reply_to_id=str(body.get("reply_to_id", "")),
-                        is_anonymous=bool(body.get("is_anonymous", False)),
+                        str(text_value),
+                        reply_to_id=str(reply_value),
+                        is_anonymous=anonymous_value,
+                        attachments=attachments,
                     )
                 )
                 if notify_target:
@@ -3180,7 +3212,7 @@ class handler(BaseHTTPRequestHandler):
                         f"{comment.author_name} {prefix} в «{album_title}»: {comment.text[:80]}",
                         code,
                     )
-                self._send_json(201, {"ok": True, "comment": comment.to_public_dict(user.id)})
+                self._send_json(201, {"ok": True, "comment": comment.to_public_dict(user.id, code)})
                 return
         except Exception as exc:
             self._handle_api_error(exc)
