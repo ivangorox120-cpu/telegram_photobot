@@ -982,7 +982,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
     .reply-banner.open {{ display: flex; }}
 
-    .comment-input-row {{ display: flex; gap: 8px; }}
+    .comment-input-row {{ display:flex; align-items:center; gap:7px; }}
+    .comment-tool-btn {{ width:40px; min-width:40px; height:40px; border:1px solid var(--border); border-radius:50%; background:var(--surface-2); color:var(--text); display:grid; place-items:center; cursor:pointer; }}
+    .comment-tool-btn.active {{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }}
+    .comment-input-row .input {{ min-width:0; flex:1; }}
+    .comment-picker {{ display:none; border:1px solid var(--border); border-radius:16px; background:var(--surface); padding:12px; box-shadow:0 12px 32px rgba(0,0,0,.24); }}
+    .comment-picker.open {{ display:block; }}
+    .comment-picker-tabs {{ display:flex; gap:6px; margin-bottom:10px; }}
+    .comment-picker-tab {{ border:1px solid var(--border); background:var(--surface-2); color:var(--text); border-radius:999px; padding:7px 12px; font-size:12px; }}
+    .comment-picker-tab.active {{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }}
+    .comment-emoji-grid {{ display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:5px; max-height:190px; overflow:auto; }}
+    .comment-emoji {{ border:0; background:transparent; font-size:23px; padding:5px 0; border-radius:8px; }}
+    .comment-picker-empty {{ color:var(--muted); font-size:12px; padding:12px 4px; }}
+    .comment-attach-menu {{ display:none; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; border:1px solid var(--border); border-radius:16px; background:var(--surface); padding:10px; }}
+    .comment-attach-menu.open {{ display:grid; }}
+    .comment-attach-choice {{ border:0; border-radius:12px; padding:11px 5px; background:var(--surface-2); color:var(--text); display:flex; flex-direction:column; align-items:center; gap:5px; font-size:11px; }}
+    .comment-attach-choice svg {{ width:22px; height:22px; }}
+    .comment-pending-files {{ display:none; flex-wrap:wrap; gap:6px; }}
+    .comment-pending-files:not(:empty) {{ display:flex; }}
+    .comment-pending-chip {{ font-size:11px; padding:5px 9px; border-radius:999px; background:var(--surface-2); color:var(--text); }}
+    .comment-media-attachment {{ display:block; max-width:100%; width:auto; max-height:320px; margin-top:8px; border-radius:12px; background:#000; }}
+    img.comment-media-attachment {{ object-fit:contain; }}
 
     .input, .textarea {{
       width: 100%;
@@ -2125,7 +2145,27 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     }}
     .reply-banner.open {{ display: flex; }}
 
-    .comment-input-row {{ display: flex; gap: 8px; }}
+    .comment-input-row {{ display:flex; align-items:center; gap:7px; }}
+    .comment-tool-btn {{ width:40px; min-width:40px; height:40px; border:1px solid var(--border); border-radius:50%; background:var(--surface-2); color:var(--text); display:grid; place-items:center; cursor:pointer; }}
+    .comment-tool-btn.active {{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }}
+    .comment-input-row .input {{ min-width:0; flex:1; }}
+    .comment-picker {{ display:none; border:1px solid var(--border); border-radius:16px; background:var(--surface); padding:12px; box-shadow:0 12px 32px rgba(0,0,0,.24); }}
+    .comment-picker.open {{ display:block; }}
+    .comment-picker-tabs {{ display:flex; gap:6px; margin-bottom:10px; }}
+    .comment-picker-tab {{ border:1px solid var(--border); background:var(--surface-2); color:var(--text); border-radius:999px; padding:7px 12px; font-size:12px; }}
+    .comment-picker-tab.active {{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }}
+    .comment-emoji-grid {{ display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:5px; max-height:190px; overflow:auto; }}
+    .comment-emoji {{ border:0; background:transparent; font-size:23px; padding:5px 0; border-radius:8px; }}
+    .comment-picker-empty {{ color:var(--muted); font-size:12px; padding:12px 4px; }}
+    .comment-attach-menu {{ display:none; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; border:1px solid var(--border); border-radius:16px; background:var(--surface); padding:10px; }}
+    .comment-attach-menu.open {{ display:grid; }}
+    .comment-attach-choice {{ border:0; border-radius:12px; padding:11px 5px; background:var(--surface-2); color:var(--text); display:flex; flex-direction:column; align-items:center; gap:5px; font-size:11px; }}
+    .comment-attach-choice svg {{ width:22px; height:22px; }}
+    .comment-pending-files {{ display:none; flex-wrap:wrap; gap:6px; }}
+    .comment-pending-files:not(:empty) {{ display:flex; }}
+    .comment-pending-chip {{ font-size:11px; padding:5px 9px; border-radius:999px; background:var(--surface-2); color:var(--text); }}
+    .comment-media-attachment {{ display:block; max-width:100%; width:auto; max-height:320px; margin-top:8px; border-radius:12px; background:#000; }}
+    img.comment-media-attachment {{ object-fit:contain; }}
 
     .input, .textarea {{
       width: 100%;
@@ -5477,9 +5517,29 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             <button id="cancelReplyBtn" type="button" class="link-btn">Отмена</button>
           </div>
           <div class="comment-input-row">
+            <button id="commentEmojiToggle" class="comment-tool-btn" type="button" aria-label="Эмодзи, стикеры и GIF"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg></button>
             <input id="commentInput" class="input" type="text" maxlength="500" placeholder="Написать комментарий…" />
+            <button id="commentAttachToggle" class="comment-tool-btn" type="button" aria-label="Прикрепить фото, видео или файл"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-8.9 9a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.9 1.9 0 0 1-2.6-2.6l8.4-8.4"/></svg></button>
             <button class="btn primary" type="submit">Отправить</button>
           </div>
+          <div id="commentEmojiPicker" class="comment-picker">
+            <div class="comment-picker-tabs">
+              <button type="button" class="comment-picker-tab active" data-comment-picker-tab="emoji">Эмодзи</button>
+              <button type="button" class="comment-picker-tab" data-comment-picker-tab="stickers">Стикеры</button>
+              <button type="button" class="comment-picker-tab" data-comment-picker-tab="gif">GIF</button>
+            </div>
+            <div id="commentEmojiPanel" class="comment-emoji-grid"></div>
+            <div id="commentStickerPanel" class="comment-picker-empty" hidden>Выбери файл стикера WebP, PNG или GIF — он прикрепится к комментарию.<br/><button type="button" class="btn" data-comment-file-kind="sticker">Выбрать стикер</button></div>
+            <div id="commentGifPanel" class="comment-picker-empty" hidden>Добавь GIF-файл с устройства. Он будет отправлен прямо в комментарий.<br/><button type="button" class="btn" data-comment-file-kind="gif">Выбрать GIF</button></div>
+          </div>
+          <div id="commentAttachMenu" class="comment-attach-menu">
+            <button type="button" class="comment-attach-choice" data-comment-accept="image/*">Фото</button>
+            <button type="button" class="comment-attach-choice" data-comment-accept="video/*">Видео</button>
+            <button type="button" class="comment-attach-choice" data-comment-accept="audio/*">Музыка</button>
+            <button type="button" class="comment-attach-choice" data-comment-accept="*/*">Файл</button>
+          </div>
+          <input id="commentFilesInput" type="file" accept="image/*,video/*,audio/*" multiple hidden />
+          <div id="commentPendingFiles" class="comment-pending-files"></div>
           <button id="commentModeTrigger" class="comment-mode-trigger" type="button" aria-label="Выбрать режим комментария">
             <span id="commentModeIcon" class="comment-mode-trigger-avatar">?</span><strong id="commentModeLabel">Мой аккаунт</strong><span class="mode-sub">· изменить</span>
           </button>
@@ -11276,6 +11336,20 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               authorLink.addEventListener("click", () => openAuthorProfile(c.user_id));
             }}
             setRichText(body.querySelector(".comment-text"), c.text);
+            (c.attachments || []).forEach((att) => {{
+              const media = document.createElement(att.media_type === "video" ? "video" : att.media_type === "audio" ? "audio" : "img");
+              media.src = att.url;
+              media.className = "comment-media-attachment";
+              if (att.media_type === "video" || att.media_type === "audio") {{
+                media.controls = true;
+                media.preload = "metadata";
+                if (att.media_type === "video") media.playsInline = true;
+              }} else {{
+                media.alt = att.filename || "Вложение комментария";
+                media.loading = "lazy";
+              }}
+              body.insertBefore(media, body.querySelector(".comment-actions"));
+            }});
 
             const actions = body.querySelector(".comment-actions");
             const replyBtn = document.createElement("button");
