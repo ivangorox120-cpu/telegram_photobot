@@ -3403,8 +3403,8 @@ class TelegramChannelStorage:
         attachments: list[MediaItem] | None = None,
     ) -> tuple[CommentRecord, int | None, str]:
         cleaned = text.strip()
-        if not cleaned:
-            raise ValidationError("Комментарий не может быть пустым.")
+        if not cleaned and not attachments:
+            raise ValidationError("Добавьте текст или вложение к комментарию.")
         if len(cleaned) > 500:
             raise ValidationError("Комментарий слишком длинный (максимум 500 символов).")
 
@@ -3447,7 +3447,7 @@ class TelegramChannelStorage:
             self._last_comment_at[profile.id] = now
 
             notify_target: int | None = None
-            snippet = cleaned[:80] + ("…" if len(cleaned) > 80 else "")
+            snippet = cleaned[:80] + ("…" if len(cleaned) > 80 else "") if cleaned else "отправил(а) вложение"
             if reply_user_id and reply_user_id != profile.id:
                 notif = self._push_notification_unlocked(
                     recipient_id=reply_user_id,
