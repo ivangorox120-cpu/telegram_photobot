@@ -988,6 +988,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .comment-input-row .input {{ min-width:0; flex:1; }}
     .comment-picker {{ display:none; border:1px solid var(--border); border-radius:16px; background:var(--surface); padding:12px; box-shadow:0 12px 32px rgba(0,0,0,.24); }}
     .comment-picker.open {{ display:block; }}
+    #commentEmojiPanel[hidden],#commentStickerPanel[hidden],#commentGifPanel[hidden] {{ display:none !important; }}
     .comment-picker-tabs {{ display:flex; gap:6px; margin-bottom:10px; }}
     .comment-picker-tab {{ border:1px solid var(--border); background:var(--surface-2); color:var(--text); border-radius:999px; padding:7px 12px; font-size:12px; }}
     .comment-picker-tab.active {{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }}
@@ -2151,6 +2152,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .comment-input-row .input {{ min-width:0; flex:1; }}
     .comment-picker {{ display:none; border:1px solid var(--border); border-radius:16px; background:var(--surface); padding:12px; box-shadow:0 12px 32px rgba(0,0,0,.24); }}
     .comment-picker.open {{ display:block; }}
+    #commentEmojiPanel[hidden],#commentStickerPanel[hidden],#commentGifPanel[hidden] {{ display:none !important; }}
     .comment-picker-tabs {{ display:flex; gap:6px; margin-bottom:10px; }}
     .comment-picker-tab {{ border:1px solid var(--border); background:var(--surface-2); color:var(--text); border-radius:999px; padding:7px 12px; font-size:12px; }}
     .comment-picker-tab.active {{ background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }}
