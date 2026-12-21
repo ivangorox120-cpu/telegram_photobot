@@ -12749,25 +12749,130 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         state.replyToId = "";
         $("replyBanner").classList.remove("open");
       }});
+      const commentFilesInput = $("commentFilesInput");
+      const commentEmojiPicker = $("commentEmojiPicker");
+      const commentAttachMenu = $("commentAttachMenu");
+      const commentPendingFiles = $("commentPendingFiles");
+      let pendingCommentFiles = [];
+      const commonCommentEmojis = "😀 😃 😄 😁 😆 😅 😂 🙂 🙃 😉 😊 😍 🥰 😘 😎 🤔 🤨 😭 😢 😡 🤬 🥳 🤩 🥺 😴 🤯 😱 👀 👍 👎 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 🔥 ✨ 🎉 🙏 💯 💀 🤝 👏 💪 🫶 🐱 🐶 🍕 🍔 🍟 🍓 ⚡ 🌈".split(" ");
+      $("commentEmojiPanel").innerHTML = commonCommentEmojis.map((emoji) => `<button type="button" class="comment-emoji" data-comment-emoji="${{emoji}}">${{emoji}}</button>`).join("");
+      const closeCommentPickers = () => {{
+        commentEmojiPicker.classList.remove("open");
+        commentAttachMenu.classList.remove("open");
+        $("commentEmojiToggle").classList.remove("active");
+        $("commentAttachToggle").classList.remove("active");
+      }};
+      const renderPendingCommentFiles = () => {{
+        commentPendingFiles.innerHTML = "";
+        pendingCommentFiles.forEach((file, idx) => {{
+          const chip = document.createElement("span");
+          chip.className = "comment-pending-chip";
+          chip.textContent = file.name + " ";
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.textContent = "×";
+          remove.addEventListener("click", () => {{
+            pendingCommentFiles.splice(idx, 1);
+            renderPendingCommentFiles();
+          }});
+          chip.appendChild(remove);
+          commentPendingFiles.appendChild(chip);
+        }});
+      }};
+      $("commentEmojiToggle").addEventListener("click", () => {{
+        const opening = !commentEmojiPicker.classList.contains("open");
+        closeCommentPickers();
+        if (opening) {{
+          commentEmojiPicker.classList.add("open");
+          $("commentEmojiToggle").classList.add("active");
+        }}
+      }});
+      $("commentAttachToggle").addEventListener("click", () => {{
+        const opening = !commentAttachMenu.classList.contains("open");
+        closeCommentPickers();
+        if (opening) {{
+          commentAttachMenu.classList.add("open");
+          $("commentAttachToggle").classList.add("active");
+        }}
+      }});
+      commentEmojiPicker.querySelectorAll("[data-comment-picker-tab]").forEach((tab) => {{
+        tab.addEventListener("click", () => {{
+          const key = tab.dataset.commentPickerTab;
+          commentEmojiPicker.querySelectorAll("[data-comment-picker-tab]").forEach((x) => x.classList.toggle("active", x === tab));
+          $("commentEmojiPanel").hidden = key !== "emoji";
+          $("commentStickerPanel").hidden = key !== "stickers";
+          $("commentGifPanel").hidden = key !== "gif";
+        }});
+      }});
+      $("commentEmojiPanel").addEventListener("click", (event) => {{
+        const button = event.target.closest("[data-comment-emoji]");
+        if (!button) return;
+        const input = $("commentInput");
+        input.value += button.dataset.commentEmoji;
+        input.focus();
+      }});
+      commentEmojiPicker.addEventListener("click", (event) => {{
+        const pick = event.target.closest("[data-comment-file-kind]");
+        if (!pick) return;
+        commentFilesInput.accept = pick.dataset.commentFileKind === "gif" ? "image/gif,video/mp4" : "image/webp,image/png,image/gif";
+        commentFilesInput.click();
+      }});
+      commentAttachMenu.addEventListener("click", (event) => {{
+        const choice = event.target.closest("[data-comment-accept]");
+        if (!choice) return;
+        commentFilesInput.accept = choice.dataset.commentAccept;
+        commentFilesInput.click();
+      }});
+      commentFilesInput.addEventListener("change", () => {{
+        const selected = Array.from(commentFilesInput.files || []);
+        if (pendingCommentFiles.length + selected.length > 5) {{
+          showToast("Можно прикрепить не более 5 файлов");
+          commentFilesInput.value = "";
+          return;
+        }}
+        pendingCommentFiles.push(...selected);
+        renderPendingCommentFiles();
+        commentFilesInput.value = "";
+        closeCommentPickers();
+      }});
       $("commentForm").addEventListener("submit", async (e) => {{
         e.preventDefault();
         if (!state.currentAlbum) return;
         const text = $("commentInput").value.trim();
-        if (!text) return;
+        if (!text && !pendingCommentFiles.length) return;
+        const submitButton = $("commentForm").querySelector('button[type="submit"]');
+        submitButton.disabled = true;
         try {{
+          let requestBody;
+          const requestHeaders = {{}};
+          if (pendingCommentFiles.length) {{
+            requestBody = new FormData();
+            requestBody.append("text", text);
+            requestBody.append("reply_to_id", state.replyToId || "");
+            requestBody.append("is_anonymous", state.commentMode === "anonymous" ? "true" : "false");
+            pendingCommentFiles.forEach((file) => requestBody.append("files", file, file.name));
+          }} else {{
+            requestHeaders["Content-Type"] = "application/json";
+            requestBody = JSON.stringify({{ text, reply_to_id: state.replyToId, is_anonymous: state.commentMode === "anonymous" }});
+          }}
           const res = await apiFetch(`/api/albums/${{encodeURIComponent(state.currentAlbum.code)}}/comments`, {{
             method: "POST",
-            headers: {{ "Content-Type": "application/json" }},
-            body: JSON.stringify({{ text, reply_to_id: state.replyToId, is_anonymous: state.commentMode === "anonymous" }}),
+            headers: requestHeaders,
+            body: requestBody,
           }});
           state.currentAlbum.comments.push(res.comment);
           $("commentInput").value = "";
+          pendingCommentFiles = [];
+          renderPendingCommentFiles();
           state.replyToId = "";
           $("replyBanner").classList.remove("open");
+          closeCommentPickers();
           renderAlbumPage();
           await refreshLists();
         }} catch (err) {{
           showToast(err.message);
+        }} finally {{
+          submitButton.disabled = false;
         }}
       }});
 
