@@ -11187,9 +11187,15 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           comments.forEach((c) => {{
             const row = document.createElement("div");
             row.className = "comment-item";
+            const avWrap = document.createElement("div");
+            avWrap.className = "fp-av-wrap comment-author-link";
             const av = document.createElement("div");
             av.className = "avatar";
+            avWrap.appendChild(av);
             setAvatar(av, c.author_name, c.author_photo_url);
+            if (c.user_id) {{
+              avWrap.addEventListener("click", () => openAuthorProfile(c.user_id));
+            }}
 
             const body = document.createElement("div");
             body.className = "comment-body";
@@ -11202,7 +11208,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
               <div class="comment-text"></div>
               <div class="comment-actions"></div>
             `;
-            body.querySelector(".comment-author").textContent = c.author_name;
+            const authorLink = body.querySelector(".comment-author");
+            authorLink.classList.add("comment-author-link");
+            authorLink.textContent = c.author_name;
+            if (c.user_id) {{
+              authorLink.addEventListener("click", () => openAuthorProfile(c.user_id));
+            }}
             setRichText(body.querySelector(".comment-text"), c.text);
 
             const actions = body.querySelector(".comment-actions");
@@ -11270,7 +11281,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             }});
             body.appendChild(cReactBar);
 
-            row.appendChild(av);
+            row.appendChild(avWrap);
             row.appendChild(body);
             cList.appendChild(row);
           }});
