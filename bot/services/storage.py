@@ -558,6 +558,7 @@ class CommentRecord:
     created_at: str
     reply_to_id: str = ""
     reply_to_author: str = ""
+    is_anonymous: bool = False
     reactions: dict[str, str] = field(default_factory=dict)
 
     def reaction_counts(self) -> dict[str, int]:
@@ -573,9 +574,10 @@ class CommentRecord:
     def to_public_dict(self, viewer_id: int | None = None) -> dict[str, Any]:
         return {
             "id": self.id,
-            "user_id": self.user_id,
-            "author_name": self.author_name,
-            "author_photo_url": self.author_photo_url,
+            "user_id": 0 if self.is_anonymous else self.user_id,
+            "author_name": "Анонимно" if self.is_anonymous else self.author_name,
+            "author_photo_url": "" if self.is_anonymous else self.author_photo_url,
+            "is_anonymous": self.is_anonymous,
             "text": self.text,
             "created_at": self.created_at,
             "reply_to_id": self.reply_to_id,
@@ -601,6 +603,7 @@ class CommentRecord:
             created_at=str(data.get("created_at", "")),
             reply_to_id=str(data.get("reply_to_id", "")),
             reply_to_author=str(data.get("reply_to_author", "")),
+            is_anonymous=bool(data.get("is_anonymous", False)),
             reactions=reactions,
         )
 
@@ -3368,6 +3371,7 @@ class TelegramChannelStorage:
         text: str,
         *,
         reply_to_id: str = "",
+        is_anonymous: bool = False,
     ) -> tuple[CommentRecord, int | None, str]:
         cleaned = text.strip()
         if not cleaned:
@@ -3392,20 +3396,21 @@ class TelegramChannelStorage:
                 for existing in rec.comments:
                     if existing.id == reply_to_id:
                         valid_reply_id = existing.id
-                        reply_author = existing.author_name
+                        reply_author = "Анонимно" if existing.is_anonymous else existing.author_name
                         reply_user_id = existing.user_id
                         break
 
-            author_display_name = profile.effective_display_name()
+            author_display_name = "Анонимно" if is_anonymous else profile.effective_display_name()
             comment = CommentRecord(
                 id=secrets.token_hex(6),
                 user_id=profile.id,
                 author_name=author_display_name,
-                author_photo_url=profile.effective_avatar_url(),
+                author_photo_url="" if is_anonymous else profile.effective_avatar_url(),
                 text=cleaned,
                 created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 reply_to_id=valid_reply_id,
                 reply_to_author=reply_author,
+                is_anonymous=is_anonymous,
             )
             rec.comments.append(comment)
             self._profiles[str(profile.id)] = profile
