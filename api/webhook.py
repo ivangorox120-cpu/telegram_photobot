@@ -1608,6 +1608,31 @@ class handler(BaseHTTPRequestHandler):
                 _, settings, bot, dp = _RUNTIME.ensure_started()
                 storage: TelegramChannelStorage = dp["storage"]
 
+                if path_lower.startswith("/media/comment/"):
+                    parts = raw_path.removeprefix("/media/comment/").split("/")
+                    if len(parts) == 3 and parts[2].isdigit():
+                        item = _RUNTIME.run(
+                            storage.get_comment_media_item(bot, parts[0], parts[1], int(parts[2]))
+                        )
+                        if item is not None:
+                            chunks = list(item.chunk_file_ids or [])
+                            if chunks:
+                                buffers = [_RUNTIME.fetch_telegram_chunk_bytes(fid) for fid in chunks]
+                                data = b"".join(x for x in buffers if x) if all(buffers) else b""
+                            else:
+                                data = _RUNTIME.fetch_telegram_chunk_bytes(item.file_id) or b""
+                            if data:
+                                self.send_response(200)
+                                self.send_header("Content-Type", item.mime_type or "application/octet-stream")
+                                self.send_header("Content-Length", str(len(data)))
+                                self.send_header("Cache-Control", "public, max-age=86400")
+                                self.send_header("Access-Control-Allow-Origin", "*")
+                                self.end_headers()
+                                self.wfile.write(data)
+                                return
+                    self._send_json(404, {"ok": False, "error": "comment_media_not_found"})
+                    return
+
                 if path_lower == "/api/me":
                     user = self._auth_user(required=True)
                     assert user is not None
