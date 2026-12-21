@@ -560,6 +560,7 @@ class CommentRecord:
     reply_to_author: str = ""
     is_anonymous: bool = False
     reactions: dict[str, str] = field(default_factory=dict)
+    attachments: list[MediaItem] = field(default_factory=list)
 
     def reaction_counts(self) -> dict[str, int]:
         counts = {emoji: 0 for emoji in ALLOWED_REACTIONS}
@@ -571,7 +572,7 @@ class CommentRecord:
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
-    def to_public_dict(self, viewer_id: int | None = None) -> dict[str, Any]:
+    def to_public_dict(self, viewer_id: int | None = None, album_code: str = "") -> dict[str, Any]:
         return {
             "id": self.id,
             "user_id": 0 if self.is_anonymous else self.user_id,
@@ -584,6 +585,17 @@ class CommentRecord:
             "reply_to_author": self.reply_to_author,
             "reaction_counts": self.reaction_counts(),
             "my_reaction": self.reactions.get(str(viewer_id), "") if viewer_id else "",
+            "attachments": [
+                {
+                    "url": f"/media/comment/{album_code}/{self.id}/{idx}",
+                    "mime_type": item.mime_type,
+                    "media_type": item.media_type,
+                    "filename": item.filename,
+                    "file_size": int(item.file_size or 0),
+                    "duration_sec": float(item.duration_sec or 0.0),
+                }
+                for idx, item in enumerate(self.attachments)
+            ] if album_code else [],
         }
 
     @classmethod
@@ -605,6 +617,10 @@ class CommentRecord:
             reply_to_author=str(data.get("reply_to_author", "")),
             is_anonymous=bool(data.get("is_anonymous", False)),
             reactions=reactions,
+            attachments=[
+                MediaItem.from_dict(x) for x in (data.get("attachments") or [])
+                if isinstance(x, dict) and x.get("file_id")
+            ],
         )
 
 
@@ -3372,6 +3388,7 @@ class TelegramChannelStorage:
         *,
         reply_to_id: str = "",
         is_anonymous: bool = False,
+        attachments: list[MediaItem] | None = None,
     ) -> tuple[CommentRecord, int | None, str]:
         cleaned = text.strip()
         if not cleaned:
@@ -3411,6 +3428,7 @@ class TelegramChannelStorage:
                 reply_to_id=valid_reply_id,
                 reply_to_author=reply_author,
                 is_anonymous=is_anonymous,
+                attachments=list(attachments or [])[:5],
             )
             rec.comments.append(comment)
             self._profiles[str(profile.id)] = profile
