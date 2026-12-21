@@ -950,7 +950,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .comment-form {{ display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }}
     .comment-mode-trigger {{ display:flex; align-items:center; gap:8px; width:max-content; max-width:100%; padding:7px 11px; border:1px solid var(--border); border-radius:999px; background:var(--surface-2); color:var(--text); font-size:12px; cursor:pointer; }}
     .comment-mode-trigger .mode-sub {{ color:var(--muted); }}
-    .comment-mode-overlay {{ position:fixed; inset:0; z-index:260; display:none; align-items:flex-end; background:rgba(0,0,0,.62); backdrop-filter:blur(5px); }}
+    .comment-mode-overlay {{ position:fixed; inset:0; z-index:10000; display:none; align-items:flex-end; background:rgba(0,0,0,.62); backdrop-filter:blur(5px); isolation:isolate; }}
+    .comment-mode-overlay.open {{ z-index:10000; }}
+    .comment-mode-trigger-avatar {{ width:24px; height:24px; min-width:24px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--bg); font-size:12px; }}
+    .comment-mode-trigger-avatar img,.comment-mode-account-avatar img {{ width:100%; height:100%; object-fit:cover; border-radius:50%; }}
+    .comment-mode-account-avatar {{ width:42px; height:42px; min-width:42px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--bg); font-size:18px; }}
     .comment-mode-overlay.open {{ display:flex; }}
     .comment-mode-sheet {{ width:100%; padding:10px 18px calc(22px + env(safe-area-inset-bottom)); border:1px solid var(--border-strong); border-bottom:0; border-radius:24px 24px 0 0; background:var(--surface); box-shadow:0 -16px 50px rgba(0,0,0,.35); }}
     .comment-mode-handle {{ width:42px; height:4px; border-radius:99px; background:var(--muted); opacity:.65; margin:0 auto 18px; }}
@@ -2089,7 +2093,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
     .comment-form {{ display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }}
     .comment-mode-trigger {{ display:flex; align-items:center; gap:8px; width:max-content; max-width:100%; padding:7px 11px; border:1px solid var(--border); border-radius:999px; background:var(--surface-2); color:var(--text); font-size:12px; cursor:pointer; }}
     .comment-mode-trigger .mode-sub {{ color:var(--muted); }}
-    .comment-mode-overlay {{ position:fixed; inset:0; z-index:260; display:none; align-items:flex-end; background:rgba(0,0,0,.62); backdrop-filter:blur(5px); }}
+    .comment-mode-overlay {{ position:fixed; inset:0; z-index:10000; display:none; align-items:flex-end; background:rgba(0,0,0,.62); backdrop-filter:blur(5px); isolation:isolate; }}
+    .comment-mode-overlay.open {{ z-index:10000; }}
+    .comment-mode-trigger-avatar {{ width:24px; height:24px; min-width:24px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--bg); font-size:12px; }}
+    .comment-mode-trigger-avatar img,.comment-mode-account-avatar img {{ width:100%; height:100%; object-fit:cover; border-radius:50%; }}
+    .comment-mode-account-avatar {{ width:42px; height:42px; min-width:42px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--bg); font-size:18px; }}
     .comment-mode-overlay.open {{ display:flex; }}
     .comment-mode-sheet {{ width:100%; padding:10px 18px calc(22px + env(safe-area-inset-bottom)); border:1px solid var(--border-strong); border-bottom:0; border-radius:24px 24px 0 0; background:var(--surface); box-shadow:0 -16px 50px rgba(0,0,0,.35); }}
     .comment-mode-handle {{ width:42px; height:4px; border-radius:99px; background:var(--muted); opacity:.65; margin:0 auto 18px; }}
@@ -5473,7 +5481,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             <button class="btn primary" type="submit">Отправить</button>
           </div>
           <button id="commentModeTrigger" class="comment-mode-trigger" type="button" aria-label="Выбрать режим комментария">
-            <span id="commentModeIcon">{ic_profile}</span><strong id="commentModeLabel">Свой аккаунт</strong><span class="mode-sub">· изменить</span>
+            <span id="commentModeIcon" class="comment-mode-trigger-avatar">?</span><strong id="commentModeLabel">Мой аккаунт</strong><span class="mode-sub">· изменить</span>
           </button>
         </form>
         <div id="commentsList"></div>
@@ -5484,7 +5492,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div class="comment-mode-title" id="commentModeTitle">Режим комментария</div>
           <div class="comment-mode-desc">Выберите, как будет отображаться ваш профиль</div>
           <button type="button" class="comment-mode-option selected" data-comment-mode="account">
-            <span class="comment-mode-icon">{ic_profile}</span><span class="comment-mode-copy"><strong>Свой аккаунт</strong><small>Комментарий будет с вашим именем и аватаркой</small></span><span class="comment-mode-check">✓</span>
+            <span id="commentModeOptionAvatar" class="comment-mode-account-avatar">?</span><span class="comment-mode-copy"><strong id="commentModeOptionName">Мой аккаунт</strong><small>Комментарий будет опубликован от вашего имени</small></span><span class="comment-mode-check">✓</span>
           </button>
           <button type="button" class="comment-mode-option" data-comment-mode="anonymous">
             <span class="comment-mode-icon">{ic_eye_off}</span><span class="comment-mode-copy"><strong>Анонимно</strong><small>Без имени, аватарки и ссылки на ваш профиль</small></span><span class="comment-mode-check"></span>
@@ -7868,6 +7876,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         try {{
           const me = await apiFetch("/api/me");
           state.user = me.user;
+          refreshCommentModeIdentity();
           if (me.session_token) {{
             state.authToken = me.session_token;
             try {{ localStorage.setItem("photobot_auth_token", me.session_token); }} catch (_) {{}}
@@ -12625,10 +12634,27 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       }});
 
       const commentModeSheet = $("commentModeSheet");
+      // Move the sheet to body so it is outside the album stacking context and above bottom navigation.
+      document.body.appendChild(commentModeSheet);
+      const refreshCommentModeIdentity = () => {{
+        const user = state.user || {{}};
+        const name = String(user.display_name || user.username || "Мой аккаунт");
+        $("commentModeLabel").textContent = state.commentMode === "anonymous" ? "Анонимно" : name;
+        $("commentModeOptionName").textContent = name;
+        if (state.commentMode !== "anonymous") {{
+          setAvatar($("commentModeIcon"), name, user.photo_url || "");
+          setAvatar($("commentModeOptionAvatar"), name, user.photo_url || "");
+        }}
+      }};
       const setCommentMode = (mode) => {{
         state.commentMode = mode === "anonymous" ? "anonymous" : "account";
-        $("commentModeLabel").textContent = state.commentMode === "anonymous" ? "Анонимно" : "Свой аккаунт";
-        $("commentModeIcon").innerHTML = iconSvg(state.commentMode === "anonymous" ? "eye-off" : "profile");
+        $("commentModeLabel").textContent = state.commentMode === "anonymous" ? "Анонимно" : String((state.user && (state.user.display_name || state.user.username)) || "Мой аккаунт");
+        if (state.commentMode === "anonymous") {{
+          $("commentModeIcon").innerHTML = iconSvg("eye-off");
+          $("commentModeOptionAvatar").innerHTML = iconSvg("eye-off");
+        }} else {{
+          refreshCommentModeIdentity();
+        }}
         commentModeSheet.querySelectorAll("[data-comment-mode]").forEach((option) => {{
           const selected = option.dataset.commentMode === state.commentMode;
           option.classList.toggle("selected", selected);
