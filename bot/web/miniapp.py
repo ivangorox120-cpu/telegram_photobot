@@ -5473,7 +5473,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             <button class="btn primary" type="submit">Отправить</button>
           </div>
           <button id="commentModeTrigger" class="comment-mode-trigger" type="button" aria-label="Выбрать режим комментария">
-            <span id="commentModeIcon">👤</span><strong id="commentModeLabel">Свой аккаунт</strong><span class="mode-sub">· изменить</span>
+            <span id="commentModeIcon">{ic_profile}</span><strong id="commentModeLabel">Свой аккаунт</strong><span class="mode-sub">· изменить</span>
           </button>
         </form>
         <div id="commentsList"></div>
@@ -5484,10 +5484,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           <div class="comment-mode-title" id="commentModeTitle">Режим комментария</div>
           <div class="comment-mode-desc">Выберите, как будет отображаться ваш профиль</div>
           <button type="button" class="comment-mode-option selected" data-comment-mode="account">
-            <span class="comment-mode-icon">👤</span><span class="comment-mode-copy"><strong>Свой аккаунт</strong><small>Комментарий будет с вашим именем и аватаркой</small></span><span class="comment-mode-check">✓</span>
+            <span class="comment-mode-icon">{ic_profile}</span><span class="comment-mode-copy"><strong>Свой аккаунт</strong><small>Комментарий будет с вашим именем и аватаркой</small></span><span class="comment-mode-check">✓</span>
           </button>
           <button type="button" class="comment-mode-option" data-comment-mode="anonymous">
-            <span class="comment-mode-icon">◉</span><span class="comment-mode-copy"><strong>Анонимно</strong><small>Без имени, аватарки и ссылки на ваш профиль</small></span><span class="comment-mode-check"></span>
+            <span class="comment-mode-icon">{ic_eye_off}</span><span class="comment-mode-copy"><strong>Анонимно</strong><small>Без имени, аватарки и ссылки на ваш профиль</small></span><span class="comment-mode-check"></span>
           </button>
           <button id="commentModeDone" type="button" class="btn primary comment-mode-done">Готово</button>
         </div>
@@ -12628,7 +12628,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
       const setCommentMode = (mode) => {{
         state.commentMode = mode === "anonymous" ? "anonymous" : "account";
         $("commentModeLabel").textContent = state.commentMode === "anonymous" ? "Анонимно" : "Свой аккаунт";
-        $("commentModeIcon").textContent = state.commentMode === "anonymous" ? "◉" : "👤";
+        $("commentModeIcon").innerHTML = iconSvg(state.commentMode === "anonymous" ? "eye-off" : "profile");
         commentModeSheet.querySelectorAll("[data-comment-mode]").forEach((option) => {{
           const selected = option.dataset.commentMode === state.commentMode;
           option.classList.toggle("selected", selected);
