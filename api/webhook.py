@@ -3170,13 +3170,14 @@ class handler(BaseHTTPRequestHandler):
                         code,
                         str(body.get("text", "")),
                         reply_to_id=str(body.get("reply_to_id", "")),
+                        is_anonymous=bool(body.get("is_anonymous", False)),
                     )
                 )
                 if notify_target:
                     prefix = "ответил(а) на ваш комментарий" if comment.reply_to_id else "оставил(а) комментарий"
                     _RUNTIME.notify_telegram_async(
                         notify_target,
-                        f"{actor_display_name} {prefix} в «{album_title}»: {comment.text[:80]}",
+                        f"{comment.author_name} {prefix} в «{album_title}»: {comment.text[:80]}",
                         code,
                     )
                 self._send_json(201, {"ok": True, "comment": comment.to_public_dict(user.id)})
