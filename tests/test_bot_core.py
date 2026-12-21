@@ -159,6 +159,7 @@ from bot.middlewares.album import AlbumMiddleware
 from bot.middlewares.antispam import ThrottlingMiddleware
 from bot.services.storage import (
     INDEX_FILENAME,
+    CommentRecord,
     MediaItem,
     PublicationLimitError,
     TelegramChannelStorage,
@@ -3960,6 +3961,28 @@ class TestV35YouTubePlayerAndModes(unittest.TestCase):
         self.assertIn('localStorage.removeItem("photobot_auth_token")', html)
         self.assertIn('const loginPayload = albumCode ? `login_${albumCode}` : "login";', html)
         self.assertIn('https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(loginPayload)}', html)
+
+
+class TestAnonymousAlbumComments(unittest.TestCase):
+    def test_anonymous_comment_hides_public_identity_but_keeps_internal_owner(self) -> None:
+        comment = CommentRecord(
+            id="anon123",
+            user_id=123456,
+            author_name="Private Name",
+            author_photo_url="https://example.com/avatar.jpg",
+            text="Привет",
+            created_at="2026-12-21T00:00:00+00:00",
+            is_anonymous=True,
+        )
+        public = comment.to_public_dict(viewer_id=123456)
+        self.assertEqual(comment.user_id, 123456)
+        self.assertEqual(public["user_id"], 0)
+        self.assertEqual(public["author_name"], "Анонимно")
+        self.assertEqual(public["author_photo_url"], "")
+        self.assertTrue(public["is_anonymous"])
+        restored = CommentRecord.from_dict(comment.to_dict())
+        self.assertTrue(restored.is_anonymous)
+        self.assertEqual(restored.user_id, 123456)
 
 
 class TestV64TrendingWindowBoundaries(unittest.TestCase):
