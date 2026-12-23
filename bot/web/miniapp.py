@@ -8015,6 +8015,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if (!grid) return;
         grid.innerHTML = "";
         const arr = Array.isArray(state.saved) ? state.saved : [];
+        const renderKey = arr.map((item) => `${{item.code || ""}}:${{item.views_count || 0}}:${{item.count || 0}}`).join("|");
+        if (grid.dataset.renderKey === renderKey) return;
+        grid.dataset.renderKey = renderKey;
         if (!arr.length) {{
           if (emptyEl) emptyEl.style.display = "flex";
           return;
@@ -8068,14 +8071,22 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const grid = $("myProfileLikedGrid");
         const emptyEl = $("myProfileLikedEmpty");
         if (!grid) return;
-        renderTikTokGrid(grid, emptyEl, Array.isArray(state.liked) ? state.liked : [], false);
+        const items = Array.isArray(state.liked) ? state.liked : [];
+        const renderKey = items.map((item) => `${{item.code || ""}}:${{item.views_count || 0}}:${{item.count || 0}}`).join("|");
+        if (grid.dataset.renderKey === renderKey) return;
+        grid.dataset.renderKey = renderKey;
+        renderTikTokGrid(grid, emptyEl, items, false);
       }}
 
       function renderProfileRepostedGrid() {{
         const grid = $("myProfileRepostedGrid");
         const emptyEl = $("myProfileRepostedEmpty");
         if (!grid) return;
-        renderTikTokGrid(grid, emptyEl, Array.isArray(state.reposted) ? state.reposted : [], false);
+        const items = Array.isArray(state.reposted) ? state.reposted : [];
+        const renderKey = items.map((item) => `${{item.code || ""}}:${{item.views_count || 0}}:${{item.count || 0}}`).join("|");
+        if (grid.dataset.renderKey === renderKey) return;
+        grid.dataset.renderKey = renderKey;
+        renderTikTokGrid(grid, emptyEl, items, false);
       }}
 
       function renderMineView() {{
@@ -8087,9 +8098,12 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         if ($("mineGrid") && $("mineEmpty")) {{
           renderCards($("mineGrid"), $("mineEmpty"), state.mine, true);
         }}
-        renderProfileSavedGrid();
-        renderProfileLikedGrid();
-        renderProfileRepostedGrid();
+        // Не создаём DOM и изображения для скрытых вкладок профиля.
+        if (state.currentView === "profile") {{
+          if (state.activeProfileTab === "saved") renderProfileSavedGrid();
+          else if (state.activeProfileTab === "liked") renderProfileLikedGrid();
+          else if (state.activeProfileTab === "comments") renderMyProfileComments(state.myProfileData);
+        }}
         updateProfileLikesStats();
       }}
 
@@ -14894,9 +14908,10 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
         if (!append) {{
           FrankPhotoPrefetch.prefetchProfileAssets(data);
           renderProfileMusicPlayer($("myProfileMusicBox"), data);
-          renderProfileSavedGrid();
-          renderProfileLikedGrid();
-          renderMyProfileComments(data);
+          // Отрисовываем только открытую вкладку; остальные создаются при первом переходе.
+          if (state.activeProfileTab === "saved") renderProfileSavedGrid();
+          else if (state.activeProfileTab === "liked") renderProfileLikedGrid();
+          else if (state.activeProfileTab === "comments") renderMyProfileComments(data);
           updateProfileLikesStats();
           renderNsfwSettingBtn();
         }}
