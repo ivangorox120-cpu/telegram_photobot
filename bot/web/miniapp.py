@@ -4054,8 +4054,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       transition: none !important;
     }}
     #viewAlbum .carousel-slide img {{
-      width: auto;
-      height: auto;
+      width: 100%;
+      height: 100%;
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
@@ -4085,8 +4085,8 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       border-radius: 8px;
     }}
     #lightbox.open .carousel-slide img {{
-      width: auto;
-      height: auto;
+      width: 100%;
+      height: 100%;
       max-width: 100vw;
       max-height: var(--fp-vh, 100dvh);
       object-fit: contain;
@@ -6580,7 +6580,10 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
       function snowMake(n,front){{const a=[];for(let i=0;i<n;i++){{a.push({{x:Math.random()*snow.w,y:Math.random()*snow.h,r:front?4.4+Math.random()*1.5:3.1+Math.random()*1.35,v:(front?23:12)+Math.random()*(front?22:17),d:7+Math.random()*15,p:Math.random()*6.28,o:front?.66+Math.random()*.18:.48+Math.random()*.25,rot:Math.random()*6.28,spin:(Math.random()-.5)*.18}});}}return a;}}
       function snowResize(){{snow.w=Math.max(1,innerWidth);snow.h=Math.max(1,innerHeight);snow.dpr=Math.min(2,Math.max(1,devicePixelRatio||1));[snowBg,snowFg].forEach(c=>{{c.width=Math.round(snow.w*snow.dpr);c.height=Math.round(snow.h*snow.dpr);c.style.width=snow.w+"px";c.style.height=snow.h+"px";}});snow.bc=snowBg.getContext("2d");snow.fc=snowFg.getContext("2d");snow.bc.setTransform(snow.dpr,0,0,snow.dpr,0,0);snow.fc.setTransform(snow.dpr,0,0,snow.dpr,0,0);const n=Math.max(34,Math.min(58,Math.round(snow.w/390*48))),nf=Math.round(n*.24);snow.front=snowMake(nf,true);snow.back=snowMake(n-nf,false);}}
       function snowDraw(ctx,a,sp,dt,t){{ctx.setTransform(snow.dpr,0,0,snow.dpr,0,0);ctx.clearRect(0,0,snow.w,snow.h);for(const p of a){{p.y+=p.v*dt;p.x+=Math.sin(t*.00055+p.p)*p.d*dt;if(p.y>snow.h+20){{p.y=-20;p.x=Math.random()*snow.w;}}if(p.x<-20)p.x=snow.w+14;else if(p.x>snow.w+20)p.x=-14;ctx.globalAlpha=p.o*(.94+Math.sin(t*.001+p.p)*.06);const z=p.r*2.7,c=Math.cos(p.rot),sn=Math.sin(p.rot);ctx.setTransform(snow.dpr*c,snow.dpr*sn,-snow.dpr*sn,snow.dpr*c,snow.dpr*p.x,snow.dpr*p.y);ctx.drawImage(sp,-z/2,-z/2,z,z);p.rot+=p.spin*dt;}}ctx.globalAlpha=1;ctx.setTransform(snow.dpr,0,0,snow.dpr,0,0);}}
-      function snowTick(t){{if(!snow.enabled||document.hidden){{snow.raf=0;return;}}if(snow.lastFrame&&t-snow.lastFrame<1000/30){{snow.raf=requestAnimationFrame(snowTick);return;}}const dt=Math.min(.06,Math.max(0,(t-snow.last)/1000||0));snow.last=t;snow.lastFrame=t;snowDraw(snow.bc,snow.back,snow.bs,dt,t);if(snow.mode==="bg-and-overlay")snowDraw(snow.fc,snow.front,snow.fs,dt,t);else snow.fc.clearRect(0,0,snow.w,snow.h);snow.raf=requestAnimationFrame(snowTick);}}
+      function snowTick(t){{if(!snow.enabled||document.hidden){{snow.raf=0;return;}}if(snow.lastFrame&&t-snow.lastFrame<1000/20){{snow.raf=requestAnimationFrame(snowTick);return;}}const dt=Math.min(.08,Math.max(0,(t-snow.last)/1000||0));snow.last=t;snow.lastFrame=t;snowDraw(snow.bc,snow.back,snow.bs,dt,t);if(snow.mode==="bg-and-overlay")snowDraw(snow.fc,snow.front,snow.fs,dt,t);else snow.fc.clearRect(0,0,snow.w,snow.h);snow.raf=requestAnimationFrame(snowTick);}}
+            let snowScrollResumeTimer=0;
+      function snowPauseWhileScrolling(){{if(!snow.enabled||document.hidden)return;if(snow.raf)cancelAnimationFrame(snow.raf);snow.raf=0;if(snowScrollResumeTimer)clearTimeout(snowScrollResumeTimer);snowScrollResumeTimer=setTimeout(()=>{{snowScrollResumeTimer=0;snowStart();}},240);}}
+      window.addEventListener("scroll",snowPauseWhileScrolling,{{passive:true}});
       function snowStop(){{if(snow.raf)cancelAnimationFrame(snow.raf);snow.raf=0;snow.last=0;snow.lastFrame=0;[snowBg,snowFg].forEach(c=>{{c.getContext("2d").clearRect(0,0,c.width,c.height);c.classList.remove("is-active");}});}}
       function snowStart(){{if(!snow.enabled||document.hidden||snow.raf)return;snowBg.classList.add("is-active");snowFg.classList.toggle("is-active",snow.mode==="bg-and-overlay");snow.last=0;snow.raf=requestAnimationFrame(snowTick);}}
       function snowUI(){{$("snowEnabledToggle").setAttribute("aria-checked",snow.enabled?"true":"false");$("snowModeGroup").style.opacity=snow.enabled?"1":".45";$("snowModeBgOnly").setAttribute("aria-pressed",snow.mode==="bg-only"?"true":"false");$("snowModeOverlay").setAttribute("aria-pressed",snow.mode==="bg-and-overlay"?"true":"false");$("snowModeBgOnly").disabled=!snow.enabled;$("snowModeOverlay").disabled=!snow.enabled;}}
@@ -8013,11 +8016,11 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
         const grid = $("myProfileSavedGrid");
         const emptyEl = $("myProfileSavedEmpty");
         if (!grid) return;
-        grid.innerHTML = "";
         const arr = Array.isArray(state.saved) ? state.saved : [];
         const renderKey = arr.map((item) => `${{item.code || ""}}:${{item.views_count || 0}}:${{item.count || 0}}`).join("|");
         if (grid.dataset.renderKey === renderKey) return;
         grid.dataset.renderKey = renderKey;
+        grid.innerHTML = "";
         if (!arr.length) {{
           if (emptyEl) emptyEl.style.display = "flex";
           return;
@@ -8028,7 +8031,7 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           tile.className = "tiktok-tile";
           const mediaHtml = item.cover_type === "audio"
             ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-lg")}}<span>Музыка</span></div>`
-            : `<img src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
+            : `<img data-src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
           const topBadge = item.count > 1
             ? `<span class="tiktok-tile-top">${{iconSvg("album", "ic ic-sm")}}${{item.count}}</span>`
             : (item.cover_type === "video" || item.has_video ? `<span class="tiktok-tile-top">${{iconSvg("play", "ic ic-sm")}}</span>` : "");
@@ -8051,6 +8054,9 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
           }});
           tile.addEventListener("click", () => openAlbum(item.code));
           grid.appendChild(tile);
+          const lazyImg = tile.querySelector("img[data-src]");
+          if (lazyImg && _lazyMediaObserver) _lazyMediaObserver.observe(lazyImg);
+          else if (lazyImg) {{ lazyImg.src = lazyImg.dataset.src; delete lazyImg.dataset.src; }}
         }});
       }}
 
@@ -14165,7 +14171,7 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           tile.className = "tiktok-tile";
           const mediaHtml = item.cover_type === "audio"
             ? `<div class="media-placeholder">${{iconSvg("music", "ic ic-lg")}}<span>Музыка</span></div>`
-            : `<img src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
+            : `<img data-src="${{escapeHtml(item.cover_url)}}" loading="lazy" decoding="async" alt="" />`;
           const topBadge = item.count > 1
             ? `<span class="tiktok-tile-top">${{iconSvg("album", "ic ic-sm")}}${{item.count}}</span>`
             : (item.cover_type === "video" || item.has_video ? `<span class="tiktok-tile-top">${{iconSvg("play", "ic ic-sm")}}</span>` : "");
@@ -14189,6 +14195,9 @@ $("notifCloseBtn").addEventListener("click", () => $("notifModal").classList.rem
           }}
           tile.addEventListener("click", () => openAlbum(item.code));
           container.appendChild(tile);
+          const lazyImg = tile.querySelector("img[data-src]");
+          if (lazyImg && _lazyMediaObserver) _lazyMediaObserver.observe(lazyImg);
+          else if (lazyImg) {{ lazyImg.src = lazyImg.dataset.src; delete lazyImg.dataset.src; }}
         }});
       }}
 
