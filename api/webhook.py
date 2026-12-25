@@ -1168,7 +1168,9 @@ class _AsyncRuntime:
                         chunk_targets.append(first_chunk_id)
                 elif first_item.file_id:
                     fids.append(first_item.file_id)
-                    if first_item.media_type == "photo" and not first_item.thumb_file_id:
+                    if first_item.media_type == "photo":
+                        # Прогреваем оригинал даже при наличии отдельной миниатюры:
+                        # карточка уже быстрая, но без этого открытие самого поста ждёт Telegram.
                         image_targets.append((first_item.file_id, first_item.mime_type or "image/jpeg"))
             for aid in clean_authors:
                 prof = storage.get_cached_profile(aid)
