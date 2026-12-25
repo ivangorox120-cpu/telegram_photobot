@@ -8435,13 +8435,19 @@ def render_miniapp_html(initial_album_code: str = "", bot_username: str = "", mi
             denoise = 0.14;
             limitReason = "режим «Производительность» (до 1080p)";
           }} else {{
-            const capable4K = !isMobile || (memGb >= 6 && cores >= 6 && stateObj.maxTexSize >= 4096);
-            maxLongSide = capable4K ? Math.min(3840, maxCap) : Math.min(2560, maxCap);
+            // В авто-режиме мобильный GPU не гоняем на 4K каждый кадр:
+            // это отнимает ресурсы у прокрутки и декодирования соседних медиа.
+            const capableHighRes = !isMobile || (memGb >= 6 && cores >= 8 && stateObj.maxTexSize >= 4096);
+            maxLongSide = isMobile
+              ? (capableHighRes ? Math.min(2560, maxCap) : Math.min(1920, maxCap))
+              : Math.min(3840, maxCap);
             if (isMobile && memGb <= 3) {{
-              maxLongSide = Math.min(1920, maxCap);
-              limitReason = "ограничено до 1080p под объём RAM устройства";
-            }} else if (!capable4K) {{
-              limitReason = "ограничено до 2.5K для плавности на мобильном GPU (выберите «Максимальное качество» для 4K)";
+              maxLongSide = Math.min(1280, maxCap);
+              limitReason = "ограничено до 720p для стабильной работы мобильного GPU";
+            }} else if (isMobile && capableHighRes) {{
+              limitReason = "адаптивная обработка до 2.5K для сохранения плавности";
+            }} else if (isMobile) {{
+              limitReason = "адаптивная обработка до 1080p для сохранения плавности";
             }}
             sharp = 0.58;
             denoise = 0.22;
